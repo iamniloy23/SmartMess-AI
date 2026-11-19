@@ -1,0 +1,55 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.flutter-plugins
+.flutter-plugins-dependencies
+**/build/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Dependencies
+**/vendor/
+**/node_modules/
+
+# Python
+**/__pycache__/
+**/.pytest_cache/
+**/.venv/
+*.pyc
+
+# IDE / OS
+.DS_Store
+.vscode/
+.idea/
+*.iml
+**/local.properties
+
+# Backup and temporary files
+*.backup*
+*.tmp
+*.log
+
+# Local database files
+*.sqlite
+*.sqlite3
+*.db
+
+# Local credential notes
+Untitled.txt
+
+# All backup files
+**/*backup*
+**/*.bak
+**/*.old
+**/*.orig

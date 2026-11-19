@@ -1,0 +1,4842 @@
+import 'package:flutter/material.dart';
+import 'api_client.dart';
+
+const Color smGreen = Color(0xFF08765B);
+const Color smInk = Color(0xFF162721);
+const Color smMuted = Color(0xFF687771);
+
+class StudentShell extends StatefulWidget {
+  final Map<String, dynamic> user;
+  final Map<String, dynamic>? membership;
+
+  const StudentShell({
+    super.key,
+    required this.user,
+    this.membership,
+  });
+
+  @override
+  State<StudentShell> createState() => _StudentShellState();
+}
+
+class _StudentShellState extends State<StudentShell> {
+  String page = 'Home';
+  int tab = 0;
+
+  Map<String, dynamic>? _membership;
+
+  @override
+  void initState() {
+    super.initState();
+    _membership = widget.membership;
+  }
+
+  Future<void> _refreshMembership() async {
+    try {
+      final result = await smartMessApi.get('/me');
+
+      final rawMembership = result['membership'];
+
+      final newMembership = rawMembership is Map
+          ? Map<String, dynamic>.from(rawMembership)
+          : null;
+
+      if (!mounted) return;
+
+      setState(() {
+        _membership = newMembership;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Membership information refreshed.'),
+        ),
+      );
+    } catch (error) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Refresh failed: $error')),
+      );
+    }
+  }
+
+  Widget content() => switch (page) {
+        'Home' => StudentHomePage(
+            user: widget.user,
+            membership: _membership,
+            onRefresh: _refreshMembership,
+          ),
+        'Plan meals' => const MealPlanPage(),
+        'Daily menu & history' => const DailyMenuPage(),
+        'Rate a meal' => const RateMealPage(),
+        'Bills & expenses' => BillsPage(
+            membership: _membership,
+          ),
+        'My rent' => RentPage(
+            membership: _membership,
+          ),
+        'Cleaning duty' => CleaningDutyPage(
+            membership: _membership,
+          ),
+        'Movement history' => const MovementHistoryPage(),
+        'Notifications' => const NotificationsPage(),
+        'Report a problem' => const ReportProblemPage(),
+        'Profile' => const ProfilePage(),
+        'Join a mess' => const JoinMessPage(),
+        'Edit profile' => const EditProfilePage(),
+        _ => StudentHomePage(
+            user: widget.user,
+            membership: _membership,
+            onRefresh: _refreshMembership,
+          ),
+      };
+
+  void go(String value) {
+    setState(() {
+      page = value;
+
+      tab = value == 'Home'
+          ? 0
+          : value == 'Plan meals' ||
+                  value == 'Daily menu & history' ||
+                  value == 'Rate a meal'
+              ? 1
+              : value == 'Bills & expenses' || value == 'My rent'
+                  ? 2
+                  : 3;
+    });
+
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = widget.user['full_name']?.toString() ?? 'Student';
+    final loginId = widget.user['login_id']?.toString() ?? 'Student';
+
+    final messName = _membership?['mess_name']?.toString() ?? 'No active mess';
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: Builder(
+          builder: (context) => IconButton(
+            icon: const Icon(Icons.menu),
+            onPressed: () => Scaffold.of(context).openDrawer(),
+          ),
+        ),
+        title: Text(page == 'Home' ? 'Hello, $name' : page),
+      ),
+      drawer: Drawer(
+        child: SafeArea(
+          child: Column(
+            children: [
+              const SizedBox(height: 20),
+              const CircleAvatar(
+                radius: 30,
+                backgroundColor: Color(0xFF0D352B),
+                child: Text(
+                  'SM',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                ),
+              ),
+              Text(
+                '$loginId · $messName',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: smMuted,
+                  fontSize: 12,
+                ),
+              ),
+              const Divider(height: 28),
+              Expanded(
+                child: ListView(
+                  children: [
+                    _drawerItem('Home', Icons.home_outlined),
+                    const _DrawerHeading('MEALS'),
+                    _drawerItem('Plan meals', Icons.calendar_month_outlined),
+                    _drawerItem('Daily menu & history', Icons.restaurant_menu),
+                    _drawerItem('Rate a meal', Icons.star_border),
+                    const _DrawerHeading('MONEY'),
+                    _drawerItem('Bills & expenses', Icons.receipt_long),
+                    _drawerItem('My rent', Icons.payments_outlined),
+                    const _DrawerHeading('MESS LIFE'),
+                    _drawerItem(
+                        'Cleaning duty', Icons.cleaning_services_outlined),
+                    _drawerItem('Movement history', Icons.directions_walk),
+                    _drawerItem(
+                        'Report a problem', Icons.report_problem_outlined),
+                    const _DrawerHeading('ACCOUNT'),
+                    _drawerItem('Notifications', Icons.notifications_none),
+                    _drawerItem('Profile', Icons.person_outline),
+                    _drawerItem('Join a mess', Icons.group_add_outlined),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: const Text('Log out'),
+                onTap: () {
+                  smartMessApi.clearToken();
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                          'Session cleared. Restart the app to log in again.'),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      body: SafeArea(child: content()),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: (i) {
+          setState(() {
+            tab = i;
+            page = [
+              'Home',
+              'Plan meals',
+              'Bills & expenses',
+              'Profile',
+            ][i];
+          });
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.restaurant_menu),
+            label: 'Meals',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.receipt_long),
+            label: 'Bills',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            label: 'Profile',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _drawerItem(String title, IconData icon) {
+    return ListTile(
+      leading: Icon(
+        icon,
+        color: page == title ? smGreen : smMuted,
+      ),
+      title: Text(
+        title,
+        style: TextStyle(
+          fontWeight: page == title ? FontWeight.w700 : FontWeight.w500,
+          color: page == title ? smGreen : smInk,
+        ),
+      ),
+      selected: page == title,
+      selectedTileColor: const Color(0xFFDDF1EA),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+      ),
+      onTap: () => go(title),
+    );
+  }
+}
+
+class _DrawerHeading extends StatelessWidget {
+  final String text;
+  const _DrawerHeading(this.text);
+  @override
+  Widget build(BuildContext context) => Padding(
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+      child: Text(text,
+          style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.1,
+              color: smMuted)));
+}
+
+class StudentHomePage extends StatelessWidget {
+  final Map<String, dynamic> user;
+  final Map<String, dynamic>? membership;
+  final VoidCallback onRefresh;
+
+  const StudentHomePage({
+    super.key,
+    required this.user,
+    required this.membership,
+    required this.onRefresh,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final name = user['full_name']?.toString() ?? 'Student';
+    final loginId = user['login_id']?.toString() ?? '';
+
+    final hasMess = membership != null;
+
+    final messName =
+        membership?['mess_name']?.toString() ?? 'No mess joined yet';
+
+    final messCode = membership?['mess_code']?.toString() ?? 'Not assigned';
+
+    final rent = membership?['monthly_rent'] ?? 0;
+
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        Text(
+          'Welcome, $name',
+          style: const TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.bold,
+            color: smInk,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          'Student ID: $loginId',
+          style: const TextStyle(color: smMuted),
+        ),
+        const SizedBox(height: 18),
+        InfoCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'My Mess',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                messName,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(
+                'Mess ID: $messCode',
+                style: const TextStyle(color: smMuted),
+              ),
+              const SizedBox(height: 10),
+              StatusPill(
+                hasMess ? 'Active Member' : 'Not Joined',
+                color:
+                    hasMess ? const Color(0xFFDDF2E8) : const Color(0xFFFFEBCB),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (hasMess) ...[
+          InfoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Monthly Rent',
+                  style: TextStyle(color: smMuted),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  '৳${rent.toString()}',
+                  style: const TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh membership'),
+          ),
+        ] else ...[
+          const InfoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'You have not joined a mess yet.',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 17,
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Use the Join a mess option to find your mess using its unique Mess ID.',
+                  style: TextStyle(color: smMuted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: () => _open(context, 'Join a mess'),
+            icon: const Icon(Icons.group_add),
+            label: const Text('Join a mess'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh membership status'),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class JoinMessPage extends StatefulWidget {
+  const JoinMessPage({super.key});
+
+  @override
+  State<JoinMessPage> createState() => _JoinMessPageState();
+}
+
+class _JoinMessPageState extends State<JoinMessPage> {
+  final id = TextEditingController();
+
+  Map<String, dynamic>? mess;
+
+  bool checking = false;
+  bool sending = false;
+  bool sent = false;
+
+  String? errorMessage;
+
+  @override
+  void dispose() {
+    id.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkMess() async {
+    final code = id.text.trim();
+
+    if (code.isEmpty) {
+      setState(() {
+        errorMessage = 'Please enter a Mess ID.';
+        mess = null;
+      });
+      return;
+    }
+
+    setState(() {
+      checking = true;
+      errorMessage = null;
+      mess = null;
+      sent = false;
+    });
+
+    try {
+      final result = await smartMessApi.get(
+        '/messes/${Uri.encodeComponent(code)}',
+      );
+
+      final rawMess = result['mess'];
+
+      if (rawMess is! Map) {
+        throw const FormatException('Invalid mess information.');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        mess = Map<String, dynamic>.from(rawMess);
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = 'Could not find mess: $error';
+        mess = null;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => checking = false);
+      }
+    }
+  }
+
+  Future<void> _sendJoinRequest() async {
+    if (mess == null) return;
+
+    setState(() {
+      sending = true;
+      errorMessage = null;
+    });
+
+    try {
+      await smartMessApi.post(
+        '/messes/join',
+        {
+          'mess_code': mess!['mess_code'],
+        },
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        sent = true;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Join request sent successfully!',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = 'Could not send request: $error';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => sending = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final messName = mess?['name']?.toString() ?? '';
+    final messCode = mess?['mess_code']?.toString() ?? '';
+    final address = mess?['address']?.toString() ?? 'Not provided';
+
+    final activeMembers = mess?['active_members'] ?? 0;
+    final capacity = mess?['capacity'] ?? 0;
+
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        const Text(
+          'Ask your manager for the Mess ID, then send a request. '
+          'You can belong to one active mess at a time.',
+          style: TextStyle(color: smMuted),
+        ),
+        const SizedBox(height: 18),
+        TextField(
+          controller: id,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(
+            labelText: 'Mess ID',
+            hintText: 'Example: N-7555',
+          ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton(
+          onPressed: checking ? null : _checkMess,
+          child: Text(
+            checking ? 'Checking...' : 'Check Mess ID',
+          ),
+        ),
+        if (errorMessage != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            errorMessage!,
+            style: const TextStyle(
+              color: Colors.red,
+              fontSize: 13,
+            ),
+          ),
+        ],
+        if (mess != null) ...[
+          const SizedBox(height: 16),
+          InfoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        messName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                        ),
+                      ),
+                    ),
+                    const StatusPill(
+                      'Found',
+                      color: Color(0xFFDDF2E8),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                MenuLine('Mess ID', messCode),
+                MenuLine(
+                  'Active members',
+                  '$activeMembers / $capacity',
+                ),
+                MenuLine('Address', address),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (!sent)
+            FilledButton(
+              onPressed: sending ? null : _sendJoinRequest,
+              child: Text(
+                sending ? 'Sending request...' : 'Send join request',
+              ),
+            ),
+          if (sent)
+            const InfoCard(
+              color: Color(0xFFDDF2E8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Request sent successfully!',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: smGreen,
+                    ),
+                  ),
+                  SizedBox(height: 6),
+                  Text(
+                    'Your request is waiting for manager approval.',
+                  ),
+                ],
+              ),
+            ),
+        ],
+        const SizedBox(height: 20),
+        const InfoCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'What happens next',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              StepLine('1', 'Request sent to the manager'),
+              StepLine('2', 'Manager approves or rejects'),
+              StepLine('3', 'Mess becomes your active mess'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Already in a mess? Leave it from Profile → My mess '
+          'before joining another. Your history is kept.',
+          style: TextStyle(color: smMuted),
+        ),
+      ],
+    );
+  }
+}
+
+class ProfilePage extends StatefulWidget {
+  const ProfilePage({super.key});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  Map<String, dynamic> user = {};
+  Map<String, dynamic> membership = {};
+
+  bool loading = true;
+  String? errorMessage;
+  bool leaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  String _value(dynamic value, [String fallback = 'Not provided']) {
+    final result = value?.toString().trim() ?? '';
+    return result.isEmpty ? fallback : result;
+  }
+
+  Future<void> _loadProfile({bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() {
+        loading = true;
+      });
+    }
+
+    try {
+      final response = await smartMessApi.get('/me');
+
+      final rawUser = response['user'];
+      final rawMembership = response['membership'];
+
+      if (!mounted) return;
+
+      setState(() {
+        user = rawUser is Map ? Map<String, dynamic>.from(rawUser) : {};
+
+        membership = rawMembership is Map
+            ? Map<String, dynamic>.from(rawMembership)
+            : {};
+
+        loading = false;
+        errorMessage = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = error.toString();
+      });
+    }
+  }
+
+  String _initials(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+
+    if (parts.isEmpty) return 'S';
+
+    if (parts.length == 1) {
+      return parts.first.substring(0, 1).toUpperCase();
+    }
+
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  Future<void> _editProfile() async {
+    final updated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _SimplePage(
+          title: 'Edit profile',
+          child: const EditProfilePage(),
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (updated == true) {
+      await _loadProfile();
+      if (!mounted) return;
+
+      _snack(context, 'Profile updated successfully.');
+    }
+  }
+
+  Future<void> _changePassword() async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => const ChangePasswordPage(),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (changed == true) {
+      _snack(context, 'Password changed successfully.');
+    }
+  }
+
+  void _openNotifications() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            title: const Text('Notifications'),
+          ),
+          body: const NotificationsPage(),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmLeave() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Leave this mess?'),
+        content: const Text(
+          'Are you sure you want to leave this mess? '
+          'Your account and history will be preserved. '
+          'You can join another mess later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop(false);
+            },
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop(true);
+            },
+            child: const Text('Leave'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      leaving = true;
+    });
+
+    try {
+      // Send the actual leave request to the PHP backend.
+      await smartMessApi.post('/messes/leave', {});
+
+      if (!mounted) return;
+
+      // Refresh the profile to show that the student has no active mess.
+      await _loadProfile(showLoading: false);
+
+      if (!mounted) return;
+
+      _snack(
+        context,
+        'You have successfully left your mess. Your history is preserved.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      _snack(
+        context,
+        'Could not leave the mess: $error',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          leaving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
+    }
+
+    if (errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                color: Colors.red,
+                size: 35,
+              ),
+              const SizedBox(height: 10),
+              const Text('Could not load your profile'),
+              const SizedBox(height: 8),
+              Text(
+                errorMessage!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: smMuted),
+              ),
+              TextButton(
+                onPressed: () => _loadProfile(),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final fullName = _value(user['full_name'], 'Student');
+    final loginId = _value(user['login_id']);
+    final phone = _value(user['phone']);
+    final email = _value(user['email']);
+
+    final room = _value(membership['room_label'], 'Not assigned');
+    final messName = _value(
+      membership['mess_name'],
+      'No active mess',
+    );
+
+    return RefreshIndicator(
+      onRefresh: () => _loadProfile(showLoading: false),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(18),
+        children: [
+          InfoCard(
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 32,
+                  backgroundColor: const Color(0xFF0D352B),
+                  child: Text(
+                    _initials(fullName),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 21,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        fullName,
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        loginId,
+                        style: const TextStyle(color: smMuted),
+                      ),
+                      const SizedBox(height: 5),
+                      const StatusPill(
+                        'Student account',
+                        color: Color(0xFFDDF2E8),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'Personal information',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 17,
+            ),
+          ),
+          const SizedBox(height: 10),
+          InfoCard(
+            child: Column(
+              children: [
+                MenuLine('Full name', fullName),
+                MenuLine('Student ID', loginId),
+                MenuLine('Phone', phone),
+                MenuLine('Email', email),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'Mess information',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 17,
+            ),
+          ),
+          const SizedBox(height: 10),
+          InfoCard(
+            child: Column(
+              children: [
+                MenuLine('My mess', messName),
+                MenuLine('Room', room),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _editProfile,
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Edit profile'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _changePassword,
+            icon: const Icon(Icons.lock_outline),
+            label: const Text('Change password'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _openNotifications,
+            icon: const Icon(Icons.notifications_outlined),
+            label: const Text('Notifications'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => _open(context, 'Report a problem'),
+            icon: const Icon(Icons.report_problem_outlined),
+            label: const Text('Report a problem'),
+          ),
+          if (membership.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: leaving ? null : _confirmLeave,
+              icon: leaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Icons.logout),
+              label: Text(
+                leaving ? 'Leaving...' : 'Leave this mess',
+              ),
+            )
+          else
+            OutlinedButton.icon(
+              onPressed: () => _open(context, 'Join a mess'),
+              icon: const Icon(Icons.group_add_outlined),
+              label: const Text('Join a mess'),
+            ),
+          const SizedBox(height: 8),
+          const Text(
+            'Leaving keeps your history. You can join another mess with a new Mess ID.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: smMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class EditProfilePage extends StatefulWidget {
+  const EditProfilePage({super.key});
+
+  @override
+  State<EditProfilePage> createState() => _EditProfilePageState();
+}
+
+class _EditProfilePageState extends State<EditProfilePage> {
+  final name = TextEditingController();
+  final phone = TextEditingController();
+
+  String loginId = '';
+  String email = '';
+
+  bool loading = true;
+  bool saving = false;
+
+  String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    phone.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadProfile() async {
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+
+    try {
+      final response = await smartMessApi.get('/me');
+
+      final rawUser = response['user'];
+
+      if (rawUser is! Map) {
+        throw Exception('Invalid profile response from server.');
+      }
+
+      final user = Map<String, dynamic>.from(rawUser);
+
+      if (!mounted) return;
+
+      setState(() {
+        name.text = user['full_name']?.toString() ?? '';
+        phone.text = user['phone']?.toString() ?? '';
+        loginId = user['login_id']?.toString() ?? '';
+        email = user['email']?.toString() ?? '';
+
+        loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = error.toString();
+      });
+    }
+  }
+
+  Future<void> _saveProfile() async {
+    final fullName = name.text.trim();
+    final phoneNumber = phone.text.trim();
+
+    if (fullName.isEmpty) {
+      _snack(context, 'Full name cannot be empty.');
+      return;
+    }
+
+    setState(() {
+      saving = true;
+    });
+
+    try {
+      await smartMessApi.put('/me', {
+        'full_name': fullName,
+        'phone': phoneNumber,
+      });
+
+      if (!mounted) return;
+
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+
+      _snack(
+        context,
+        'Could not update profile: $error',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          saving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
+    }
+
+    if (errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                color: Colors.red,
+                size: 35,
+              ),
+              const SizedBox(height: 10),
+              const Text('Could not load profile details'),
+              const SizedBox(height: 8),
+              Text(
+                errorMessage!,
+                textAlign: TextAlign.center,
+              ),
+              TextButton(
+                onPressed: _loadProfile,
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        const Text(
+          'Update your personal information here.',
+          style: TextStyle(color: smMuted),
+        ),
+        const SizedBox(height: 20),
+        TextField(
+          controller: name,
+          decoration: const InputDecoration(
+            labelText: 'Full name',
+            prefixIcon: Icon(Icons.person_outline),
+            border: OutlineInputBorder(),
+          ),
+          textCapitalization: TextCapitalization.words,
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: phone,
+          decoration: const InputDecoration(
+            labelText: 'Phone number',
+            prefixIcon: Icon(Icons.phone_outlined),
+            border: OutlineInputBorder(),
+          ),
+          keyboardType: TextInputType.phone,
+        ),
+        const SizedBox(height: 20),
+        const Text(
+          'Account information',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          initialValue: loginId,
+          readOnly: true,
+          decoration: const InputDecoration(
+            labelText: 'Student ID / Login ID',
+            prefixIcon: Icon(Icons.badge_outlined),
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextFormField(
+          initialValue: email.isEmpty ? 'Not provided' : email,
+          readOnly: true,
+          decoration: const InputDecoration(
+            labelText: 'Email',
+            prefixIcon: Icon(Icons.email_outlined),
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 24),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: saving ? null : _saveProfile,
+            icon: saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                    ),
+                  )
+                : const Icon(Icons.save_outlined),
+            label: Text(
+              saving ? 'Saving...' : 'Save profile',
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class ChangePasswordPage extends StatefulWidget {
+  const ChangePasswordPage({super.key});
+
+  @override
+  State<ChangePasswordPage> createState() => _ChangePasswordPageState();
+}
+
+class _ChangePasswordPageState extends State<ChangePasswordPage> {
+  final currentPassword = TextEditingController();
+  final newPassword = TextEditingController();
+  final confirmPassword = TextEditingController();
+
+  bool saving = false;
+
+  bool hideCurrent = true;
+  bool hideNew = true;
+  bool hideConfirm = true;
+
+  @override
+  void dispose() {
+    currentPassword.dispose();
+    newPassword.dispose();
+    confirmPassword.dispose();
+    super.dispose();
+  }
+
+  Future<void> _changePassword() async {
+    final current = currentPassword.text;
+    final newValue = newPassword.text;
+    final confirmation = confirmPassword.text;
+
+    if (current.isEmpty || newValue.isEmpty || confirmation.isEmpty) {
+      _snack(context, 'Please fill in all password fields.');
+      return;
+    }
+
+    if (newValue.length < 8) {
+      _snack(context, 'New password must have at least 8 characters.');
+      return;
+    }
+
+    if (newValue != confirmation) {
+      _snack(context, 'New passwords do not match.');
+      return;
+    }
+
+    if (current == newValue) {
+      _snack(context, 'Choose a different new password.');
+      return;
+    }
+
+    setState(() {
+      saving = true;
+    });
+
+    try {
+      await smartMessApi.post('/me/change-password', {
+        'current_password': current,
+        'new_password': newValue,
+      });
+
+      if (!mounted) return;
+
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+
+      _snack(
+        context,
+        'Could not change password: $error',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          saving = false;
+        });
+      }
+    }
+  }
+
+  Widget _passwordField({
+    required String label,
+    required TextEditingController controller,
+    required bool hidden,
+    required VoidCallback toggleVisibility,
+  }) {
+    return TextField(
+      controller: controller,
+      obscureText: hidden,
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+        prefixIcon: const Icon(Icons.lock_outline),
+        suffixIcon: IconButton(
+          onPressed: toggleVisibility,
+          icon: Icon(
+            hidden ? Icons.visibility_off : Icons.visibility,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Change password'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Icon(
+            Icons.security,
+            size: 55,
+            color: smGreen,
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Update your account password',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Enter your current password and choose a new password with at least 8 characters.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: smMuted),
+          ),
+          const SizedBox(height: 28),
+          _passwordField(
+            label: 'Current password',
+            controller: currentPassword,
+            hidden: hideCurrent,
+            toggleVisibility: () {
+              setState(() {
+                hideCurrent = !hideCurrent;
+              });
+            },
+          ),
+          const SizedBox(height: 16),
+          _passwordField(
+            label: 'New password',
+            controller: newPassword,
+            hidden: hideNew,
+            toggleVisibility: () {
+              setState(() {
+                hideNew = !hideNew;
+              });
+            },
+          ),
+          const SizedBox(height: 16),
+          _passwordField(
+            label: 'Confirm new password',
+            controller: confirmPassword,
+            hidden: hideConfirm,
+            toggleVisibility: () {
+              setState(() {
+                hideConfirm = !hideConfirm;
+              });
+            },
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: saving ? null : _changePassword,
+              icon: saving
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: Text(
+                saving ? 'Updating...' : 'Update password',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class MealPlanPage extends StatefulWidget {
+  const MealPlanPage({super.key});
+
+  @override
+  State<MealPlanPage> createState() => _MealPlanPageState();
+}
+
+class _MealPlanPageState extends State<MealPlanPage> {
+  DateTime date = DateTime.now();
+
+  List<Map<String, dynamic>> plans = [];
+
+  bool breakfast = false;
+  bool lunch = false;
+  bool dinner = false;
+
+  bool loading = true;
+  bool saving = false;
+
+  String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPlans();
+  }
+
+  String _dateKey(DateTime value) {
+    final year = value.year;
+    final month = value.month.toString().padLeft(2, '0');
+    final day = value.day.toString().padLeft(2, '0');
+
+    return '$year-$month-$day';
+  }
+
+  String _displayDate(DateTime value) {
+    return '${_weekday(value.weekday)}, '
+        '${value.day} ${_month(value.month)} ${value.year}';
+  }
+
+  bool _toBool(dynamic value) {
+    if (value is bool) return value;
+
+    return value?.toString() == '1' ||
+        value?.toString().toLowerCase() == 'true';
+  }
+
+  Map<String, dynamic>? get selectedPlan {
+    final selectedDate = _dateKey(date);
+
+    for (final plan in plans) {
+      if (plan['plan_date'].toString().startsWith(selectedDate)) {
+        return plan;
+      }
+    }
+
+    return null;
+  }
+
+  void _applySelectedPlan() {
+    final plan = selectedPlan;
+
+    breakfast = _toBool(plan?['breakfast']);
+    lunch = _toBool(plan?['lunch']);
+    dinner = _toBool(plan?['dinner']);
+  }
+
+  Future<void> _loadPlans({bool showLoading = true}) async {
+    if (showLoading) {
+      setState(() {
+        loading = true;
+        errorMessage = null;
+      });
+    }
+
+    try {
+      final result = await smartMessApi.get('/meal-plans');
+
+      final records = result['plans'] as List? ?? [];
+
+      final loadedPlans = records
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+
+      if (!mounted) return;
+
+      setState(() {
+        plans = loadedPlans;
+
+        plans.sort(
+          (a, b) =>
+              b['plan_date'].toString().compareTo(a['plan_date'].toString()),
+        );
+
+        _applySelectedPlan();
+
+        loading = false;
+        errorMessage = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = error.toString();
+      });
+    }
+  }
+
+  void _changeDate(int days) {
+    setState(() {
+      date = date.add(Duration(days: days));
+      _applySelectedPlan();
+    });
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: date,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2100),
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        date = picked;
+        _applySelectedPlan();
+      });
+    }
+  }
+
+  void _message(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text)),
+    );
+  }
+
+  Future<void> _savePlan() async {
+    if (saving) return;
+
+    setState(() {
+      saving = true;
+    });
+
+    try {
+      await smartMessApi.post(
+        '/meal-plans',
+        {
+          'plan_date': _dateKey(date),
+          'breakfast': breakfast ? 1 : 0,
+          'lunch': lunch ? 1 : 0,
+          'dinner': dinner ? 1 : 0,
+        },
+      );
+
+      await _loadPlans(showLoading: false);
+
+      if (!mounted) return;
+
+      _message('Your meal plan has been saved successfully!');
+    } catch (error) {
+      if (!mounted) return;
+
+      _message('Could not save meal plan: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          saving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(
+        child: CircularProgressIndicator(
+          color: smGreen,
+        ),
+      );
+    }
+
+    if (errorMessage != null) {
+      return ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          const SizedBox(height: 60),
+          const Icon(
+            Icons.error_outline,
+            color: Colors.red,
+            size: 48,
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Could not load your meal plans.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            errorMessage!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: smMuted),
+          ),
+          const SizedBox(height: 16),
+          Center(
+            child: FilledButton(
+              onPressed: () => _loadPlans(),
+              child: const Text('Try again'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: () => _loadPlans(),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(18),
+        children: [
+          // Date selector
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                onPressed: () => _changeDate(-1),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: TextButton(
+                  onPressed: _pickDate,
+                  child: Text(
+                    _displayDate(date),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: smInk,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () => _changeDate(1),
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 8),
+
+          // Deadline information
+          const InfoCard(
+            color: Color(0xFFFFF1D9),
+            child: Text(
+              'Meal plans close at 9:00 PM on the selected date. '
+              'After the deadline, contact your manager to request a change.',
+              style: TextStyle(
+                color: Color(0xFF755221),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // Breakfast
+          _mealToggle(
+            'Breakfast',
+            '07:00 – 09:00',
+            breakfast,
+            (value) => setState(() => breakfast = value),
+          ),
+
+          const SizedBox(height: 10),
+
+          // Lunch
+          _mealToggle(
+            'Lunch',
+            '12:30 – 14:00',
+            lunch,
+            (value) => setState(() => lunch = value),
+          ),
+
+          const SizedBox(height: 10),
+
+          // Dinner
+          _mealToggle(
+            'Dinner',
+            '19:00 – 21:00',
+            dinner,
+            (value) => setState(() => dinner = value),
+          ),
+
+          const SizedBox(height: 16),
+
+          const Text(
+            'Turn ON the meals you want to eat. Turn OFF the meals '
+            'you want to skip. Your choices help the kitchen prepare '
+            'the correct amount of food.',
+            style: TextStyle(color: smMuted),
+          ),
+
+          const SizedBox(height: 20),
+
+          // Save button
+          FilledButton(
+            onPressed: saving ? null : _savePlan,
+            child: saving
+                ? const SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('Save meal plan'),
+          ),
+
+          const SizedBox(height: 12),
+
+          const Text(
+            'Your saved choices are loaded automatically when you '
+            'select a date.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: smMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mealToggle(
+    String name,
+    String time,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) {
+    return InfoCard(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 17,
+                  ),
+                ),
+                Text(
+                  time,
+                  style: const TextStyle(color: smMuted),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: value,
+            activeThumbColor: smGreen,
+            onChanged: saving ? null : onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class DailyMenuPage extends StatefulWidget {
+  const DailyMenuPage({super.key});
+
+  @override
+  State<DailyMenuPage> createState() => _DailyMenuPageState();
+}
+
+class _DailyMenuPageState extends State<DailyMenuPage> {
+  List<Map<String, dynamic>> menus = [];
+
+  bool loading = true;
+  String? errorMessage;
+
+  DateTime selectedDate = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMenus();
+  }
+
+  String _dateKey(DateTime date) {
+    final year = date.year;
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+
+    return '$year-$month-$day';
+  }
+
+  String _displayDate(DateTime date) {
+    return '${_weekday(date.weekday)}, '
+        '${date.day} ${_month(date.month)} ${date.year}';
+  }
+
+  Future<void> _loadMenus() async {
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+
+    try {
+      final result = await smartMessApi.get('/menus');
+
+      final records = result['menus'] as List? ?? [];
+
+      if (!mounted) return;
+
+      setState(() {
+        menus = records
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+
+        menus.sort(
+          (a, b) =>
+              b['menu_date'].toString().compareTo(a['menu_date'].toString()),
+        );
+
+        loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = error.toString();
+      });
+    }
+  }
+
+  Map<String, dynamic>? get selectedMenu {
+    final date = _dateKey(selectedDate);
+
+    for (final menu in menus) {
+      if (menu['menu_date'].toString().startsWith(date)) {
+        return menu;
+      }
+    }
+
+    return null;
+  }
+
+  String _mealText(dynamic value) {
+    final text = value?.toString().trim() ?? '';
+
+    return text.isEmpty ? 'Not published yet' : text;
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: selectedDate,
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        selectedDate = picked;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(
+        child: CircularProgressIndicator(
+          color: smGreen,
+        ),
+      );
+    }
+
+    if (errorMessage != null) {
+      return ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          const SizedBox(height: 60),
+          const Icon(
+            Icons.error_outline,
+            size: 48,
+            color: Colors.red,
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Could not load menus.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            errorMessage!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: smMuted),
+          ),
+          const SizedBox(height: 16),
+          Center(
+            child: FilledButton(
+              onPressed: _loadMenus,
+              child: const Text('Try again'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final menu = selectedMenu;
+
+    return RefreshIndicator(
+      onRefresh: _loadMenus,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(18),
+        children: [
+          // Date selector
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                onPressed: () {
+                  setState(() {
+                    selectedDate =
+                        selectedDate.subtract(const Duration(days: 1));
+                  });
+                },
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: TextButton(
+                  onPressed: _pickDate,
+                  child: Text(
+                    _displayDate(selectedDate),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: smInk,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () {
+                  setState(() {
+                    selectedDate = selectedDate.add(const Duration(days: 1));
+                  });
+                },
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Selected day's menu
+          if (menu != null)
+            InfoCard(
+              child: Column(
+                children: [
+                  MenuLine(
+                    'Breakfast · 07:00–09:00',
+                    _mealText(menu['breakfast']),
+                  ),
+                  MenuLine(
+                    'Lunch · 12:30–14:00',
+                    _mealText(menu['lunch']),
+                  ),
+                  MenuLine(
+                    'Dinner · 19:00–21:00',
+                    _mealText(menu['dinner']),
+                  ),
+                ],
+              ),
+            )
+          else
+            const InfoCard(
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.restaurant_menu,
+                    size: 42,
+                    color: smMuted,
+                  ),
+                  SizedBox(height: 10),
+                  Text(
+                    'No menu published for this date.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(height: 5),
+                  Text(
+                    'Your mess manager has not added a menu yet.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: smMuted),
+                  ),
+                ],
+              ),
+            ),
+
+          const SizedBox(height: 16),
+
+          OutlinedButton(
+            onPressed: () => _open(context, 'Rate a meal'),
+            child: const Text('Rate a meal'),
+          ),
+
+          const SizedBox(height: 22),
+
+          const Text(
+            'Published menu history',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 8),
+
+          if (menus.isEmpty)
+            const InfoCard(
+              child: Text(
+                'No published menus available yet.',
+                style: TextStyle(color: smMuted),
+              ),
+            )
+          else
+            ...menus.map((item) {
+              final rawDate = item['menu_date'].toString();
+              final date = DateTime.tryParse(rawDate);
+
+              final dateLabel = date == null ? rawDate : _displayDate(date);
+
+              final mealSummary = [
+                if (_mealText(item['breakfast']) != 'Not published yet')
+                  'Breakfast',
+                if (_mealText(item['lunch']) != 'Not published yet') 'Lunch',
+                if (_mealText(item['dinner']) != 'Not published yet') 'Dinner',
+              ].join(' · ');
+
+              return Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.restaurant,
+                    color: smGreen,
+                  ),
+                  title: Text(dateLabel),
+                  subtitle: Text(
+                    mealSummary.isEmpty ? 'No meals added' : mealSummary,
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    if (date != null) {
+                      setState(() {
+                        selectedDate = date;
+                      });
+                    }
+                  },
+                ),
+              );
+            }),
+
+          const SizedBox(height: 12),
+
+          const Text(
+            'Pull down to refresh the menu.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: smMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class RateMealPage extends StatefulWidget {
+  const RateMealPage({super.key});
+
+  @override
+  State<RateMealPage> createState() => _RateMealPageState();
+}
+
+class _RateMealPageState extends State<RateMealPage> {
+  DateTime selectedDate = DateTime.now();
+
+  String mealType = 'lunch';
+
+  int rating = 0;
+
+  final comment = TextEditingController();
+
+  bool submitting = false;
+
+  String? errorMessage;
+  String? successMessage;
+
+  @override
+  void dispose() {
+    comment.dispose();
+    super.dispose();
+  }
+
+  String _dateKey(DateTime date) {
+    final year = date.year;
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+
+    return '$year-$month-$day';
+  }
+
+  String _mealName(String type) {
+    switch (type) {
+      case 'breakfast':
+        return 'Breakfast';
+      case 'lunch':
+        return 'Lunch';
+      case 'dinner':
+        return 'Dinner';
+      default:
+        return 'Meal';
+    }
+  }
+
+  String _displayDate(DateTime date) {
+    return '${_weekday(date.weekday)}, '
+        '${date.day} ${_month(date.month)} ${date.year}';
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: selectedDate,
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now(),
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        selectedDate = picked;
+        errorMessage = null;
+        successMessage = null;
+      });
+    }
+  }
+
+  Future<void> _submitRating() async {
+    if (rating == 0) {
+      setState(() {
+        errorMessage = 'Please select a rating from 1 to 5.';
+        successMessage = null;
+      });
+      return;
+    }
+
+    setState(() {
+      submitting = true;
+      errorMessage = null;
+      successMessage = null;
+    });
+
+    try {
+      await smartMessApi.post('/ratings', {
+        'meal_date': _dateKey(selectedDate),
+        'meal_type': mealType,
+        'rating': rating,
+        'comment': comment.text.trim().isEmpty ? null : comment.text.trim(),
+      });
+
+      if (!mounted) return;
+
+      setState(() {
+        submitting = false;
+        successMessage = 'Your rating has been submitted successfully!';
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        submitting = false;
+        errorMessage = error.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        InfoCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${_mealName(mealType)} · ${_displayDate(selectedDate)}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 5),
+              const Text(
+                'Select the meal you want to rate.',
+                style: TextStyle(color: smMuted),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        const Text(
+          'Select meal date',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _pickDate,
+          icon: const Icon(Icons.calendar_month),
+          label: Text(_displayDate(selectedDate)),
+        ),
+        const SizedBox(height: 18),
+        const Text(
+          'Select meal type',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          initialValue: mealType,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+          ),
+          items: const [
+            DropdownMenuItem(
+              value: 'breakfast',
+              child: Text('Breakfast'),
+            ),
+            DropdownMenuItem(
+              value: 'lunch',
+              child: Text('Lunch'),
+            ),
+            DropdownMenuItem(
+              value: 'dinner',
+              child: Text('Dinner'),
+            ),
+          ],
+          onChanged: (value) {
+            if (value != null) {
+              setState(() {
+                mealType = value;
+                successMessage = null;
+                errorMessage = null;
+              });
+            }
+          },
+        ),
+        const SizedBox(height: 22),
+        const Text(
+          'How was your meal?',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: List.generate(
+            5,
+            (i) => Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: rating == i + 1 ? smGreen : Colors.white,
+                    foregroundColor: rating == i + 1 ? Colors.white : smInk,
+                    padding: EdgeInsets.zero,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      rating = i + 1;
+                      errorMessage = null;
+                    });
+                  },
+                  child: Text('${i + 1}'),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          '1 = Very Bad     5 = Excellent',
+          style: TextStyle(color: smMuted),
+        ),
+        const SizedBox(height: 18),
+        TextField(
+          controller: comment,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            labelText: 'Comment (optional)',
+            hintText: 'Share your feedback about the meal...',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed: submitting ? null : _submitRating,
+          child: submitting
+              ? const SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Submit rating'),
+        ),
+        if (errorMessage != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            errorMessage!,
+            style: const TextStyle(color: Colors.red),
+          ),
+        ],
+        if (successMessage != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            successMessage!,
+            style: const TextStyle(
+              color: smGreen,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class BillsPage extends StatefulWidget {
+  final Map<String, dynamic>? membership;
+
+  const BillsPage({
+    super.key,
+    required this.membership,
+  });
+
+  @override
+  State<BillsPage> createState() => _BillsPageState();
+}
+
+class _BillsPageState extends State<BillsPage> {
+  List<Map<String, dynamic>> expenses = [];
+  List<Map<String, dynamic>> payments = [];
+
+  bool loading = true;
+  bool submitting = false;
+
+  String? errorMessage;
+  String method = 'bKash';
+
+  final transaction = TextEditingController();
+
+  String get currentMonth {
+    final now = DateTime.now();
+
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBills();
+  }
+
+  @override
+  void dispose() {
+    transaction.dispose();
+    super.dispose();
+  }
+
+  double _number(dynamic value) {
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  String _money(dynamic value) {
+    return '৳${_number(value).toStringAsFixed(2)}';
+  }
+
+  void _message(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text)),
+    );
+  }
+
+  Future<void> _loadBills() async {
+    if (widget.membership == null) {
+      setState(() {
+        loading = false;
+        expenses = [];
+        payments = [];
+      });
+      return;
+    }
+
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+
+    try {
+      final results = await Future.wait([
+        smartMessApi.get('/expenses'),
+        smartMessApi.get('/expense-payments'),
+      ]);
+
+      final expenseRecords = results[0]['expenses'] as List? ?? [];
+      final paymentRecords = results[1]['payments'] as List? ?? [];
+
+      if (!mounted) return;
+
+      setState(() {
+        expenses = expenseRecords
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+
+        payments = paymentRecords
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+
+        loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = error.toString();
+      });
+    }
+  }
+
+  double get currentTotal {
+    return expenses
+        .where((expense) => expense['bill_month'] == currentMonth)
+        .fold<double>(
+          0,
+          (sum, expense) => sum + _number(expense['my_share']),
+        );
+  }
+
+  List<Map<String, dynamic>> get currentMonthPayments {
+    return payments.where((p) => p['bill_month'] == currentMonth).toList();
+  }
+
+  double get currentPaid {
+    return currentMonthPayments
+        .where(
+          (p) => p['status']?.toString().toLowerCase() == 'approved',
+        )
+        .fold<double>(
+          0,
+          (sum, p) => sum + _number(p['amount']),
+        );
+  }
+
+  bool get hasPendingPayment {
+    return currentMonthPayments.any(
+      (p) => p['status']?.toString().toLowerCase() == 'submitted',
+    );
+  }
+
+  double get currentOutstanding {
+    final remaining = currentTotal - currentPaid;
+    return remaining > 0 ? remaining : 0;
+  }
+
+  Future<void> _submitPayment() async {
+    if (widget.membership == null) {
+      _message('Join a mess first.');
+      return;
+    }
+
+    if (currentTotal <= 0) {
+      _message('There are no shared bills for this month.');
+      return;
+    }
+
+    if (currentOutstanding <= 0) {
+      _message('All shared bills for this month are paid.');
+      return;
+    }
+
+    if (hasPendingPayment) {
+      _message(
+        'A payment is already awaiting manager approval.',
+      );
+      return;
+    }
+
+    if (transaction.text.trim().isEmpty) {
+      _message('Enter your transaction ID or cash reference.');
+      return;
+    }
+
+    setState(() {
+      submitting = true;
+    });
+
+    try {
+      final result = await smartMessApi.post(
+        '/expense-payments',
+        {
+          'bill_month': currentMonth,
+          'method': method,
+          'transaction_id': transaction.text.trim(),
+        },
+      );
+
+      transaction.clear();
+
+      await _loadBills();
+
+      if (!mounted) return;
+
+      _message(
+        'Payment of ${_money(result['amount'])} submitted successfully.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      _message('Payment submission failed: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          submitting = false;
+        });
+      }
+    }
+  }
+
+  Color _statusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'approved':
+        return const Color(0xFFDDF2E8);
+      case 'rejected':
+        return const Color(0xFFFFE1E1);
+      default:
+        return const Color(0xFFFFEBCB);
+    }
+  }
+
+  String _statusLabel(String status) {
+    switch (status.toLowerCase()) {
+      case 'approved':
+        return 'Paid';
+      case 'rejected':
+        return 'Rejected';
+      default:
+        return 'Pending approval';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.membership == null) {
+      return const Padding(
+        padding: EdgeInsets.all(18),
+        child: InfoCard(
+          child: Text('Join a mess to view and pay shared bills.'),
+        ),
+      );
+    }
+
+    final monthExpenses = expenses
+        .where((expense) => expense['bill_month'] == currentMonth)
+        .toList();
+
+    final alreadyPending = hasPendingPayment;
+    final fullyPaid = currentOutstanding <= 0;
+
+    return RefreshIndicator(
+      onRefresh: _loadBills,
+      child: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Shared bills',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              IconButton(
+                onPressed: loading ? null : _loadBills,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+          if (loading)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(25),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else if (errorMessage != null)
+            InfoCard(
+              child: Text(
+                'Could not load bills: $errorMessage',
+                style: const TextStyle(color: Colors.red),
+              ),
+            )
+          else ...[
+            if (monthExpenses.isEmpty)
+              const InfoCard(
+                child: Text('No shared expenses for this month yet.'),
+              )
+            else ...[
+              ...monthExpenses.map((expense) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 9),
+                  child: InfoCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          expense['expense_type']?.toString() ?? 'Other',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        MenuLine(
+                          'Total mess expense',
+                          _money(expense['amount']),
+                        ),
+                        MenuLine(
+                          'Your share',
+                          _money(expense['my_share']),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+              InfoCard(
+                color: const Color(0xFF0D352B),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Shared bills · $currentMonth',
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Total bill share',
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                    Text(
+                      _money(currentTotal),
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const Divider(color: Colors.white38, height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Already paid',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                        Text(
+                          _money(currentPaid),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Remaining amount',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                        Text(
+                          _money(currentOutstanding),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 19,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              const Text(
+                'Pay shared bills',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (fullyPaid)
+                const InfoCard(
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle, color: smGreen),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'All shared bills for this month have been paid.',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      StatusPill(
+                        'Paid',
+                        color: Color(0xFFDDF2E8),
+                      ),
+                    ],
+                  ),
+                )
+              else if (alreadyPending)
+                const InfoCard(
+                  child: Row(
+                    children: [
+                      Icon(Icons.hourglass_top, color: Colors.orange),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Your latest payment is waiting for manager approval.',
+                        ),
+                      ),
+                      StatusPill(
+                        'Pending',
+                        color: Color(0xFFFFEBCB),
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+                Text(
+                  currentPaid > 0
+                      ? 'You have already paid ${_money(currentPaid)}. '
+                          'Submit the remaining ${_money(currentOutstanding)}.'
+                      : 'Select a payment method and submit your transaction reference.',
+                  style: const TextStyle(color: smMuted),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: method,
+                  decoration: const InputDecoration(
+                    labelText: 'Payment method',
+                  ),
+                  items: const [
+                    'bKash',
+                    'Nagad',
+                    'Rocket',
+                    'Cash',
+                  ].map((value) {
+                    return DropdownMenuItem(
+                      value: value,
+                      child: Text(value),
+                    );
+                  }).toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() {
+                        method = value;
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: transaction,
+                  decoration: InputDecoration(
+                    labelText: method == 'Cash'
+                        ? 'Cash receipt/reference'
+                        : 'Transaction ID',
+                    hintText: 'Enter your payment reference',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  onPressed: submitting || currentOutstanding <= 0
+                      ? null
+                      : _submitPayment,
+                  child: Text(
+                    submitting
+                        ? 'Submitting...'
+                        : 'Pay remaining ${_money(currentOutstanding)}',
+                  ),
+                ),
+              ],
+            ],
+            const SizedBox(height: 24),
+            const Text(
+              'Shared bill payment history',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (payments.isEmpty)
+              const InfoCard(
+                child: Text('No shared bill payments submitted yet.'),
+              )
+            else
+              ...payments.map((payment) {
+                final paymentStatus =
+                    payment['status']?.toString() ?? 'submitted';
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 9),
+                  child: InfoCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                payment['bill_month']?.toString() ?? '',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            StatusPill(
+                              _statusLabel(paymentStatus),
+                              color: _statusColor(paymentStatus),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        MenuLine(
+                          'Amount',
+                          _money(payment['amount']),
+                        ),
+                        MenuLine(
+                          'Method',
+                          payment['method']?.toString() ?? '—',
+                        ),
+                        MenuLine(
+                          'Reference',
+                          payment['transaction_id']?.toString() ?? '—',
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class RentPage extends StatefulWidget {
+  final Map<String, dynamic>? membership;
+
+  const RentPage({
+    super.key,
+    required this.membership,
+  });
+
+  @override
+  State<RentPage> createState() => _RentPageState();
+}
+
+class _RentPageState extends State<RentPage> {
+  String method = 'bKash';
+
+  final transaction = TextEditingController();
+
+  List<Map<String, dynamic>> payments = [];
+
+  bool loading = true;
+  bool submitting = false;
+
+  String? errorMessage;
+
+  double get monthlyRent {
+    return double.tryParse(
+          widget.membership?['monthly_rent']?.toString() ?? '0',
+        ) ??
+        0;
+  }
+
+  String get billMonth {
+    final now = DateTime.now();
+
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  }
+
+  String get displayMonth {
+    final now = DateTime.now();
+
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December'
+    ];
+
+    return '${months[now.month - 1]} ${now.year}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPayments();
+  }
+
+  @override
+  void dispose() {
+    transaction.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadPayments() async {
+    if (widget.membership == null) {
+      setState(() {
+        loading = false;
+        payments = [];
+      });
+      return;
+    }
+
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+
+    try {
+      final result = await smartMessApi.get('/rent-payments');
+
+      final records = (result['payments'] as List? ?? []);
+
+      if (!mounted) return;
+
+      setState(() {
+        payments = records
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+
+        loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = error.toString();
+      });
+    }
+  }
+
+  Future<void> _submitPayment() async {
+    if (widget.membership == null) {
+      _showMessage('Join a mess first.');
+      return;
+    }
+
+    if (monthlyRent <= 0) {
+      _showMessage('Your manager has not assigned your rent yet.');
+      return;
+    }
+
+    if (transaction.text.trim().isEmpty) {
+      _showMessage('Enter your transaction ID or cash reference.');
+      return;
+    }
+
+    final alreadySubmitted = payments.any((payment) {
+      final sameMonth = payment['bill_month'] == billMonth;
+
+      final status = payment['status']?.toString().toLowerCase();
+
+      return sameMonth && (status == 'submitted' || status == 'approved');
+    });
+
+    if (alreadySubmitted) {
+      _showMessage(
+        'A payment for this month is already submitted or approved.',
+      );
+      return;
+    }
+
+    setState(() {
+      submitting = true;
+    });
+
+    try {
+      await smartMessApi.post('/rent-payments', {
+        'bill_month': billMonth,
+        'amount': monthlyRent,
+        'method': method,
+        'transaction_id': transaction.text.trim(),
+      });
+
+      transaction.clear();
+
+      await _loadPayments();
+
+      if (!mounted) return;
+
+      _showMessage(
+        'Rent payment submitted. Waiting for manager approval.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      _showMessage('Rent payment failed: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          submitting = false;
+        });
+      }
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  String _statusLabel(String status) {
+    switch (status.toLowerCase()) {
+      case 'approved':
+        return 'Approved';
+      case 'rejected':
+        return 'Rejected';
+      default:
+        return 'Submitted';
+    }
+  }
+
+  Color _statusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'approved':
+        return const Color(0xFFDDF2E8);
+      case 'rejected':
+        return const Color(0xFFFFE1E1);
+      default:
+        return const Color(0xFFFFEBCB);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.membership == null) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: InfoCard(
+            child: Text(
+              'You have not joined a mess yet. Join a mess before viewing rent.',
+              style: TextStyle(color: smMuted),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final submittedThisMonth = payments.any((payment) =>
+        payment['bill_month'] == billMonth &&
+        payment['status']?.toString().toLowerCase() == 'submitted');
+
+    final approvedThisMonth = payments.any((payment) =>
+        payment['bill_month'] == billMonth &&
+        payment['status']?.toString().toLowerCase() == 'approved');
+
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        InfoCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$displayMonth · Monthly rent',
+                style: const TextStyle(color: smMuted),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                '৳${monthlyRent.toStringAsFixed(0)}',
+                style: const TextStyle(
+                  fontSize: 29,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 10),
+              StatusPill(
+                approvedThisMonth
+                    ? 'Paid'
+                    : submittedThisMonth
+                        ? 'Pending approval'
+                        : 'Unpaid',
+                color: approvedThisMonth
+                    ? const Color(0xFFDDF2E8)
+                    : submittedThisMonth
+                        ? const Color(0xFFFFEBCB)
+                        : const Color(0xFFFFEBCB),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        const Text(
+          'Submit rent payment',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          initialValue: method,
+          decoration: const InputDecoration(
+            labelText: 'Payment method',
+          ),
+          items: const [
+            'bKash',
+            'Nagad',
+            'Rocket',
+            'Cash',
+          ].map((value) {
+            return DropdownMenuItem(
+              value: value,
+              child: Text(value),
+            );
+          }).toList(),
+          onChanged: (value) {
+            if (value != null) {
+              setState(() {
+                method = value;
+              });
+            }
+          },
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: transaction,
+          decoration: InputDecoration(
+            labelText:
+                method == 'Cash' ? 'Cash receipt/reference' : 'Transaction ID',
+          ),
+        ),
+        const SizedBox(height: 14),
+        FilledButton(
+          onPressed: submitting || submittedThisMonth || approvedThisMonth
+              ? null
+              : _submitPayment,
+          child: Text(
+            submitting
+                ? 'Submitting...'
+                : approvedThisMonth
+                    ? 'Already paid'
+                    : submittedThisMonth
+                        ? 'Payment pending'
+                        : 'Submit payment',
+          ),
+        ),
+        const SizedBox(height: 10),
+        const Text(
+          'Your manager will verify your payment. The status will change after approval.',
+          style: TextStyle(color: smMuted),
+        ),
+        const SizedBox(height: 24),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Payment history',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+              ),
+            ),
+            IconButton(
+              onPressed: loading ? null : _loadPayments,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        if (loading)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else if (errorMessage != null)
+          Text(
+            'Could not load payments: $errorMessage',
+            style: const TextStyle(color: Colors.red),
+          )
+        else if (payments.isEmpty)
+          const InfoCard(
+            child: Text(
+              'No payment history available yet.',
+              style: TextStyle(color: smMuted),
+            ),
+          )
+        else
+          ...payments.map((payment) {
+            final status = payment['status']?.toString() ?? 'submitted';
+            final month = payment['bill_month']?.toString() ?? '';
+            final amount = payment['amount'] ?? 0;
+            final paymentMethod = payment['method'] ?? '';
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 9),
+              child: InfoCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            month,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        StatusPill(
+                          _statusLabel(status),
+                          color: _statusColor(status),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    MenuLine(
+                      'Amount',
+                      '৳${amount.toString()}',
+                    ),
+                    MenuLine(
+                      'Method',
+                      paymentMethod.toString(),
+                    ),
+                    MenuLine(
+                      'Transaction ID',
+                      payment['transaction_id']?.toString() ?? '—',
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+      ],
+    );
+  }
+}
+
+class CleaningDutyPage extends StatefulWidget {
+  final Map<String, dynamic>? membership;
+
+  const CleaningDutyPage({
+    super.key,
+    this.membership,
+  });
+
+  @override
+  State<CleaningDutyPage> createState() => _CleaningDutyPageState();
+}
+
+class _CleaningDutyPageState extends State<CleaningDutyPage> {
+  List<Map<String, dynamic>> duties = [];
+
+  bool loading = true;
+  String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDuties();
+  }
+
+  Future<void> _loadDuties({bool showLoader = true}) async {
+    if (showLoader) {
+      setState(() {
+        loading = true;
+        errorMessage = null;
+      });
+    }
+
+    try {
+      final result = await smartMessApi.get('/cleaning-duties');
+
+      final loadedDuties = (result['duties'] as List? ?? [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+
+      loadedDuties.sort((a, b) {
+        return a['duty_date'].toString().compareTo(b['duty_date'].toString());
+      });
+
+      if (!mounted) return;
+
+      setState(() {
+        duties = loadedDuties;
+        loading = false;
+        errorMessage = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = error.toString();
+      });
+    }
+  }
+
+  String _formatDate(dynamic value) {
+    final date = DateTime.tryParse(value?.toString() ?? '');
+
+    if (date == null) return 'Date unavailable';
+
+    const weekdays = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+
+    return '${weekdays[date.weekday - 1]}, '
+        '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  bool _isMyDuty(Map<String, dynamic> duty) {
+    final myMembershipId = widget.membership?['id']?.toString();
+    final assignedMembershipId = duty['membership_id']?.toString();
+
+    return myMembershipId != null &&
+        assignedMembershipId != null &&
+        myMembershipId == assignedMembershipId;
+  }
+
+  List<Map<String, dynamic>> get myDuties {
+    return duties.where(_isMyDuty).toList();
+  }
+
+  Widget _dutyCard(
+    Map<String, dynamic> duty, {
+    bool highlight = false,
+  }) {
+    final assignedName = duty['full_name']?.toString().trim() ?? '';
+
+    final isMine = _isMyDuty(duty);
+
+    return Card(
+      color: isMine ? const Color(0xFFEAF5EF) : null,
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: smGreen.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.cleaning_services_outlined,
+                color: smGreen,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    duty['duty_name']?.toString() ?? 'Cleaning duty',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    _formatDate(duty['duty_date']),
+                    style: const TextStyle(
+                      color: smMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    assignedName.isEmpty
+                        ? 'Not assigned'
+                        : 'Assigned to: $assignedName',
+                    style: const TextStyle(
+                      color: smMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isMine)
+              const StatusPill(
+                'You',
+                color: Color(0xFFDDF2E8),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.membership == null) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Join a mess to view its cleaning schedule.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    if (loading) {
+      return const Center(
+        child: CircularProgressIndicator(
+          color: smGreen,
+        ),
+      );
+    }
+
+    if (errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                color: Colors.red,
+                size: 40,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                errorMessage!,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: () => _loadDuties(),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      color: smGreen,
+      onRefresh: () => _loadDuties(showLoader: false),
+      child: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          InfoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Cleaning schedule',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Check your assigned responsibilities and '
+                  'the cleaning schedule of your mess.',
+                  style: TextStyle(color: smMuted),
+                ),
+                const SizedBox(height: 15),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Total duties: ${duties.length}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Your duties: ${myDuties.length}',
+                      style: const TextStyle(
+                        color: smGreen,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text(
+            'Your assigned duties',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (myDuties.isEmpty)
+            const InfoCard(
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.event_available,
+                    size: 38,
+                    color: smMuted,
+                  ),
+                  SizedBox(height: 10),
+                  Text(
+                    'No duties assigned to you yet.',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  SizedBox(height: 5),
+                  Text(
+                    'Your manager will assign your cleaning duties here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: smMuted),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...myDuties.map(
+              (duty) => _dutyCard(duty, highlight: true),
+            ),
+          const SizedBox(height: 20),
+          const Text(
+            'Complete mess schedule',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (duties.isEmpty)
+            const InfoCard(
+              child: Text(
+                'No cleaning schedule has been published yet.',
+                style: TextStyle(color: smMuted),
+              ),
+            )
+          else
+            ...duties.map((duty) => _dutyCard(duty)),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => _loadDuties(),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh schedule'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class MovementHistoryPage extends StatefulWidget {
+  const MovementHistoryPage({super.key});
+
+  @override
+  State<MovementHistoryPage> createState() => _MovementHistoryPageState();
+}
+
+class _MovementHistoryPageState extends State<MovementHistoryPage> {
+  bool loading = true;
+  String? errorMessage;
+
+  List<Map<String, dynamic>> records = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+
+    try {
+      final response = await smartMessApi.get('/gate-events');
+
+      final data = response['records'] as List? ?? [];
+
+      if (!mounted) return;
+
+      setState(() {
+        records =
+            data.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+        loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = error.toString();
+        loading = false;
+      });
+    }
+  }
+
+  String _eventType(Map<String, dynamic> record) {
+    return (record['event_type'] ?? '').toString().toUpperCase();
+  }
+
+  DateTime? _parseDate(dynamic value) {
+    if (value == null) return null;
+
+    final raw = value.toString().replaceFirst(' ', 'T');
+    return DateTime.tryParse(raw);
+  }
+
+  String _formatDate(dynamic value) {
+    final date = _parseDate(value);
+
+    if (date == null) return 'Date unavailable';
+
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
+
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  String _formatTime(dynamic value) {
+    final date = _parseDate(value);
+
+    if (date == null) return 'Time unavailable';
+
+    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+    final minute = date.minute.toString().padLeft(2, '0');
+    final period = date.hour >= 12 ? 'PM' : 'AM';
+
+    return '$hour:$minute $period';
+  }
+
+  int get entryCount =>
+      records.where((record) => _eventType(record) == 'ENTRY').length;
+
+  int get exitCount =>
+      records.where((record) => _eventType(record) == 'EXIT').length;
+
+  Widget _summaryCard(String title, int count, IconData icon) {
+    return Expanded(
+      child: InfoCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: smGreen, size: 23),
+            const SizedBox(height: 10),
+            Text(
+              count.toString(),
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(title, style: const TextStyle(color: smMuted)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _recordCard(Map<String, dynamic> record) {
+    final type = _eventType(record);
+    final isEntry = type == 'ENTRY';
+
+    final guardName = record['guard_name']?.toString() ?? 'Unknown guard';
+
+    final occurredAt = record['occurred_at'];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: InfoCard(
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color:
+                    isEntry ? const Color(0xFFE4F3EA) : const Color(0xFFFFEEE5),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                isEntry ? Icons.login : Icons.logout,
+                color:
+                    isEntry ? const Color(0xFF238653) : const Color(0xFFD97735),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isEntry ? 'Entry recorded' : 'Exit recorded',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '${_formatDate(occurredAt)} · ${_formatTime(occurredAt)}',
+                    style: const TextStyle(color: smMuted),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Recorded by: $guardName',
+                    style: const TextStyle(
+                      color: smMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.verified_outlined,
+              color: smGreen,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _loadHistory,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(18),
+        children: [
+          const Text(
+            'Your entry and exit records are shown here.',
+            style: TextStyle(color: smMuted),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              _summaryCard(
+                'Total entries',
+                entryCount,
+                Icons.login,
+              ),
+              const SizedBox(width: 10),
+              _summaryCard(
+                'Total exits',
+                exitCount,
+                Icons.logout,
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          const Text(
+            'Movement records',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.all(35),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (errorMessage != null)
+            InfoCard(
+              child: Column(
+                children: [
+                  const Icon(Icons.error_outline, color: Colors.red),
+                  const SizedBox(height: 8),
+                  const Text('Could not load movement history'),
+                  const SizedBox(height: 5),
+                  Text(
+                    errorMessage!,
+                    style: const TextStyle(color: smMuted),
+                    textAlign: TextAlign.center,
+                  ),
+                  TextButton(
+                    onPressed: _loadHistory,
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            )
+          else if (records.isEmpty)
+            const InfoCard(
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.directions_walk,
+                    size: 35,
+                    color: smMuted,
+                  ),
+                  SizedBox(height: 10),
+                  Text(
+                    'No movement records yet',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                  SizedBox(height: 5),
+                  Text(
+                    'Your entry and exit records will appear here when the security guard records them.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: smMuted),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...records.map(_recordCard),
+        ],
+      ),
+    );
+  }
+}
+
+class NotificationsPage extends StatefulWidget {
+  const NotificationsPage({super.key});
+
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  bool loading = true;
+
+  String? errorMessage;
+
+  bool clearing = false;
+
+  List<Map<String, dynamic>> notifications = [];
+
+  final Set<int> markingIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotifications();
+  }
+
+  Future<void> _loadNotifications({
+    bool showLoading = true,
+  }) async {
+    if (showLoading) {
+      setState(() {
+        loading = true;
+      });
+    }
+
+    try {
+      final response = await smartMessApi.get('/notifications');
+
+      final data = response['notifications'] as List? ?? [];
+
+      if (!mounted) return;
+
+      setState(() {
+        notifications =
+            data.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+
+        loading = false;
+        errorMessage = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = error.toString();
+      });
+    }
+  }
+
+  bool _isRead(Map<String, dynamic> notification) {
+    final readAt = notification['read_at'];
+
+    return readAt != null && readAt.toString().isNotEmpty;
+  }
+
+  int get unreadCount {
+    return notifications.where((notification) => !_isRead(notification)).length;
+  }
+
+  String _timeAgo(dynamic value) {
+    if (value == null) return 'Date unavailable';
+
+    final raw = value.toString().replaceFirst(' ', 'T');
+
+    final date = DateTime.tryParse(raw);
+
+    if (date == null) return value.toString();
+
+    final difference = DateTime.now().difference(date);
+
+    if (difference.isNegative) {
+      return '${date.day}/${date.month}/${date.year}';
+    }
+
+    if (difference.inMinutes < 1) {
+      return 'Just now';
+    }
+
+    if (difference.inHours < 1) {
+      return '${difference.inMinutes}m ago';
+    }
+
+    if (difference.inDays < 1) {
+      return '${difference.inHours}h ago';
+    }
+
+    if (difference.inDays < 7) {
+      return '${difference.inDays}d ago';
+    }
+
+    return '${date.day}/${date.month}/${date.year}';
+  }
+
+  IconData _notificationIcon(String title) {
+    final value = title.toLowerCase();
+
+    if (value.contains('cleaning') || value.contains('duty')) {
+      return Icons.cleaning_services_outlined;
+    }
+
+    if (value.contains('payment') ||
+        value.contains('rent') ||
+        value.contains('bill')) {
+      return Icons.payments_outlined;
+    }
+
+    if (value.contains('menu') || value.contains('meal')) {
+      return Icons.restaurant_menu;
+    }
+
+    if (value.contains('reply') || value.contains('report')) {
+      return Icons.reply_outlined;
+    }
+
+    return Icons.notifications_active_outlined;
+  }
+
+  Future<void> _markAsRead(
+    Map<String, dynamic> notification,
+  ) async {
+    final id = int.tryParse(
+          notification['id']?.toString() ?? '',
+        ) ??
+        0;
+
+    if (id <= 0 || _isRead(notification)) {
+      return;
+    }
+
+    setState(() {
+      markingIds.add(id);
+    });
+
+    try {
+      await smartMessApi.post(
+        '/notifications/$id/read',
+        {},
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        notification['read_at'] = DateTime.now().toIso8601String();
+      });
+
+      _snack(context, 'Notification marked as read.');
+    } catch (error) {
+      if (!mounted) return;
+
+      _snack(
+        context,
+        'Could not update notification: $error',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          markingIds.remove(id);
+        });
+      }
+    }
+  }
+
+  Widget _notificationCard(
+    Map<String, dynamic> notification,
+  ) {
+    final title = notification['title']?.toString() ?? 'Notification';
+
+    final body = notification['body']?.toString() ?? '';
+
+    final isRead = _isRead(notification);
+
+    final id = int.tryParse(
+          notification['id']?.toString() ?? '',
+        ) ??
+        0;
+
+    final isMarking = markingIds.contains(id);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: InfoCard(
+        color: isRead ? null : const Color(0xFFF0F8F3),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 43,
+                  height: 43,
+                  decoration: BoxDecoration(
+                    color: isRead
+                        ? const Color(0xFFE9EFEB)
+                        : const Color(0xFFDDF2E8),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    _notificationIcon(title),
+                    color: smGreen,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        body,
+                        style: const TextStyle(
+                          color: smMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        _timeAgo(
+                          notification['created_at'],
+                        ),
+                        style: const TextStyle(
+                          color: smMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  isRead
+                      ? Icons.check_circle_outline
+                      : Icons.mark_email_unread_outlined,
+                  size: 20,
+                  color: isRead ? smMuted : smGreen,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                StatusPill(
+                  isRead ? 'Read' : 'Unread',
+                  color: isRead
+                      ? const Color(0xFFE8F0ED)
+                      : const Color(0xFFDDF2E8),
+                ),
+                if (!isRead)
+                  TextButton.icon(
+                    onPressed:
+                        isMarking ? null : () => _markAsRead(notification),
+                    icon: isMarking
+                        ? const SizedBox(
+                            height: 15,
+                            width: 15,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.done,
+                            size: 17,
+                          ),
+                    label: const Text('Mark as read'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: () => _loadNotifications(
+        showLoading: false,
+      ),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(18),
+        children: [
+          const Text(
+            'Stay updated with your mess activities.',
+            style: TextStyle(color: smMuted),
+          ),
+          const SizedBox(height: 16),
+          InfoCard(
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.notifications_active_outlined,
+                  color: smGreen,
+                  size: 28,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Your notifications',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$unreadCount unread notifications',
+                        style: const TextStyle(
+                          color: smMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => _loadNotifications(),
+                  icon: const Icon(Icons.refresh),
+                  tooltip: 'Refresh notifications',
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text(
+            'Recent notifications',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.all(35),
+              child: Center(
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else if (errorMessage != null)
+            InfoCard(
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    color: Colors.red,
+                    size: 32,
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Could not load notifications',
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: smMuted,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _loadNotifications(),
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            )
+          else if (notifications.isEmpty)
+            const InfoCard(
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.notifications_none,
+                    size: 38,
+                    color: smMuted,
+                  ),
+                  SizedBox(height: 10),
+                  Text(
+                    'No notifications yet',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                  SizedBox(height: 6),
+                  Text(
+                    'New cleaning assignments and manager replies will appear here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: smMuted),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...notifications.map(_notificationCard),
+        ],
+      ),
+    );
+  }
+}
+
+class ReportProblemPage extends StatefulWidget {
+  const ReportProblemPage({super.key});
+
+  @override
+  State<ReportProblemPage> createState() => _ReportProblemPageState();
+}
+
+class _ReportProblemPageState extends State<ReportProblemPage> {
+  String topic = 'Room';
+
+  final message = TextEditingController();
+
+  bool loadingReports = true;
+  bool submitting = false;
+
+  String? errorMessage;
+
+  List<Map<String, dynamic>> reports = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReports();
+  }
+
+  @override
+  void dispose() {
+    message.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadReports() async {
+    setState(() {
+      loadingReports = true;
+      errorMessage = null;
+    });
+
+    try {
+      final response = await smartMessApi.get('/issues');
+
+      final data = response['issues'] as List? ?? [];
+
+      if (!mounted) return;
+
+      setState(() {
+        reports =
+            data.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+
+        loadingReports = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = error.toString();
+        loadingReports = false;
+      });
+    }
+  }
+
+  Future<void> _submitReport() async {
+    final reportMessage = message.text.trim();
+
+    if (reportMessage.isEmpty) {
+      _snack(context, 'Please write a message before submitting.');
+      return;
+    }
+
+    setState(() {
+      submitting = true;
+    });
+
+    try {
+      await smartMessApi.post('/issues', {
+        'topic': topic,
+        'message': reportMessage,
+      });
+
+      if (!mounted) return;
+
+      message.clear();
+
+      _snack(context, 'Your report was sent to the manager.');
+
+      await _loadReports();
+    } catch (error) {
+      if (!mounted) return;
+
+      _snack(
+        context,
+        'Could not send your report: ${error.toString()}',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          submitting = false;
+        });
+      }
+    }
+  }
+
+  String _formatDate(dynamic value) {
+    if (value == null) return 'Date unavailable';
+
+    final raw = value.toString().replaceFirst(' ', 'T');
+    final date = DateTime.tryParse(raw);
+
+    if (date == null) return 'Date unavailable';
+
+    return '${date.day}/${date.month}/${date.year}';
+  }
+
+  Widget _reportCard(Map<String, dynamic> report) {
+    final reportTopic = report['topic']?.toString() ?? 'Other';
+    final reportMessage = report['message']?.toString() ?? '';
+    final status = report['status']?.toString() ?? 'Open';
+
+    final managerReply = report['manager_reply']?.toString().trim() ?? '';
+
+    final isReplied = status.toLowerCase() == 'replied';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: InfoCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    reportTopic,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                StatusPill(
+                  status,
+                  color: isReplied
+                      ? const Color(0xFFDDF2E8)
+                      : const Color(0xFFFFEFCB),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Submitted: ${_formatDate(report['created_at'])}',
+              style: const TextStyle(
+                color: smMuted,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(reportMessage),
+            if (managerReply.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF5EF),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.reply,
+                          size: 18,
+                          color: smGreen,
+                        ),
+                        SizedBox(width: 6),
+                        Text(
+                          'Manager reply',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: smGreen,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Text(managerReply),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _loadReports,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(18),
+        children: [
+          const Text(
+            'Your manager will see this. Be as specific as you can.',
+            style: TextStyle(color: smMuted),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'What is it about?',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 7,
+            children: ['Food', 'Room', 'Bills', 'Other'].map((value) {
+              return ChoiceChip(
+                label: Text(value),
+                selected: topic == value,
+                selectedColor: const Color(0xFFDDF2E8),
+                onSelected: (_) {
+                  setState(() {
+                    topic = value;
+                  });
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: message,
+            maxLines: 5,
+            maxLength: 1000,
+            decoration: const InputDecoration(
+              labelText: 'Describe your problem',
+              hintText: 'Write your problem here...',
+              alignLabelWithHint: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: submitting ? null : _submitReport,
+              icon: submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Icons.send),
+              label: Text(
+                submitting ? 'Sending...' : 'Send to manager',
+              ),
+            ),
+          ),
+          const SizedBox(height: 25),
+          const Text(
+            'My recent reports',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 18,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (loadingReports)
+            const Padding(
+              padding: EdgeInsets.all(25),
+              child: Center(
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else if (errorMessage != null)
+            InfoCard(
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    color: Colors.red,
+                    size: 30,
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Could not load your reports'),
+                  const SizedBox(height: 8),
+                  Text(
+                    errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: smMuted),
+                  ),
+                  TextButton(
+                    onPressed: _loadReports,
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            )
+          else if (reports.isEmpty)
+            const InfoCard(
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.inbox_outlined,
+                    size: 35,
+                    color: smMuted,
+                  ),
+                  SizedBox(height: 10),
+                  Text(
+                    'No reports yet',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                  SizedBox(height: 5),
+                  Text(
+                    'Your submitted reports will appear here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: smMuted),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...reports.map(_reportCard),
+        ],
+      ),
+    );
+  }
+}
+
+class InfoCard extends StatelessWidget {
+  final Widget child;
+  final Color? color;
+  const InfoCard({super.key, required this.child, this.color});
+  @override
+  Widget build(BuildContext context) => Card(
+      color: color,
+      child: Padding(padding: const EdgeInsets.all(16), child: child));
+}
+
+class MetricCard extends StatelessWidget {
+  final String label, value;
+  const MetricCard({super.key, required this.label, required this.value});
+  @override
+  Widget build(BuildContext context) => InfoCard(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: const TextStyle(color: smMuted, fontSize: 12)),
+        const SizedBox(height: 4),
+        Text(value,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))
+      ]));
+}
+
+class StatusPill extends StatelessWidget {
+  final String text;
+  final Color color;
+  const StatusPill(this.text, {super.key, required this.color});
+  @override
+  Widget build(BuildContext context) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration:
+          BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
+      child: Text(text,
+          style: const TextStyle(
+              fontSize: 12, fontWeight: FontWeight.w700, color: smInk)));
+}
+
+class MenuLine extends StatelessWidget {
+  final String left, right;
+  const MenuLine(this.left, this.right, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+            child: Text(left,
+                style: const TextStyle(fontWeight: FontWeight.w700))),
+        const SizedBox(width: 8),
+        Flexible(
+            child: Text(right,
+                textAlign: TextAlign.right,
+                style: const TextStyle(color: smMuted)))
+      ]));
+}
+
+class StepLine extends StatelessWidget {
+  final String n, text;
+  const StepLine(this.n, this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(children: [
+        CircleAvatar(
+            radius: 13,
+            backgroundColor: const Color(0xFFDDF2E8),
+            child: Text(n,
+                style: const TextStyle(
+                    color: smGreen, fontWeight: FontWeight.bold))),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text))
+      ]));
+}
+
+void _snack(BuildContext context, String text) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+void _open(BuildContext context, String page) =>
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => _SimplePage(
+            title: page,
+            child: page == 'Join a mess'
+                ? const JoinMessPage()
+                : page == 'Edit profile'
+                    ? const EditProfilePage()
+                    : page == 'Report a problem'
+                        ? const ReportProblemPage()
+                        : page == 'Rate a meal'
+                            ? const RateMealPage()
+                            : page == 'Daily menu & history'
+                                ? const DailyMenuPage()
+                                : const MealPlanPage())));
+
+class _SimplePage extends StatelessWidget {
+  final String title;
+  final Widget child;
+  const _SimplePage({required this.title, required this.child});
+  @override
+  Widget build(BuildContext context) =>
+      Scaffold(appBar: AppBar(title: Text(title)), body: child);
+}
+
+String _weekday(int d) =>
+    ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d];
+String _month(int m) => [
+      '',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ][m];

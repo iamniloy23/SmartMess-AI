@@ -1,0 +1,3766 @@
+const app=document.getElementById('app');
+const state={messDbId: null,page:'login',manager:'Niloy Devnath',mess:'Loading mess...',messId:'—',activeMembers:0,messCapacity:0,messAddress:'',members:[['Niloy Devnath','STU1025','A-203',6000,'Active'],['Rahim Ahmed','STU1026','A-204',6000,'Active'],['Karim Hasan','STU1027','B-101',5500,'Active'],['Hasan Mahmud','STU1028','B-102',7000,'Active'],['Sajid Rahman','STU1029','C-201',6500,'Pending']],requests:[['Rahat Ahmed','STU1032'],['Arif Hossain','STU1078']],payments:[['Niloy Devnath','Oct',6000,'bKash','8N7A5K2Q1X','Submitted'],['Tuhin Hasan','Oct',4500,'bKash','9X2K7M4P0Z','Submitted'],['Rahim Ahmed','Oct',6000,'Nagad','5C8H1D3R6T','Approved']],expenses:[['Electricity',6200],['Gas',2400],['Bua / Cook',7200],['Internet',1650],['Other',1000]],duties:[['Mon 5 Oct','Floor cleaning','Rahim'],['Tue 6 Oct','Bathroom','Karim'],['Wed 7 Oct','Kitchen help','Hasan'],['Thu 8 Oct','Dish washing','Niloy'],['Fri 9 Oct','Floor cleaning','Rahim'],['Sat 10 Oct','Bathroom','Karim'],['Sun 11 Oct','Free day','—']],issues:[['Niloy Devnath','Room','Water heater on the 2nd floor has not worked since Monday.','Mon 5 Oct','Open'],['Rahim Ahmed','Food','Dinner was served late three days this week.','Tue 6 Oct','Open'],['Karim Hasan','Bills','Why is the Other expense ৳1,000 this month?','Wed 7 Oct','Open'],['Hasan Mahmud','Other','Please fix the Wi-Fi in room B-102.','Fri 2 Oct','Replied'],['Niloy Devnath','Food','More vegetables at dinner?','Mon 28 Sep','Replied']],movement:[['08:15','Niloy Devnath','Entry','Guard G0001','—'],['08:32','Karim Hasan','Exit','Guard G0001','—'],['09:15','Rahim Ahmed','Entry','Guard G0001','—'],['10:42','Hasan Mahmud','Exit','Guard G0001','Corrected 11:05']],menu:{breakfast:'Paratha, Egg, Tea',lunch:'Rice, Chicken Curry, Dal, Salad',dinner:'Roti, Vegetable, Egg'}};
+function getLocalDateString(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+
+    return `${year}-${month}-${day}`;
+}
+
+let menuDate = getLocalDateString();
+let savedMenus = [];
+let mealPlans = [];
+let staffMembers = [];
+let mealRatings = [];
+let aiPredictions = [];
+let actualMealRecords = [];
+let gateRecords = [];
+let gateAuditLogs = [];
+let cleaningDuties = [];
+let recentActivities = [];
+
+let forecastDate = getLocalDateString(
+    new Date(Date.now() + 86400000)
+);
+const money=n=>'৳'+Number(n).toLocaleString('en-BD');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const total=()=>state.expenses.reduce((s,x)=>s+x[1],0);
+const per=()=>Math.ceil(total()/Math.max(1,state.members.filter(m=>m[4]==='Active').length));
+const pages=[
+    'Dashboard',
+    'Manage mess',
+    'Members',
+    'Staff Management',
+    'Rent & payments',
+    'Shared bills',
+    'Meals & menu',
+    'Cleaning',
+    'Entry / exit',
+    'Issues & comments',
+    'Reports'
+];
+function pill(text,kind='green'){return `<span class="pill ${kind}">${esc(text)}</span>`}
+function button(text,action,cls=''){return `<button class="btn ${cls}" data-action="${action}">${text}</button>`}
+function sidebar(){return `<aside class="sidebar"><div class="brand">SmartMess <span style="color:#8ed8bd">AI</span></div><nav class="nav">${pages.map(p=>`<button data-page="${p}" class="${state.page===p?'active':''}">${p}</button>`).join('')}</nav><div class="side-foot">
+    Manager portal · Connected
+    <br>
+    ${esc(state.mess)} · ${esc(state.messId)}
+</div></aside>`}
+function shell(title,body){return `<div class="layout">${sidebar()}<main class="main"><div class="topline"><h1>${title}</h1><div class="subtle">${state.mess} · ${state.messId} · <span id="todayLabel"></span></div></div>${body}</main></div>`}
+function login() {
+  return `
+    <div class="auth-shell">
+      <section class="auth-brand">
+        <div style="font-weight:800">SmartMess AI</div>
+        <div style="margin-top:auto">
+          <h1>Manager portal</h1>
+          <p>Run members, rent, shared bills, meals and gate records for your mess in one place.</p>
+        </div>
+        <small>Students and guards use the mobile app.</small>
+      </section>
+
+      <section class="auth-form-area">
+        <form class="auth-card" id="loginForm">
+          <h2>Log in</h2>
+
+          <div class="field">
+            <label>Login ID or Email</label>
+            <input
+              name="login_id"
+              type="text"
+              placeholder="Enter your login ID or email"
+              required
+            >
+          </div>
+
+          <div class="field">
+            <label>Password</label>
+            <input
+              name="password"
+              type="password"
+              placeholder="Enter your password"
+              required
+            >
+          </div>
+
+          <button class="btn" style="width:100%">
+            Log in
+          </button>
+
+          <p style="text-align:center">
+            <a href="#" data-action="forgot-password">Forgot password?</a>
+          </p>
+
+          <p class="subtle" style="text-align:center">
+            New manager?
+          </p>
+
+          <button
+            type="button"
+            class="btn outline"
+            style="width:100%"
+            data-page="signup"
+          >
+            Create account
+          </button>
+        </form>
+      </section>
+    </div>
+  `;
+}
+
+function signup() {
+  return `
+    <div class="auth-shell">
+      <section class="auth-brand">
+        <div style="font-weight:800">SmartMess AI</div>
+        <div style="margin-top:auto">
+          <h1>Manager portal</h1>
+          <p>Manage your student mess using one platform.</p>
+        </div>
+        <small>Students and guards use the mobile app.</small>
+      </section>
+
+      <section class="auth-form-area">
+        <form class="auth-card" id="signupForm">
+          <h2>Create manager account</h2>
+
+          <div class="field">
+            <label>Full name</label>
+            <input name="full_name" type="text" required>
+          </div>
+
+          <div class="field">
+            <label>Login ID</label>
+            <input name="login_id" type="text" required>
+          </div>
+
+          <div class="field">
+            <label>Email</label>
+            <input name="email" type="email">
+          </div>
+
+          <div class="field">
+            <label>Phone</label>
+            <input name="phone" type="tel">
+          </div>
+
+          <div class="field">
+            <label>Password</label>
+            <input name="password" type="password" required>
+          </div>
+
+          <button class="btn" style="width:100%">
+            Create account
+          </button>
+
+          <p class="subtle">
+            You will set up your mess after signing up.
+          </p>
+
+          <p style="text-align:center">
+            <a href="#" data-page="login">
+              Already have an account? Log in
+            </a>
+          </p>
+        </form>
+      </section>
+    </div>
+  `;
+}
+
+function dashboard() {
+    const pendingRequests = state.requests || [];
+
+    const pendingRentPayments = (state.payments || [])
+        .filter(payment => payment[5] === 'Submitted');
+
+    const pendingBillPayments = (state.expensePayments || [])
+        .filter(payment => payment[6] === 'Submitted');
+
+    const approvedRent = (state.payments || [])
+        .filter(payment => payment[5] === 'Approved')
+        .reduce((sum, payment) => sum + Number(payment[2] || 0), 0);
+
+    const now = new Date();
+    const currentMonth =
+        `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    const currentBills = (state.expenses || [])
+        .filter(expense => expense[2] === currentMonth)
+        .reduce((sum, expense) => sum + Number(expense[1] || 0), 0);
+
+    // Use tomorrow's actual student meal plans and saved AI predictions.
+    const tomorrowDate = new Date();
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+    const tomorrow = getLocalDateString(tomorrowDate);
+    const tomorrowLabel = tomorrowDate.toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short'
+    });
+
+    const activeMemberIds = new Set(
+        (state.members || [])
+            .filter(member => member[4] === 'Active')
+            .map(member => Number(member[5]))
+            .filter(Number.isFinite)
+    );
+    const activeMemberCount = activeMemberIds.size;
+
+    const tomorrowPlans = (mealPlans || []).filter(plan =>
+        String(plan.plan_date || '').slice(0, 10) === tomorrow &&
+        activeMemberIds.has(Number(plan.membership_id))
+    );
+
+    const mealTypes = [
+        { key: 'breakfast', label: 'Breakfast' },
+        { key: 'lunch', label: 'Lunch' },
+        { key: 'dinner', label: 'Dinner' }
+    ];
+
+    const mealStats = mealTypes.map(meal => {
+        const planned = tomorrowPlans.filter(plan =>
+            Number(plan[meal.key]) === 1 || plan[meal.key] === true
+        ).length;
+
+        const prediction = (aiPredictions || []).find(item =>
+            String(item.target_date || '').slice(0, 10) === tomorrow &&
+            String(item.meal_type || '').toLowerCase() === meal.key
+        );
+
+        const predictedValue = prediction?.predicted_count;
+        const predicted = predictedValue !== null && predictedValue !== undefined &&
+            Number.isFinite(Number(predictedValue))
+                ? Number(predictedValue)
+                : null;
+
+        const hasRange = prediction &&
+            prediction.range_low !== null && prediction.range_low !== undefined &&
+            prediction.range_high !== null && prediction.range_high !== undefined;
+
+        const range = hasRange
+            ? `${Number(prediction.range_low)}–${Number(prediction.range_high)}`
+            : 'Not available';
+
+        const barValue = predicted === null ? planned : predicted;
+        const barWidth = activeMemberCount > 0
+            ? Math.max(0, Math.min(100, Math.round((barValue / activeMemberCount) * 100)))
+            : 0;
+        const plannedBarWidth = activeMemberCount > 0
+            ? Math.max(0, Math.min(100, Math.round((planned / activeMemberCount) * 100)))
+            : 0;
+
+        return {
+            ...meal,
+            planned,
+            predicted,
+            range,
+            barWidth,
+            plannedBarWidth,
+            hasPrediction: predicted !== null
+        };
+    });
+
+    const predictionsAvailable = mealStats.filter(meal => meal.hasPrediction).length;
+
+    // Join request approvals.
+    const requestRows = pendingRequests.map((request, index) => `
+        <div class="rowline">
+            <div>
+                <strong>New join request</strong>
+                <div class="subtle">${esc(request[0])} · ${esc(request[1])}</div>
+            </div>
+            <div class="actions">
+                ${button('Approve', `approve-request-${index}`, 'small')}
+                ${button('Reject', `reject-request-${index}`, 'small outline')}
+            </div>
+        </div>
+    `).join('');
+
+    // Rent payment approvals.
+    const rentRows = pendingRentPayments.map(payment => `
+        <div class="rowline">
+            <div>
+                <strong>Rent payment</strong>
+                <div class="subtle">
+                    ${esc(payment[0])} · ${money(payment[2])} · ${esc(payment[3])} · ${esc(payment[1])}
+                </div>
+            </div>
+            <div class="actions">
+                ${button('Approve', `approve-payment-${payment[6]}`, 'small')}
+                ${button('Reject', `reject-payment-${payment[6]}`, 'small outline')}
+            </div>
+        </div>
+    `).join('');
+
+    // Shared bill payment approvals.
+    const billRows = pendingBillPayments.map(payment => `
+        <div class="rowline">
+            <div>
+                <strong>Shared bill payment</strong>
+                <div class="subtle">
+                    ${esc(payment[0])} · ${money(payment[3])} · ${esc(payment[4])} · ${esc(payment[2])}
+                    <br>Reference: ${esc(payment[5])}
+                </div>
+            </div>
+            <div class="actions">
+                ${button('Approve', `approve-expense-payment-${payment[7]}`, 'small')}
+                ${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}
+            </div>
+        </div>
+    `).join('');
+
+    const approvalRows = requestRows + rentRows + billRows;
+
+    const demandRows = mealStats.map(meal => `
+        <div class="forecast-item">
+            <div class="stat-label">${meal.label}</div>
+            <div class="forecast-number">
+                ${meal.predicted === null ? '—' : meal.predicted}
+            </div>
+            <div class="forecast-range">
+                AI range: ${esc(meal.range)}
+            </div>
+            <div class="bar">
+                <span style="width:${meal.barWidth}%"></span>
+            </div>
+            <small>Student plans: ${meal.planned} / ${activeMemberCount}</small>
+            <small>
+                ${meal.hasPrediction ? 'AI prediction available' : 'AI prediction not generated'}
+            </small>
+        </div>
+    `).join('');
+
+    const planChart = mealStats.map(meal => `
+        <div class="chart-col">
+            <div class="chart-bar" style="height:${meal.plannedBarWidth}%"></div>
+            <strong>${meal.planned}</strong>
+            <small>${meal.label}</small>
+        </div>
+    `).join('');
+
+    const activityRows = (recentActivities || []).slice(0, 6).map(activity => {
+        const elapsed = Math.max(0, Date.now() - activity.date.getTime());
+        let timeLabel;
+        if (elapsed < 60 * 1000) {
+            timeLabel = 'Just now';
+        } else if (elapsed < 60 * 60 * 1000) {
+            timeLabel = `${Math.floor(elapsed / (60 * 1000))}m ago`;
+        } else if (elapsed < 24 * 60 * 60 * 1000) {
+            timeLabel = `${Math.floor(elapsed / (60 * 60 * 1000))}h ago`;
+        } else {
+            timeLabel = activity.date.toLocaleDateString('en-GB', {
+                day: '2-digit', month: 'short', year: 'numeric'
+            });
+        }
+
+        return `
+            <div class="rowline">
+                <div>
+                    <strong>${esc(activity.title)}</strong>
+                    <div class="subtle">${esc(activity.detail)}</div>
+                </div>
+                <small class="subtle">${esc(timeLabel)}</small>
+            </div>
+        `;
+    }).join('');
+
+    return shell(
+        'Dashboard',
+        `
+        <div class="grid stats">
+            <div class="card">
+                <div class="stat-label">Members</div>
+                <div class="stat-value">${state.activeMembers || 0}</div>
+            </div>
+            <div class="card">
+                <div class="stat-label">Pending requests</div>
+                <div class="stat-value">${pendingRequests.length}</div>
+            </div>
+            <div class="card">
+                <div class="stat-label">Rent collected · Approved</div>
+                <div class="stat-value">${money(approvedRent)}</div>
+            </div>
+            <div class="card">
+                <div class="stat-label">Shared bills this month</div>
+                <div class="stat-value">${money(currentBills)}</div>
+            </div>
+        </div>
+
+        <div class="grid two">
+            <section class="card">
+                <div class="topline">
+                    <h2>Needs your approval</h2>
+                    ${button('Refresh', 'refresh-dashboard', 'small outline')}
+                </div>
+                ${approvalRows || '<div class="empty">No pending approvals.</div>'}
+                <p class="subtle">
+                    Join requests, rent payments and shared bill payments awaiting your review.
+                </p>
+            </section>
+
+            <section class="card">
+                <div class="topline">
+                    <h2>Tomorrow's meal demand</h2>
+                    ${pill(predictionsAvailable === 3 ? 'AI predictions loaded' : `${predictionsAvailable}/3 predictions`, predictionsAvailable === 3 ? 'green' : 'amber')}
+                </div>
+                <p class="subtle">${esc(tomorrowLabel)} · Predicted meals compared with actual student plans.</p>
+                <div class="forecast">
+                    ${demandRows}
+                </div>
+                ${predictionsAvailable < 3 ? `
+                    <p class="subtle">
+                        ${predictionsAvailable === 0 ? 'No AI predictions are saved for tomorrow yet.' : 'Some meal predictions are not available for tomorrow.'} Generate or review them from Reports.
+                    </p>
+                    <button class="btn outline" data-page="Reports">Open Reports</button>
+                ` : ''}
+            </section>
+        </div>
+
+        <div class="grid two" style="margin-top:14px">
+            <section class="card">
+                <div class="topline">
+                    <h2>Recent activity</h2>
+                    ${button('Refresh', 'refresh-dashboard', 'small outline')}
+                </div>
+                ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
+            </section>
+
+            <section class="card">
+                <div class="topline">
+                    <h2>Meal planning overview</h2>
+                    ${pill(`Tomorrow · ${tomorrowLabel}`)}
+                </div>
+                <p class="subtle">
+                    Number of active students who selected each meal for tomorrow.
+                </p>
+                <div class="chart">
+                    ${planChart}
+                </div>
+                <p class="subtle">
+                    ${tomorrowPlans.length} active student meal plans loaded · ${activeMemberCount} active members.
+                </p>
+            </section>
+        </div>
+        `
+    );
+}
+function manageMess() {
+    // A manager without a mess can create one. Existing managers edit their current mess.
+    if (!state.messDbId) {
+        return shell('Manage mess', `
+            <section class="card">
+                <h2>Create your mess</h2>
+                <p class="subtle">Set up your mess details. A unique Mess ID will be generated automatically.</p>
+                <form id="messForm">
+                    <div class="field">
+                        <label>Mess name</label>
+                        <input name="name" maxlength="150" required placeholder="Example: Green Valley Mess">
+                    </div>
+                    <div class="field">
+                        <label>Address</label>
+                        <input name="address" maxlength="255" placeholder="Mess address">
+                    </div>
+                    <div class="field">
+                        <label>Total seats / capacity</label>
+                        <input name="capacity" type="number" min="1" step="1" value="50" required>
+                    </div>
+                    <button class="btn" type="submit">Create mess</button>
+                </form>
+            </section>
+        `);
+    }
+
+    const capacity = Number(state.messCapacity || 1);
+    const activeMembers = Number(state.activeMembers || 0);
+    const availableSeats = Math.max(0, capacity - activeMembers);
+
+    return shell('Manage mess', `
+        <div class="grid two">
+            <section class="card">
+                <h2>Edit mess information</h2>
+                <p class="subtle">Update your mess name, address or total seat capacity. Your Mess ID will remain unchanged.</p>
+
+                <form id="messSettingsForm">
+                    <div class="field">
+                        <label>Mess name</label>
+                        <input
+                            name="name"
+                            type="text"
+                            maxlength="150"
+                            value="${esc(state.mess)}"
+                            required
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Address</label>
+                        <input
+                            name="address"
+                            type="text"
+                            maxlength="255"
+                            value="${esc(state.messAddress || '')}"
+                            placeholder="Enter your mess address"
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Mess ID (cannot be changed)</label>
+                        <input type="text" value="${esc(state.messId)}" readonly>
+                    </div>
+
+                    <div class="field">
+                        <label>Total seats / capacity</label>
+                        <input
+                            name="capacity"
+                            type="number"
+                            min="${Math.max(1, activeMembers)}"
+                            step="1"
+                            value="${capacity}"
+                            required
+                        >
+                        <small class="subtle">Capacity cannot be lower than the ${activeMembers} currently active members.</small>
+                    </div>
+
+                    <button class="btn" type="submit">Save mess changes</button>
+                </form>
+            </section>
+
+            <section class="card">
+                <h2>Seat overview</h2>
+                <div class="grid stats" style="grid-template-columns:repeat(2,1fr)">
+                    <div class="card">
+                        <div class="stat-label">Total seats</div>
+                        <div class="stat-value">${capacity}</div>
+                    </div>
+                    <div class="card">
+                        <div class="stat-label">Active members</div>
+                        <div class="stat-value">${activeMembers}</div>
+                    </div>
+                </div>
+                <div class="rowline">
+                    <span class="subtle">Available seats</span>
+                    <strong>${availableSeats}</strong>
+                </div>
+                <div class="bar" style="margin:14px 0">
+                    <span style="width:${capacity > 0 ? Math.min(100, Math.round((activeMembers / capacity) * 100)) : 0}%"></span>
+                </div>
+                <p class="subtle">Changing the capacity does not remove existing students. You cannot set a capacity lower than the number of active members.</p>
+            </section>
+        </div>
+    `);
+}
+function members() {
+    const memberList = state.members || [];
+    let selected = memberList.find(
+        member => Number(member[5]) === Number(state.selectedMemberId)
+    ) || memberList[0] || null;
+
+    if (selected) {
+        state.selectedMemberId = Number(selected[5]);
+    }
+
+    function memberDate(value) {
+        if (!value) return 'Not available';
+        const date = new Date(String(value).replace(' ', 'T'));
+        if (Number.isNaN(date.getTime())) return esc(value);
+        return date.toLocaleDateString('en-GB', {
+            day: '2-digit', month: 'short', year: 'numeric'
+        });
+    }
+
+    const rows = memberList.length
+        ? memberList.map(member => `
+            <tr>
+                <td><strong>${esc(member[0])}</strong></td>
+                <td>${esc(member[1])}</td>
+                <td>${esc(member[2])}</td>
+                <td>${money(member[3])}</td>
+                <td>${pill(member[4], member[4] === 'Active' ? 'green' : 'amber')}</td>
+                <td>
+                    <div class="actions">
+                        ${button(
+                            Number(member[5]) === Number(state.selectedMemberId) ? 'Selected' : 'Details',
+                            `select-member-${Number(member[5])}`,
+                            'small outline'
+                        )}
+                        ${button('Edit rent', `edit-rent-${memberList.indexOf(member)}`, 'small outline')}
+                        ${member[4] === 'Active'
+                            ? button('Remove', `remove-member-${memberList.indexOf(member)}`, 'small danger')
+                            : ''}
+                    </div>
+                </td>
+            </tr>
+        `).join('')
+        : '<tr><td colspan="6" style="text-align:center">No members found.</td></tr>';
+
+    const details = selected
+        ? `
+            <div class="topline">
+                <h2>${esc(selected[0])}</h2>
+                ${pill(selected[4], selected[4] === 'Active' ? 'green' : 'amber')}
+            </div>
+            <div class="rowline"><span class="subtle">Student / Login ID</span><strong>${esc(selected[1])}</strong></div>
+            <div class="rowline"><span class="subtle">Email</span><strong>${esc(selected[6] || 'Not provided')}</strong></div>
+            <div class="rowline"><span class="subtle">Phone</span><strong>${esc(selected[7] || 'Not provided')}</strong></div>
+            <div class="rowline"><span class="subtle">Current room</span><strong>${esc(selected[2])}</strong></div>
+            <div class="rowline"><span class="subtle">Monthly rent</span><strong>${money(selected[3])}</strong></div>
+            <div class="rowline"><span class="subtle">Joined / added</span><strong>${memberDate(selected[8])}</strong></div>
+            ${selected[4] === 'Active' ? `
+                <hr style="border:0;border-top:1px solid #e4ebe7;margin:16px 0">
+                <h3>Assign or update room number</h3>
+                <form id="roomForm">
+                    <input type="hidden" name="membership_id" value="${Number(selected[5])}">
+                    <div class="field">
+                        <label>Room number</label>
+                        <input name="room_label" type="text" maxlength="30"
+                            value="${esc(selected[2] === '—' ? '' : selected[2])}"
+                            placeholder="Example: A-203">
+                    </div>
+                    <button class="btn" type="submit">Save room number</button>
+                    <p class="subtle">Leave the field empty to remove the assigned room number.</p>
+                </form>
+            ` : '<p class="subtle">Room assignment can be changed only for an active member.</p>'}
+        `
+        : '<div class="empty">Select a student to view their details.</div>';
+
+    const requests = state.requests.length
+        ? state.requests.map((request, index) => `
+            <div class="rowline">
+                <span>${esc(request[0])} · ${esc(request[1])}</span>
+                <div class="actions">
+                    ${button('Approve', `approve-request-${index}`, 'small')}
+                    ${button('Reject', `reject-request-${index}`, 'small outline')}
+                </div>
+            </div>
+        `).join('')
+        : '<div class="empty">No pending requests.</div>';
+
+    return shell('Members', `
+        <section class="card">
+            <div class="topline">
+                <h2>All members · ${memberList.length}</h2>
+                ${pill(`Join requests · ${state.requests.length}`, 'amber')}
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th><th>Student ID</th><th>Room</th>
+                            <th>Monthly rent</th><th>Status</th><th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
+            <p class="subtle">Select Details to view the student's contact and membership information. Room numbers and rent can be managed by the manager.</p>
+        </section>
+
+        <div class="grid two" style="margin-top:14px">
+            <section class="card">
+                <h2>Student details</h2>
+                ${details}
+            </section>
+            <section class="card">
+                <h2>Pending join requests</h2>
+                ${requests}
+            </section>
+        </div>
+    `);
+}
+
+function rents() {
+    const pending = state.payments.filter(
+        payment => payment[5] === 'Submitted'
+    );
+
+    const collected = state.payments
+        .filter(payment => payment[5] === 'Approved')
+        .reduce((sum, payment) => sum + payment[2], 0);
+
+    return shell(
+        'Rent & payments',
+        `
+        <div class="grid stats" style="grid-template-columns:repeat(2,1fr)">
+            <div class="card">
+                <div class="stat-label">Awaiting approval</div>
+                <div class="stat-value">${pending.length}</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Approved payments</div>
+                <div class="stat-value">${money(collected)}</div>
+            </div>
+        </div>
+
+        <section class="card">
+            <h2>Payment submissions</h2>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Student</th>
+                            <th>Month</th>
+                            <th>Amount</th>
+                            <th>Method</th>
+                            <th>Transaction ID</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${
+                            state.payments.length
+                            ?
+                            state.payments.map(p => `
+                                <tr>
+                                    <td>${esc(p[0])}</td>
+                                    <td>${esc(p[1])}</td>
+                                    <td>${money(p[2])}</td>
+                                    <td>${esc(p[3])}</td>
+                                    <td>${esc(p[4])}</td>
+                                    <td>
+                                        ${pill(
+                                            p[5],
+                                            p[5] === 'Approved'
+                                                ? 'green'
+                                                : p[5] === 'Rejected'
+                                                    ? 'red'
+                                                    : 'amber'
+                                        )}
+                                    </td>
+                                    <td>
+                                        ${
+                                            p[5] === 'Submitted'
+                                            ?
+                                            `<div class="actions">
+                                                ${button(
+                                                    'Approve',
+                                                    `approve-payment-${p[6]}`,
+                                                    'small'
+                                                )}
+                                                ${button(
+                                                    'Reject',
+                                                    `reject-payment-${p[6]}`,
+                                                    'small outline'
+                                                )}
+                                            </div>`
+                                            :
+                                            '—'
+                                        }
+                                    </td>
+                                </tr>
+                            `).join('')
+                            :
+                            '<tr><td colspan="7">No payment submissions yet.</td></tr>'
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="subtle">
+                Managers can approve or reject submitted payments.
+                Every decision is recorded in the database.
+            </p>
+        </section>
+        `
+    );
+}
+
+
+
+function bills() {
+    const now = new Date();
+
+    const currentMonth =
+        `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    const currentExpenses = state.expenses.filter(
+        expense => expense[2] === currentMonth
+    );
+
+    const currentTotal = currentExpenses.reduce(
+        (sum, expense) => sum + expense[1],
+        0
+    );
+
+    const billPayments = state.expensePayments || [];
+
+    return shell(
+        'Shared bills',
+        `
+        <div class="grid two">
+
+            <section class="card">
+                <h2>Add shared expense</h2>
+
+                <form id="expenseForm">
+                    <div class="field">
+                        <label>Expense type</label>
+                        <select name="type" required>
+                            <option>Electricity</option>
+                            <option>Gas</option>
+                            <option>Bua / Cook</option>
+                            <option>Internet</option>
+                            <option>Other</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label>Amount (৳)</label>
+                        <input name="amount" type="number"
+                            min="0.01" step="0.01" required>
+                    </div>
+
+                    <div class="field">
+                        <label>Bill month</label>
+                        <input name="month" type="month"
+                            value="${currentMonth}" required>
+                    </div>
+
+                    <button class="btn">Add & distribute</button>
+                </form>
+
+                <p class="subtle">
+                    Shared among active members when the expense is created.
+                </p>
+            </section>
+
+            <section class="card">
+                <h2>Expense summary · ${currentMonth}</h2>
+
+                <div class="stat-value">${money(currentTotal)}</div>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Expense</th>
+                                <th>Total</th>
+                                <th>Members</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            ${
+                                currentExpenses.length
+                                ? currentExpenses.map(expense => `
+                                    <tr>
+                                        <td>${esc(expense[0])}</td>
+                                        <td>${money(expense[1])}</td>
+                                        <td>${expense[4]}</td>
+                                    </tr>
+                                `).join('')
+                                : '<tr><td colspan="3">No expenses yet.</td></tr>'
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <section class="card" style="margin-top:14px">
+            <h2>All expense history</h2>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Month</th>
+                            <th>Expense</th>
+                            <th>Total</th>
+                            <th>Members charged</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${
+                            state.expenses.length
+                            ? state.expenses.map(expense => `
+                                <tr>
+                                    <td>${esc(expense[2])}</td>
+                                    <td>${esc(expense[0])}</td>
+                                    <td>${money(expense[1])}</td>
+                                    <td>${expense[4]}</td>
+                                </tr>
+                            `).join('')
+                            : '<tr><td colspan="4">No expense history.</td></tr>'
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card" style="margin-top:14px">
+            <h2>Shared Bill Payments</h2>
+
+            <p class="subtle">
+                Review combined electricity, gas, Bua and other bill payments.
+            </p>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Student</th>
+                            <th>Student ID</th>
+                            <th>Month</th>
+                            <th>Amount</th>
+                            <th>Method</th>
+                            <th>Reference</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${
+                            billPayments.length
+                            ? billPayments.map(payment => `
+                                <tr>
+                                    <td>${esc(payment[0])}</td>
+                                    <td>${esc(payment[1])}</td>
+                                    <td>${esc(payment[2])}</td>
+                                    <td>${money(payment[3])}</td>
+                                    <td>${esc(payment[4])}</td>
+                                    <td>${esc(payment[5])}</td>
+                                    <td>
+                                        ${pill(
+                                            payment[6],
+                                            payment[6] === 'Approved'
+                                                ? 'green'
+                                                : payment[6] === 'Rejected'
+                                                    ? 'red'
+                                                    : 'amber'
+                                        )}
+                                    </td>
+                                    <td>
+                                        ${
+                                            payment[6] === 'Submitted'
+                                            ? `<div class="actions">
+                                                ${button(
+                                                    'Approve',
+                                                    `approve-expense-payment-${payment[7]}`,
+                                                    'small'
+                                                )}
+                                                ${button(
+                                                    'Reject',
+                                                    `reject-expense-payment-${payment[7]}`,
+                                                    'small outline'
+                                                )}
+                                            </div>`
+                                            : '—'
+                                        }
+                                    </td>
+                                </tr>
+                            `).join('')
+                            : '<tr><td colspan="8">No shared bill payments yet.</td></tr>'
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        `
+    );
+}
+
+function meals() {
+    const selectedMenu =
+        savedMenus.find(menu => menu.menu_date === menuDate) || {};
+
+    const historyRows = savedMenus.length
+        ? savedMenus.map(menu => `
+            <tr>
+                <td>${esc(menu.menu_date)}</td>
+                <td>${esc(menu.breakfast || '—')}</td>
+                <td>${esc(menu.lunch || '—')}</td>
+                <td>${esc(menu.dinner || '—')}</td>
+            </tr>
+        `).join('')
+        : '<tr><td colspan="4">No menus saved yet.</td></tr>';
+
+    return shell('Meals & menu', `
+        <div class="grid stats">
+            <div class="card">
+                <div class="stat-label">Saved menus</div>
+                <div class="stat-value">${savedMenus.length}</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Selected date</div>
+                <div class="stat-value" style="font-size:20px">
+                    ${esc(menuDate)}
+                </div>
+            </div>
+        </div>
+
+        <div class="grid two">
+            <section class="card">
+                <h2>Daily menu</h2>
+
+                <form id="menuForm">
+                    <div class="field">
+                        <label>Menu date</label>
+                        <input
+                            type="date"
+                            id="menuDate"
+                            name="menu_date"
+                            value="${esc(menuDate)}"
+                            required
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Breakfast · 07:00 – 09:00</label>
+                        <textarea
+                            name="breakfast"
+                            rows="2"
+                            placeholder="Example: Paratha, Egg, Tea"
+                        >${esc(selectedMenu.breakfast || '')}</textarea>
+                    </div>
+
+                    <div class="field">
+                        <label>Lunch · 12:30 – 14:00</label>
+                        <textarea
+                            name="lunch"
+                            rows="2"
+                            placeholder="Example: Rice, Chicken Curry, Dal"
+                        >${esc(selectedMenu.lunch || '')}</textarea>
+                    </div>
+
+                    <div class="field">
+                        <label>Dinner · 19:00 – 21:00</label>
+                        <textarea
+                            name="dinner"
+                            rows="2"
+                            placeholder="Example: Roti, Vegetable, Egg"
+                        >${esc(selectedMenu.dinner || '')}</textarea>
+                    </div>
+
+                    <button class="btn" type="submit">
+                        Save menu
+                    </button>
+                </form>
+            </section>
+
+            <section class="card">
+                <h2>Saved menu history</h2>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Breakfast</th>
+                                <th>Lunch</th>
+                                <th>Dinner</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            ${historyRows}
+                        </tbody>
+                    </table>
+                </div>
+
+                <p class="subtle">
+                    Menus saved for your mess will appear here.
+                </p>
+            </section>
+        </div>
+    `);
+}
+
+function staffManagement() {
+    const guards = staffMembers.filter(
+        staff => staff.staff_role === 'guard'
+    );
+
+    const kitchenStaff = staffMembers.filter(
+        staff => staff.staff_role === 'kitchen'
+    );
+
+    const staffRows = staffMembers.length
+        ? staffMembers.map(staff => {
+            const role = staff.staff_role === 'guard'
+                ? 'Security Guard'
+                : 'Kitchen Staff';
+
+            return `
+                <tr>
+                    <td>
+                        <strong>${esc(staff.full_name)}</strong>
+                    </td>
+                    <td>${esc(staff.staff_code)}</td>
+                    <td>${pill(
+                        role,
+                        staff.staff_role === 'guard' ? 'green' : 'blue'
+                    )}</td>
+                    <td>${esc(String(staff.created_at || '').slice(0, 10) || '—')}</td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="4" style="text-align:center">
+                    No staff accounts created yet.
+                </td>
+            </tr>
+        `;
+
+    return shell(
+        'Staff Management',
+        `
+        <div class="grid three">
+
+            <div class="card">
+                <div class="stat-label">Total staff</div>
+                <div class="stat-value">${staffMembers.length}</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Security guards</div>
+                <div class="stat-value">${guards.length}</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Kitchen staff</div>
+                <div class="stat-value">${kitchenStaff.length}</div>
+            </div>
+
+        </div>
+
+        <div class="grid two" style="margin-top:14px">
+
+            <section class="card">
+                <h2>Create Staff Account</h2>
+
+                <p class="subtle">
+                    Create a login account and assign the staff member
+                    to ${esc(state.mess)}.
+                </p>
+
+                <form id="staffForm">
+
+                    <div class="field">
+                        <label>Full name</label>
+                        <input
+                            type="text"
+                            name="full_name"
+                            placeholder="Enter full name"
+                            required
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Staff ID / Login ID</label>
+                        <input
+                            type="text"
+                            name="staff_code"
+                            placeholder="Example: G0001 or K0001"
+                            required
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Staff role</label>
+                        <select name="staff_role" required>
+                            <option value="guard">Security Guard</option>
+                            <option value="kitchen">Kitchen Staff</option>
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label>Initial password</label>
+                        <input
+                            type="password"
+                            name="password"
+                            placeholder="Create a password"
+                            minlength="8"
+                            required
+                        >
+                    </div>
+
+                    <button class="btn" type="submit">
+                        Create Staff Account
+                    </button>
+
+                </form>
+
+                <p class="subtle">
+                    Give the Staff ID and initial password to the
+                    employee. They can use these credentials to log in.
+                </p>
+            </section>
+
+            <section class="card">
+
+                <h2>Staff Account Information</h2>
+
+                <div class="rowline">
+                    <strong>Security Guard</strong>
+                    ${pill(`${guards.length} accounts`)}
+                </div>
+
+                <p class="subtle">
+                    Can record student entry and exit events using
+                    the Flutter Guard interface.
+                </p>
+
+                <div class="rowline">
+                    <strong>Kitchen Staff</strong>
+                    ${pill(`${kitchenStaff.length} accounts`, 'blue')}
+                </div>
+
+                <p class="subtle">
+                    Kitchen staff accounts are assigned to this mess.
+                    A dedicated kitchen login interface will be added
+                    separately.
+                </p>
+
+                <div class="notice" style="margin-top:16px">
+                    Staff IDs must be unique. Passwords are securely
+                    hashed by the backend.
+                </div>
+
+            </section>
+
+        </div>
+
+        <section class="card" style="margin-top:14px">
+
+            <div class="topline">
+                <h2>All Assigned Staff</h2>
+
+                <button
+                    class="btn outline small"
+                    data-action="refresh-dashboard"
+                >
+                    Refresh
+                </button>
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Full name</th>
+                            <th>Staff ID</th>
+                            <th>Role</th>
+                            <th>Created date</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${staffRows}
+                    </tbody>
+                </table>
+            </div>
+
+        </section>
+        `
+    );
+}
+
+function cleaning() {
+    const activeMembers = state.members.filter(
+        member => member[4] === 'Active'
+    );
+
+    const dutyRows = cleaningDuties.length
+        ? cleaningDuties.map(duty => {
+            const date = String(duty.duty_date || '').slice(0, 10);
+
+            const displayDate = date
+                ? new Date(`${date}T00:00:00`).toLocaleDateString(
+                    'en-GB',
+                    {
+                        weekday: 'short',
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric'
+                    }
+                )
+                : '—';
+
+            const student = activeMembers.find(
+                member => Number(member[5]) === Number(duty.membership_id)
+            );
+
+            return `
+                <tr>
+                    <td>${esc(displayDate)}</td>
+                    <td><strong>${esc(duty.duty_name)}</strong></td>
+                    <td>${esc(duty.full_name || student?.[0] || 'Unknown')}</td>
+                    <td>${esc(student?.[1] || '—')}</td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="4" style="text-align:center;padding:20px">
+                    No cleaning duties assigned yet.
+                </td>
+            </tr>
+        `;
+
+    const memberOptions = activeMembers.map(member => `
+        <option value="${Number(member[5])}">
+            ${esc(member[0])} · ${esc(member[1])}
+        </option>
+    `).join('');
+
+    return shell(
+        'Cleaning schedule',
+        `
+        <div class="grid two">
+
+            <section class="card">
+
+                <h2>Assign a cleaning duty</h2>
+
+                <p class="subtle">
+                    Assign a task to an active student.
+                    The student will receive an in-app notification.
+                </p>
+
+                <form id="dutyForm">
+
+                    <div class="field">
+                        <label>Duty date</label>
+
+                        <input
+                            type="date"
+                            name="duty_date"
+                            value="${getLocalDateString()}"
+                            required
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Cleaning task</label>
+
+                        <input
+                            type="text"
+                            name="duty_name"
+                            maxlength="100"
+                            placeholder="Example: Floor cleaning"
+                            required
+                        >
+                    </div>
+
+                    <div class="field">
+                        <label>Assign to student</label>
+
+                        <select
+                            name="membership_id"
+                            required
+                            ${activeMembers.length ? '' : 'disabled'}
+                        >
+                            <option value="">Select a student</option>
+                            ${memberOptions}
+                        </select>
+                    </div>
+
+                    <button
+                        class="btn"
+                        type="submit"
+                        ${activeMembers.length ? '' : 'disabled'}
+                    >
+                        Assign duty
+                    </button>
+
+                </form>
+
+                ${
+                    activeMembers.length
+                        ? ''
+                        : '<p class="subtle">No active students available.</p>'
+                }
+
+            </section>
+
+            <section class="card">
+
+                <h2>Cleaning schedule summary</h2>
+
+                <div class="stat-value">
+                    ${cleaningDuties.length}
+                </div>
+
+                <p class="subtle">
+                    Total cleaning assignments in your mess.
+                </p>
+
+                <div class="rowline">
+                    <span>Active students</span>
+                    <strong>${activeMembers.length}</strong>
+                </div>
+
+                <div class="rowline">
+                    <span>Assigned duties</span>
+                    <strong>${cleaningDuties.length}</strong>
+                </div>
+
+                <button
+                    class="btn outline"
+                    data-action="refresh-dashboard"
+                >
+                    Refresh schedule
+                </button>
+
+            </section>
+
+        </div>
+
+        <section class="card" style="margin-top:14px">
+
+            <h2>All Cleaning Assignments</h2>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Cleaning task</th>
+                            <th>Assigned student</th>
+                            <th>Student ID</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${dutyRows}
+                    </tbody>
+                </table>
+            </div>
+
+        </section>
+        `
+    );
+}
+
+function entryExit() {
+    const records = gateRecords || [];
+    const audits = gateAuditLogs || [];
+
+    const today = getLocalDateString();
+
+    const todayRecords = records.filter(
+        record => String(record.occurred_at).slice(0, 10) === today
+    );
+
+    const todayEntries = todayRecords.filter(
+        record => record.event_type === 'ENTRY'
+    ).length;
+
+    const todayExits = todayRecords.filter(
+        record => record.event_type === 'EXIT'
+    ).length;
+
+    function formatGateTime(value) {
+        const parsed = new Date(
+            String(value || '').replace(' ', 'T')
+        );
+
+        if (Number.isNaN(parsed.getTime())) {
+            return value || '—';
+        }
+
+        return parsed.toLocaleString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    }
+
+    function parseAuditValue(value) {
+        if (!value) return {};
+
+        if (typeof value === 'object') return value;
+
+        try {
+            return JSON.parse(value);
+        } catch {
+            return {};
+        }
+    }
+
+    const recordRows = records.length
+        ? records.map(record => `
+            <tr>
+                <td>${esc(formatGateTime(record.occurred_at))}</td>
+
+                <td>
+                    <strong>${esc(record.student_name || 'Unknown')}</strong>
+                </td>
+
+                <td>
+                    ${pill(
+                        record.event_type,
+                        record.event_type === 'ENTRY' ? 'green' : 'amber'
+                    )}
+                </td>
+
+                <td>${esc(record.guard_name || 'Unknown guard')}</td>
+
+                <td>
+                    ${
+                        record.corrected_at
+                            ? pill('Corrected', 'amber')
+                            : pill('Original', 'green')
+                    }
+                </td>
+
+            </tr>
+        `).join('')
+        : `
+            <tr>
+                <td colspan="5" style="text-align:center;padding:20px">
+                    No entry or exit records have been submitted yet.
+                </td>
+            </tr>
+        `;
+
+    const auditRows = audits.length
+        ? audits.map(log => {
+            const oldValue = parseAuditValue(log.old_value);
+            const newValue = parseAuditValue(log.new_value);
+
+            return `
+                <tr>
+                    <td>${esc(formatGateTime(log.created_at))}</td>
+
+                    <td>${esc(log.student_name || 'Unknown')}</td>
+
+                    <td>
+                        ${esc(oldValue.event_type || '—')}
+                        →
+                        ${esc(newValue.event_type || '—')}
+                    </td>
+
+                    <td>${esc(log.actor_name || 'Unknown manager')}</td>
+
+                    <td>${esc(log.reason || 'No reason recorded')}</td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="5" style="text-align:center;padding:20px">
+                    No corrections have been made yet.
+                </td>
+            </tr>
+        `;
+
+    const correctionForm = records.length
+        ? `
+            <form id="correctionForm">
+
+                <div class="field">
+                    <label>Select gate record</label>
+
+                    <select name="record_id" required>
+                        ${records.map(record => `
+                            <option value="${Number(record.id)}">
+                                ${esc(record.student_name)}
+                                · ${esc(record.event_type)}
+                                · ${esc(formatGateTime(record.occurred_at))}
+                            </option>
+                        `).join('')}
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label>Correct event type</label>
+
+                    <select name="event_type" required>
+                        <option value="ENTRY">ENTRY</option>
+                        <option value="EXIT">EXIT</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label>Reason for correction</label>
+
+                    <textarea
+                        name="reason"
+                        required
+                        minlength="5"
+                        placeholder="Explain why this record needs correction..."
+                    ></textarea>
+                </div>
+
+                <button class="btn" type="submit">
+                    Save correction
+                </button>
+
+            </form>
+        `
+        : `
+            <div class="empty">
+                No gate records available for correction.
+            </div>
+        `;
+
+    return shell(
+        'Entry / exit management',
+        `
+        <div class="grid three">
+
+            <div class="card">
+                <div class="stat-label">Entries today</div>
+                <div class="stat-value">${todayEntries}</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Exits today</div>
+                <div class="stat-value">${todayExits}</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Total records loaded</div>
+                <div class="stat-value">${records.length}</div>
+            </div>
+
+        </div>
+
+        <section class="card" style="margin-top:14px">
+
+            <div class="topline">
+                <h2>Live Gate Records</h2>
+
+                ${button(
+                    'Refresh records',
+                    'refresh-dashboard',
+                    'small outline'
+                )}
+            </div>
+
+            <p class="subtle">
+                Entry and exit events recorded by security guards.
+                Timestamps are generated by the server.
+            </p>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date & time</th>
+                            <th>Student</th>
+                            <th>Event</th>
+                            <th>Guard</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${recordRows}
+                    </tbody>
+                </table>
+            </div>
+
+        </section>
+
+        <section class="card" style="margin-top:14px">
+
+            <h2>Correct a Gate Record</h2>
+
+            <p class="subtle">
+                Only managers can correct an event. Every correction
+                requires a reason and is saved in the audit history.
+            </p>
+
+            ${correctionForm}
+
+        </section>
+
+        <section class="card" style="margin-top:14px">
+
+            <h2>Correction Audit History</h2>
+
+            <p class="subtle">
+                Original event type, corrected type, manager,
+                correction time and reason.
+            </p>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Correction time</th>
+                            <th>Student</th>
+                            <th>Change</th>
+                            <th>Manager</th>
+                            <th>Reason</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${auditRows}
+                    </tbody>
+                </table>
+            </div>
+
+        </section>
+        `
+    );
+}
+function gateAuditPreview(){return shell('Entry / exit records',`<div class="notice" style="margin-bottom:14px">Phase 2 preview · Guard-recorded movement. The guard sets the event time; the manager can correct mistakes with an audit trail.</div><div class="grid two"><section class="card"><h2>Movement records</h2><table><thead><tr><th>Time</th><th>Student</th><th>Type</th><th>Recorded by</th><th>Edits</th></tr></thead><tbody>${state.movement.map((m,i)=>`<tr><td>${m[0]}</td><td>${m[1]}</td><td>${m[2]}</td><td>${m[3]}</td><td>${m[4]}</td></tr>`).join('')}</tbody></table></section><section class="card"><h2>Correct a record</h2><form id="correctionForm"><div class="field"><label>Record</label><select name="record">${state.movement.map((m,i)=>`<option value="${i}">${m[0]} · ${m[1]} · ${m[2]}</option>`).join('')}</select></div><div class="field"><label>New type</label><select name="type"><option>Entry</option><option>Exit</option></select></div><div class="field"><label>Reason (required)</label><textarea name="reason" required placeholder="Why is this correction needed?"></textarea></div><button class="btn">Save correction</button></form><p class="subtle">The original record, your name, the time and your reason stay in the audit log.</p></section></div>`)}
+function issues() {
+    const allIssues = Array.isArray(state.issues) ? state.issues : [];
+
+    const filter = state.issueFilter || 'All';
+
+    const visibleIssues = filter === 'Open'
+        ? allIssues.filter(
+            issue => String(issue[4]).toLowerCase() === 'open'
+        )
+        : allIssues;
+
+    let selected = visibleIssues.find(
+        issue => Number(issue[5]) === Number(state.selectedIssueId)
+    ) || visibleIssues[0] || null;
+
+    if (selected) {
+        state.selectedIssueId = Number(selected[5]);
+    } else {
+        state.selectedIssueId = null;
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, character => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        })[character]);
+    }
+
+    function formatIssueDate(value) {
+        if (!value) return '—';
+
+        const date = new Date(String(value).replace(' ', 'T'));
+
+        if (Number.isNaN(date.getTime())) {
+            return escapeHtml(value);
+        }
+
+        return date.toLocaleString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    }
+
+    const openCount = allIssues.filter(
+        issue => String(issue[4]).toLowerCase() === 'open'
+    ).length;
+
+    const rows = visibleIssues.length
+        ? visibleIssues.map(issue => {
+            const status = String(issue[4] || 'Open');
+
+            return `
+                <tr>
+                    <td>${escapeHtml(issue[0])}</td>
+                    <td>${escapeHtml(issue[1])}</td>
+                    <td>${escapeHtml(issue[2])}</td>
+                    <td>${formatIssueDate(issue[3])}</td>
+                    <td>
+                        ${pill(
+                            escapeHtml(status),
+                            status.toLowerCase() === 'open'
+                                ? 'amber'
+                                : 'green'
+                        )}
+                    </td>
+                    <td>
+                        ${button(
+                            Number(issue[5]) === Number(state.selectedIssueId)
+                                ? 'Selected'
+                                : 'View',
+                            `select-issue-${Number(issue[5])}`,
+                            'small outline'
+                        )}
+                    </td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="6">No student reports found.</td>
+            </tr>
+        `;
+
+    const detailPanel = selected
+        ? `
+            <h2>Report from ${escapeHtml(selected[0])}</h2>
+
+            <p class="subtle">
+                ${escapeHtml(selected[1])} ·
+                ${formatIssueDate(selected[3])}
+            </p>
+
+            <div class="notice" style="margin-bottom:14px">
+                ${escapeHtml(selected[2])}
+            </div>
+
+            ${
+                selected[6]
+                    ? `
+                        <h3>Previous manager reply</h3>
+                        <div class="notice" style="margin-bottom:14px">
+                            ${escapeHtml(selected[6])}
+                        </div>
+                    `
+                    : ''
+            }
+
+            <form id="replyForm">
+                <input
+                    type="hidden"
+                    name="issue_id"
+                    value="${Number(selected[5])}"
+                >
+
+                <div class="field">
+                    <label>Your reply</label>
+                    <textarea
+                        name="reply"
+                        required
+                        placeholder="Write your response to this student..."
+                    ></textarea>
+                </div>
+
+                <button class="btn" style="width:100%">
+                    Send reply
+                </button>
+            </form>
+
+            <p class="subtle">
+                The student will receive a notification when you reply.
+            </p>
+        `
+        : `
+            <h2>No report selected</h2>
+            <p class="subtle">
+                Student reports will appear here. Select a report to view it.
+            </p>
+        `;
+
+    return shell(
+        'Issues & comments',
+        `
+        <div class="card">
+
+            <div class="actions" style="margin-bottom:14px">
+
+                ${button(
+                    `Open · ${openCount}`,
+                    'issue-open',
+                    filter === 'Open' ? '' : 'outline'
+                )}
+
+                ${button(
+                    `All · ${allIssues.length}`,
+                    'issue-all',
+                    filter === 'All' ? '' : 'outline'
+                )}
+
+            </div>
+
+            <div class="grid two">
+
+                <section class="table-wrap">
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Student</th>
+                                <th>Topic</th>
+                                <th>Message</th>
+                                <th>Received</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            ${rows}
+                        </tbody>
+                    </table>
+
+                </section>
+
+                <section class="card" style="background:#f9fbfa">
+
+                    ${detailPanel}
+
+                </section>
+
+            </div>
+
+        </div>
+        `
+    );
+}
+function reports() {
+    const ratings = mealRatings || [];
+
+    // Predictions for the selected date.
+    const predictionsForDate = (aiPredictions || []).filter(
+        item => String(item.target_date).startsWith(forecastDate)
+    );
+
+    // Match actual meal records with their AI predictions.
+    const completedForecasts = (actualMealRecords || [])
+        .flatMap(record => {
+            if (
+                record.actual_count === null ||
+                record.actual_count === undefined
+            ) {
+                return [];
+            }
+
+            const mealDate = String(record.meal_date).slice(0, 10);
+
+            const prediction = (aiPredictions || []).find(
+                item =>
+                    String(item.target_date).slice(0, 10) === mealDate &&
+                    item.meal_type === record.meal_type
+            );
+
+            if (!prediction) {
+                return [];
+            }
+
+            return [{
+                meal_date: mealDate,
+                meal_type: record.meal_type,
+                predicted_count: Number(prediction.predicted_count),
+                actual_count: Number(record.actual_count)
+            }];
+        })
+        .filter(item =>
+            Number.isFinite(item.predicted_count) &&
+            Number.isFinite(item.actual_count)
+        )
+        .sort((a, b) => b.meal_date.localeCompare(a.meal_date));
+
+    // Calculate accuracy metrics.
+    const absoluteErrorTotal = completedForecasts.reduce(
+        (sum, item) =>
+            sum + Math.abs(item.predicted_count - item.actual_count),
+        0
+    );
+
+    const actualTotal = completedForecasts.reduce(
+        (sum, item) => sum + item.actual_count,
+        0
+    );
+
+    const meanAbsoluteError = completedForecasts.length
+        ? absoluteErrorTotal / completedForecasts.length
+        : null;
+
+    // Accuracy = 1 - weighted absolute percentage error.
+    const forecastAccuracy =
+        completedForecasts.length > 0 && actualTotal > 0
+            ? (1 - absoluteErrorTotal / actualTotal) * 100
+            : null;
+
+    const accuracyLabel = forecastAccuracy === null
+        ? '—'
+        : `${forecastAccuracy.toFixed(1)}%`;
+
+    const maeLabel = meanAbsoluteError === null
+        ? '—'
+        : `${meanAbsoluteError.toFixed(1)} meals`;
+
+    // Create historical comparison rows.
+    const historicalComparisonRows = completedForecasts.length
+        ? completedForecasts.slice(0, 30).map(item => {
+            const difference =
+                item.predicted_count - item.actual_count;
+
+            return `
+                <tr>
+                    <td>${esc(item.meal_date)}</td>
+                    <td>${esc(
+                        item.meal_type.charAt(0).toUpperCase() +
+                        item.meal_type.slice(1)
+                    )}</td>
+                    <td>${item.predicted_count}</td>
+                    <td>${item.actual_count}</td>
+                    <td>
+                        ${difference > 0 ? '+' : ''}${difference}
+                    </td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="5" style="text-align:center">
+                    No completed prediction comparisons yet.
+                </td>
+            </tr>
+        `;
+
+    // Calculate average student rating.
+    const averageRating = ratings.length
+        ? (
+            ratings.reduce(
+                (sum, item) => sum + Number(item.rating),
+                0
+            ) / ratings.length
+        ).toFixed(1)
+        : '—';
+
+    // Build the actual prediction comparison rows.
+    const forecastRows = predictionsForDate.length
+        ? predictionsForDate.map(item => {
+            const mealType = String(item.meal_type || '');
+
+            const actualRecord = actualMealRecords.find(
+                record =>
+                    String(record.meal_date).startsWith(forecastDate) &&
+                    record.meal_type === mealType
+            );
+
+            const actualCount =
+                actualRecord &&
+                actualRecord.actual_count !== null &&
+                actualRecord.actual_count !== undefined
+                    ? Number(actualRecord.actual_count)
+                    : null;
+
+            const predicted = Number(item.predicted_count);
+
+            const difference = actualCount === null
+                ? '—'
+                : `${actualCount - predicted > 0 ? '+' : ''}${actualCount - predicted}`;
+
+            return `
+                <tr>
+                    <td>
+                        <strong>
+                            ${esc(mealType.charAt(0).toUpperCase() + mealType.slice(1))}
+                        </strong>
+                    </td>
+
+                    <td>${Number(item.planned_count)}</td>
+
+                    <td>
+                        <strong>${predicted}</strong>
+                        <div class="subtle">
+                            Range: ${Number(item.range_low)}–${Number(item.range_high)}
+                        </div>
+                    </td>
+
+                    <td>
+                        ${actualCount === null ? 'Not recorded' : actualCount}
+                    </td>
+
+                    <td>${difference}</td>
+
+                    <td>
+                        <small>${esc(item.model_label)}</small>
+                    </td>
+
+                    <td>
+                        <form
+                            class="actualMealForm"
+                            data-meal-date="${esc(forecastDate)}"
+                            data-meal-type="${esc(mealType)}"
+                            style="display:flex;gap:6px;min-width:150px"
+                        >
+                            <input
+                                type="hidden"
+                                name="planned_count"
+                                value="${Number(item.planned_count)}"
+                            >
+
+                            <input
+                                type="number"
+                                name="actual_count"
+                                min="0"
+                                max="${state.activeMembers}"
+                                required
+                                value="${actualCount === null ? '' : actualCount}"
+                                placeholder="Count"
+                                style="width:85px"
+                            >
+
+                            <button class="btn small">
+                                Save
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="7" style="text-align:center;padding:20px">
+                    No predictions generated for this date.
+                    Select a date and generate AI predictions.
+                </td>
+            </tr>
+        `;
+
+    // Build student feedback rows.
+    const ratingRows = ratings.length
+        ? ratings.map(item => {
+            const score = Math.max(
+                1,
+                Math.min(5, Number(item.rating) || 0)
+            );
+
+            const mealName = String(item.meal_type || '');
+
+            return `
+                <tr>
+                    <td>${esc(item.meal_date)}</td>
+                    <td>
+                        ${esc(mealName.charAt(0).toUpperCase() + mealName.slice(1))}
+                    </td>
+                    <td>${esc(item.student_name)}</td>
+                    <td>
+                        <strong>${score}/5</strong>
+                        <span style="color:#d99b20">
+                            ${'★'.repeat(score)}
+                        </span>
+                    </td>
+                    <td>${esc(item.comment || 'No comment')}</td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="5" style="text-align:center">
+                    No student ratings submitted yet.
+                </td>
+            </tr>
+        `;
+
+    return shell(
+        'Reports & analytics',
+        `
+        <div class="actions" style="margin-bottom:14px">
+            <button class="btn outline"
+                data-page="Kitchen monitor">
+                Open kitchen monitor (read-only)
+            </button>
+
+            <button class="btn outline"
+                data-action="refresh-dashboard">
+                Refresh reports
+            </button>
+        </div>
+
+        <!-- AI meal prediction section -->
+        <section class="card" style="margin-bottom:14px">
+
+            <h2>AI Meal Prediction & Forecast</h2>
+
+            <p class="subtle">
+                Generate breakfast, lunch and dinner demand predictions
+                using student meal plans and historical actual counts.
+            </p>
+
+            <form
+                id="predictionForm"
+                class="actions"
+                style="margin-top:15px;align-items:end"
+            >
+                <div class="field">
+                    <label>Forecast date</label>
+
+                    <input
+                        type="date"
+                        name="target_date"
+                        value="${esc(forecastDate)}"
+                        required
+                    >
+                </div>
+
+                <button class="btn" type="submit">
+                    Generate AI Predictions
+                </button>
+            </form>
+
+            <div style="margin-top:20px">
+                <h3>
+                    Forecast results · ${esc(forecastDate)}
+                </h3>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Meal</th>
+                                <th>Planned</th>
+                                <th>AI prediction</th>
+                                <th>Actual served</th>
+                                <th>Difference</th>
+                                <th>AI model</th>
+                                <th>Record actual</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            ${forecastRows}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <p class="subtle">
+                Predictions are estimates for decision support.
+                Record actual meals after serving to evaluate performance.
+            </p>
+
+        </section>
+
+        <!-- AI prediction accuracy section -->
+        <section class="card" style="margin-bottom:14px">
+
+            <h2>AI Prediction Performance</h2>
+
+            <p class="subtle">
+                Historical comparison between AI predictions and actual meals served.
+            </p>
+
+            <div class="grid three" style="margin-top:18px">
+
+                <div class="card">
+                    <div class="stat-label">
+                        Forecast accuracy (1 − WAPE)
+                    </div>
+
+                    <div class="stat-value">
+                        ${accuracyLabel}
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="stat-label">
+                        Average error (MAE)
+                    </div>
+
+                    <div class="stat-value">
+                        ${maeLabel}
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="stat-label">
+                        Completed comparisons
+                    </div>
+
+                    <div class="stat-value">
+                        ${completedForecasts.length}
+                    </div>
+                </div>
+
+            </div>
+
+            <h3 style="margin-top:22px">
+                Historical Forecast vs Actual
+            </h3>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Meal</th>
+                            <th>Predicted</th>
+                            <th>Actual</th>
+                            <th>Difference</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${historicalComparisonRows}
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="subtle">
+                Difference = predicted count − actual count.
+                Positive means overestimated; negative means underestimated.
+                Only completed meals with both records are included.
+                Accuracy may be negative when total prediction error exceeds
+                actual meals served.
+            </p>
+
+        </section>
+
+        <!-- Student feedback section -->
+        <section class="card" style="margin-bottom:14px">
+
+            <h2>Student Meal Feedback</h2>
+
+            <div class="grid two">
+
+                <div>
+                    <div class="stat-label">Total ratings</div>
+                    <div class="stat-value">
+                        ${ratings.length}
+                    </div>
+                </div>
+
+                <div>
+                    <div class="stat-label">Average rating</div>
+                    <div class="stat-value">
+                        ${averageRating}
+                        ${ratings.length ? '/ 5' : ''}
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="table-wrap" style="margin-top:18px">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Meal date</th>
+                            <th>Meal type</th>
+                            <th>Student</th>
+                            <th>Rating</th>
+                            <th>Comment</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${ratingRows}
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="subtle">
+                Feedback submitted by students in your mess.
+            </p>
+
+        </section>
+
+        <div class="grid three">
+
+            ${[
+                ['Rent report', 'Dues, payments and history by student.'],
+                ['Expense report', "Shared bills and each member's share."],
+                ['Meal report', 'Meals planned, served and rated.']
+            ].map(([title, description]) => `
+                <div class="card">
+                    <h3>${title}</h3>
+                    <p class="subtle">${description}</p>
+
+                    ${button(
+                        'Export CSV',
+                        `export-${title}`,
+                        'outline'
+                    )}
+                </div>
+            `).join('')}
+
+        </div>
+
+        <section class="card" style="margin-top:14px">
+            <h2>Entry / exit report</h2>
+            <p class="subtle">
+                Movement records with corrections.
+            </p>
+
+            ${button('Export CSV', 'export-movement', 'outline')}
+        </section>
+        `
+    );
+}
+
+function kitchen() {
+    // Get today's date.
+    const today = getLocalDateString();
+
+    // Calculate tomorrow's date.
+    const tomorrowDate = new Date();
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+
+    const tomorrow = getLocalDateString(tomorrowDate);
+
+    const mealTypes = [
+        { key: 'breakfast', label: 'Breakfast' },
+        { key: 'lunch', label: 'Lunch' },
+        { key: 'dinner', label: 'Dinner' }
+    ];
+
+    function formatDate(date) {
+        return new Date(`${date}T00:00:00`).toLocaleDateString(
+            'en-GB',
+            {
+                weekday: 'long',
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric'
+            }
+        );
+    }
+
+    // Create the meal cards for one date.
+    function renderDay(date, heading) {
+        const dayMenu = (savedMenus || []).find(
+            item => String(item.menu_date).slice(0, 10) === date
+        );
+
+        const mealCards = mealTypes.map(meal => {
+            // Count active students who selected this meal.
+            const planned = (mealPlans || [])
+                .filter(plan =>
+                    String(plan.plan_date).slice(0, 10) === date
+                )
+                .reduce(
+                    (sum, plan) =>
+                        sum + (Number(plan[meal.key]) === 1 ? 1 : 0),
+                    0
+                );
+
+            // Find the saved AI prediction.
+            const prediction = (aiPredictions || []).find(
+                item =>
+                    String(item.target_date).slice(0, 10) === date &&
+                    item.meal_type === meal.key
+            );
+
+            const predicted = prediction
+                ? Number(prediction.predicted_count)
+                : null;
+
+            // Find the recorded actual meal count.
+            const actualRecord = (actualMealRecords || []).find(
+                record =>
+                    String(record.meal_date).slice(0, 10) === date &&
+                    record.meal_type === meal.key
+            );
+
+            const actual =
+                actualRecord &&
+                actualRecord.actual_count !== null &&
+                actualRecord.actual_count !== undefined
+                    ? Number(actualRecord.actual_count)
+                    : null;
+
+            // Calculate the actual minus predicted difference.
+            const difference =
+                actual !== null && predicted !== null
+                    ? actual - predicted
+                    : null;
+
+            const differenceText =
+                difference === null
+                    ? '—'
+                    : `${difference > 0 ? '+' : ''}${difference}`;
+
+            const rangeText = prediction
+                ? `${prediction.range_low}–${prediction.range_high}`
+                : 'Not generated';
+
+            // Read the published menu.
+            const menuText =
+                dayMenu && dayMenu[meal.key]
+                    ? String(dayMenu[meal.key]).trim()
+                    : '';
+
+            // Prepare a simple demand bar.
+            const barCount = predicted !== null ? predicted : planned;
+
+            const barWidth = Math.min(
+                100,
+                Math.round(
+                    (barCount / Math.max(state.activeMembers, 1)) * 100
+                )
+            );
+
+            return `
+                <div class="forecast-item">
+
+                    <div class="stat-label">
+                        ${meal.label}
+                    </div>
+
+                    <div class="forecast-number">
+                        ${predicted === null ? '—' : predicted}
+                    </div>
+
+                    <div class="forecast-range">
+                        AI range: ${esc(rangeText)}
+                    </div>
+
+                    <div class="bar">
+                        <span style="width:${barWidth}%"></span>
+                    </div>
+
+                    <small>
+                        Student plans: ${planned} / ${state.activeMembers}
+                    </small>
+
+                    <small>
+                        Actual served:
+                        ${actual === null ? 'Not recorded' : actual}
+                    </small>
+
+                    <small>
+                        Actual − predicted: ${differenceText}
+                    </small>
+
+                    <div style="margin-top:12px">
+                        <strong>Menu</strong>
+
+                        <p class="subtle">
+                            ${esc(menuText || 'Menu not published yet')}
+                        </p>
+                    </div>
+
+                    <div style="margin-top:8px">
+                        ${
+                            prediction
+                                ? pill('AI prediction available')
+                                : pill('No prediction yet', 'amber')
+                        }
+                    </div>
+
+                </div>
+            `;
+        }).join('');
+
+        return `
+            <section class="card" style="margin-bottom:16px">
+
+                <div class="topline">
+                    <div>
+                        <h2>${heading}</h2>
+                        <p class="subtle">
+                            ${esc(formatDate(date))}
+                        </p>
+                    </div>
+
+                    ${pill(
+                        heading === 'Today' ? 'Current day' : 'Next day'
+                    )}
+                </div>
+
+                <div class="forecast">
+                    ${mealCards}
+                </div>
+
+            </section>
+        `;
+    }
+
+    return `
+        <main class="kitchen">
+
+            <div class="topline">
+                <div>
+                    <div class="subtle">
+                        SmartMess AI · ${esc(state.mess)}
+                    </div>
+
+                    <h1>Kitchen Monitor</h1>
+
+                    <p class="subtle">
+                        Live meal demand and preparation information.
+                    </p>
+                </div>
+
+                <div class="actions">
+                    ${button(
+                        'Refresh',
+                        'refresh-dashboard',
+                        'outline'
+                    )}
+
+                    <button
+                        class="btn outline"
+                        data-page="Reports"
+                    >
+                        Back to Reports
+                    </button>
+                </div>
+            </div>
+
+            ${renderDay(today, 'Today')}
+
+            ${renderDay(tomorrow, 'Tomorrow')}
+
+            <p class="subtle">
+                Read-only kitchen view. Meal plans, AI predictions,
+                published menus and actual meal counts are loaded
+                from the SmartMess AI database.
+                Contact the manager to make changes.
+            </p>
+
+        </main>
+    `;
+}
+function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Staff Management':staffManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function notice(msg){alert(msg)}
+
+
+async function loadManagerData() {
+    if (!state.messDbId) {
+        throw new Error('Mess database ID is missing.');
+    }
+
+    const [
+        memberResult,
+        requestResult,
+        staffResult,
+        paymentResult,
+        expenseResult,
+        expensePaymentResult,
+        menuResult,
+        mealPlanResult,
+        reportResult,
+        predictionResult,
+        mealRecordResult,
+        gateEventResult,
+        gateAuditResult,
+        cleaningDutyResult,
+        issueResult
+
+    ] = await Promise.all([
+        window.smartMessApi.request(
+            `/messes/${state.messDbId}/members`
+        ),
+
+        window.smartMessApi.request(
+            `/messes/${state.messDbId}/join-requests`
+        ),
+
+        window.smartMessApi.request('/staff'),
+
+        window.smartMessApi.request('/rent-payments'),
+
+        window.smartMessApi.request('/expenses'),
+
+        window.smartMessApi.request('/expense-payments'),
+
+        window.smartMessApi.request('/menus'),
+
+        window.smartMessApi.request('/meal-plans'),
+
+        window.smartMessApi.request('/reports'),
+
+        window.smartMessApi.request('/predictions'),
+
+        window.smartMessApi.request('/meal-records'),
+
+        window.smartMessApi.request('/gate-events'),
+
+        window.smartMessApi.request('/gate-events/audit'),
+
+        window.smartMessApi.request('/cleaning-duties'),
+
+        window.smartMessApi.request('/issues')
+    ]);
+
+    const statusLabels = {
+        active: 'Active',
+        pending: 'Pending',
+        removed: 'Removed',
+        left: 'Left',
+        rejected: 'Rejected'
+    };
+
+    state.members = (memberResult.members || [])
+        .filter(member =>
+            !['pending', 'rejected'].includes(
+                String(member.status).toLowerCase()
+            )
+        )
+        .map(member => [
+            member.full_name,
+            member.login_id,
+            member.room_label || '—',
+            Number(member.monthly_rent || 0),
+            statusLabels[String(member.status).toLowerCase()] || member.status,
+            Number(member.id),
+            member.email || '',
+            member.phone || '',
+            member.joined_at || member.created_at || ''
+        ]);
+
+    if (!state.members.some(
+        member => Number(member[5]) === Number(state.selectedMemberId)
+    )) {
+        state.selectedMemberId = state.members.length
+            ? Number(state.members[0][5])
+            : null;
+    }
+
+    state.requests = (requestResult.requests || []).map(request => [
+        request.full_name,
+        request.login_id,
+        Number(request.membership_id)
+    ]);
+
+    // Staff assigned to this manager's mess.
+    staffMembers = staffResult.staff || [];
+
+    state.payments = (paymentResult.payments || []).map(payment => {
+        const status = String(payment.status).toLowerCase();
+
+        return [
+            payment.full_name,
+            payment.bill_month,
+            Number(payment.amount),
+            payment.method,
+            payment.transaction_id,
+            status.charAt(0).toUpperCase() + status.slice(1),
+            Number(payment.id)
+        ];
+    });
+
+    state.expenses = (expenseResult.expenses || []).map(expense => [
+        expense.expense_type,
+        Number(expense.amount),
+        expense.bill_month,
+        Number(expense.allocated_total),
+        Number(expense.member_count),
+        Number(expense.id)
+    ]);
+
+    // Shared bill payment records.
+    state.expensePayments = (
+        expensePaymentResult.payments || []
+    ).map(payment => {
+        const status = String(payment.status).toLowerCase();
+
+        return [
+            payment.full_name,
+            payment.login_id,
+            payment.bill_month,
+            Number(payment.amount),
+            payment.method,
+            payment.transaction_id,
+            status.charAt(0).toUpperCase() + status.slice(1),
+            Number(payment.id)
+        ];
+    });
+
+    // Saved daily menus from the database.
+    savedMenus = menuResult.menus || [];
+
+    // Student meal plans from the database.
+    mealPlans = mealPlanResult.plans || [];
+
+    // Student meal ratings and comments from the database.
+    mealRatings = reportResult.ratings || [];
+
+    // AI predictions from the database.
+    aiPredictions = predictionResult.predictions || [];
+
+    // Actual meals served.
+    actualMealRecords = mealRecordResult.records || [];
+
+    // Real gate entry and exit records.
+    gateRecords = gateEventResult.records || [];
+
+    // Manager correction audit history.
+    gateAuditLogs = gateAuditResult.audit_logs || [];
+
+    // Cleaning assignments from the database.
+    cleaningDuties = cleaningDutyResult.duties || [];
+
+    // Real student reports from the database.
+    state.issues = (issueResult.issues || []).map(issue => [
+        issue.full_name || 'Student',
+        issue.topic || 'Other',
+        issue.message || '',
+        issue.created_at || '',
+        issue.status || 'Open',
+        Number(issue.id),
+        issue.manager_reply || ''
+    ]);
+
+
+    // Build the dashboard activity feed from real database records.
+    const activityItems = [];
+    const addActivity = (timestamp, title, detail) => {
+        if (!timestamp) return;
+        const date = new Date(String(timestamp).replace(' ', 'T'));
+        if (Number.isNaN(date.getTime())) return;
+        activityItems.push({ date, title, detail: String(detail || '') });
+    };
+
+    (requestResult.requests || []).forEach(item => {
+        addActivity(
+            item.created_at,
+            'New mess join request',
+            `${item.full_name || 'Student'} · ${item.login_id || '—'}`
+        );
+    });
+
+    (paymentResult.payments || []).forEach(item => {
+        const status = String(item.status || 'submitted').toLowerCase();
+        addActivity(
+            item.reviewed_at || item.created_at,
+            status === 'submitted' ? 'Rent payment submitted' : `Rent payment ${status}`,
+            `${item.full_name || 'Student'} · ${money(item.amount || 0)}`
+        );
+    });
+
+    (expensePaymentResult.payments || []).forEach(item => {
+        const status = String(item.status || 'submitted').toLowerCase();
+        addActivity(
+            item.reviewed_at || item.created_at,
+            status === 'submitted' ? 'Shared bill payment submitted' : `Shared bill payment ${status}`,
+            `${item.full_name || 'Student'} · ${money(item.amount || 0)}`
+        );
+    });
+
+    (expenseResult.expenses || []).forEach(item => {
+        addActivity(
+            item.created_at,
+            'Shared expense added',
+            `${item.expense_type || 'Expense'} · ${money(item.amount || 0)}`
+        );
+    });
+
+    (issueResult.issues || []).forEach(item => {
+        addActivity(
+            item.created_at,
+            'Student reported a problem',
+            `${item.full_name || 'Student'} · ${item.topic || 'Other'}`
+        );
+    });
+
+    (gateEventResult.records || []).forEach(item => {
+        addActivity(
+            item.occurred_at,
+            `Gate ${String(item.event_type || 'event').toLowerCase()} recorded`,
+            `${item.student_name || 'Student'} · ${item.guard_name || 'Guard'}`
+        );
+    });
+
+    (cleaningDutyResult.duties || []).forEach(item => {
+        addActivity(
+            item.created_at,
+            'Cleaning duty assigned',
+            `${item.full_name || 'Student'} · ${item.duty_name || 'Cleaning task'}`
+        );
+    });
+
+    (mealPlanResult.plans || []).forEach(item => {
+        addActivity(
+            item.updated_at || item.created_at,
+            'Student meal plan updated',
+            `${item.full_name || 'Student'} · ${String(item.plan_date || '').slice(0, 10)}`
+        );
+    });
+
+    (mealRecordResult.records || []).forEach(item => {
+        addActivity(
+            item.recorded_at || item.updated_at || item.created_at,
+            'Actual meal count recorded',
+            `${String(item.meal_type || 'Meal')} · ${String(item.meal_date || '').slice(0, 10)} · ${item.actual_count ?? 'Count saved'}`
+        );
+    });
+
+    (predictionResult.predictions || []).forEach(item => {
+        addActivity(
+            item.generated_at || item.created_at,
+            'AI meal prediction generated',
+            `${String(item.meal_type || 'Meal')} · ${String(item.target_date || '').slice(0, 10)}`
+        );
+    });
+
+    recentActivities = activityItems
+        .sort((a, b) => b.date.getTime() - a.date.getTime())
+        .slice(0, 20);
+
+    // Keep the selected report, or select the first available report.
+    if (
+        !state.issues.some(
+            issue => Number(issue[5]) === Number(state.selectedIssueId)
+        )
+    ) {
+        state.selectedIssueId = state.issues.length
+            ? Number(state.issues[0][5])
+            : null;
+    }
+
+    state.activeMembers = state.members.filter(
+        member => member[4] === 'Active'
+    ).length;
+
+    console.log('Members:', state.members);
+    console.log('Rent payments:', state.payments);
+    console.log('Shared expenses:', state.expenses);
+    console.log('Shared bill payments:', state.expensePayments);
+}
+
+
+async function loadManagerMess() {
+    try {
+        const result = await window.smartMessApi.request('/my-mess');
+
+        const mess = result.mess;
+
+        state.messDbId = Number(mess.id);
+        state.mess = mess.name;
+        state.messId = mess.mess_code;
+        state.messCapacity = Number(mess.capacity);
+        state.messAddress = mess.address || '';
+
+        await loadManagerData();
+
+        return true;
+
+    } catch (error) {
+        console.error('Could not load manager data:', error);
+
+        state.messDbId = null;
+        state.mess = 'No mess created yet';
+        state.messId = '—';
+        state.messAddress = '';
+        state.messCapacity = 0;
+        state.activeMembers = 0;
+        state.members = [];
+        state.requests = [];
+
+        return false;
+    }
+}
+
+app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
+if (action === 'refresh-dashboard') {
+    try {
+        await loadManagerData();
+        render();
+        notice('Dashboard updated successfully!');
+    } catch (error) {
+        notice('Could not refresh dashboard: ' + error.message);
+    }
+
+    return;
+}
+
+let m = action.match(/^(approve|reject)-request-(\d+)$/);
+
+if (m) {
+    const index = Number(m[2]);
+    const request = state.requests[index];
+
+    if (!request) {
+        notice('Join request not found.');
+        return;
+    }
+
+    try {
+        await window.smartMessApi.request(
+            `/join-requests/${request[2]}/review`,
+            {
+                method: 'POST',
+                body: {
+                    decision: m[1]
+                }
+            }
+        );
+
+        await loadManagerData();
+
+        render();
+
+        notice(
+            m[1] === 'approve'
+                ? 'Student successfully approved!'
+                : 'Join request rejected.'
+        );
+
+    } catch (error) {
+        notice('Request failed: ' + error.message);
+    }
+
+    return;
+}
+
+m = action.match(/^(approve|reject)-payment-(\d+)$/);
+
+if (m) {
+    const actionType = m[1];
+    const paymentId = Number(m[2]);
+
+    // Find the payment using its actual database ID.
+    // The fallback supports the older dashboard button.
+    const payment =
+        state.payments.find(
+            p => Number(p[6]) === paymentId
+        ) ||
+        state.payments.filter(
+            p => p[5] === 'Submitted'
+        )[paymentId];
+
+    if (!payment) {
+        notice('Payment record not found.');
+        return;
+    }
+
+    try {
+        await window.smartMessApi.request(
+            `/rent-payments/${Number(payment[6])}/review`,
+            {
+                method: 'POST',
+                body: {
+                    decision: actionType === 'approve'
+                        ? 'approved'
+                        : 'rejected'
+                }
+            }
+        );
+
+        // Fetch the latest database records.
+        await loadManagerData();
+
+        render();
+
+        notice(
+            actionType === 'approve'
+                ? 'Payment approved successfully!'
+                : 'Payment rejected successfully.'
+        );
+
+    } catch (error) {
+        notice('Payment review failed: ' + error.message);
+    }
+
+    return;
+}
+
+m = action.match(/^select-member-(\d+)$/);
+
+if (m) {
+    const membershipId = Number(m[1]);
+    if (state.members.some(member => Number(member[5]) === membershipId)) {
+        state.selectedMemberId = membershipId;
+        render();
+    }
+    return;
+}
+
+m = action.match(/^edit-rent-(\d+)$/);
+
+if (m) {
+    const index = Number(m[1]);
+    const member = state.members[index];
+
+    if (!member) return;
+
+    const value = prompt(
+        'Enter monthly rent (৳):',
+        member[3]
+    );
+
+    if (value === null) return;
+
+    const amount = Number(value);
+
+    if (!Number.isFinite(amount) || amount < 0) {
+        notice('Please enter a valid rent amount.');
+        return;
+    }
+
+    try {
+        await window.smartMessApi.request(
+            `/members/${member[5]}/rent`,
+            {
+                method: 'POST',
+                body: {
+                    monthly_rent: amount
+                }
+            }
+        );
+
+        await loadManagerData();
+
+        render();
+
+        notice('Student rent updated successfully!');
+
+    } catch (error) {
+        notice('Could not update rent: ' + error.message);
+    }
+
+    return;
+}
+
+
+m = action.match(/^(approve|reject)-expense-payment-(\d+)$/);
+
+if (m) {
+    const decision = m[1];
+    const paymentId = Number(m[2]);
+
+    const payment = (state.expensePayments || []).find(
+        p => Number(p[7]) === paymentId
+    );
+
+    if (!payment) {
+        notice('Shared bill payment not found.');
+        return;
+    }
+
+    if (payment[6] !== 'Submitted') {
+        notice('This payment has already been reviewed.');
+        return;
+    }
+
+    try {
+        await window.smartMessApi.request(
+            `/expense-payments/${paymentId}/review`,
+            {
+                method: 'POST',
+                body: {
+                    decision: decision === 'approve'
+                        ? 'approved'
+                        : 'rejected'
+                }
+            }
+        );
+
+        await loadManagerData();
+
+        render();
+
+        notice(
+            decision === 'approve'
+                ? 'Shared bill payment approved!'
+                : 'Shared bill payment rejected.'
+        );
+
+    } catch (error) {
+        notice('Could not review payment: ' + error.message);
+    }
+
+    return;
+}
+
+
+m = action.match(/^remove-member-(\d+)$/);
+
+if (m) {
+    const index = Number(m[1]);
+    const member = state.members[index];
+
+    if (!member) return;
+
+    const confirmed = confirm(
+        `Remove ${member[0]} from this mess? Their history will be retained.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+        await window.smartMessApi.request(
+            `/members/${member[5]}/remove`,
+            {
+                method: 'POST'
+            }
+        );
+
+        await loadManagerData();
+
+        render();
+
+        notice('Student successfully removed from the mess.');
+
+    } catch (error) {
+        notice('Could not remove student: ' + error.message);
+    }
+
+    return;
+}
+
+m = action.match(/^select-issue-(\d+)$/);
+
+if (m) {
+    state.selectedIssueId = Number(m[1]);
+    render();
+    return;
+}
+
+if (action === 'issue-open') {
+    state.issueFilter = 'Open';
+    render();
+    return;
+}
+
+if (action === 'issue-all') {
+    state.issueFilter = 'All';
+    render();
+    return;
+}
+}); // End the manager dashboard click-event handler.
+
+app.addEventListener('submit', async e => {
+  e.preventDefault();
+
+  const form = e.target;
+  const data = Object.fromEntries(new FormData(form).entries());
+
+  // Check that the API helper is loaded.
+  if (!window.smartMessApi) {
+    notice('API helper was not loaded. Please refresh the page.');
+    return;
+  }
+
+  // Create a Guard or Kitchen Staff account.
+  if (form.id === 'staffForm') {
+      const fullName = data.full_name.trim();
+      const staffCode = data.staff_code.trim();
+      const password = data.password;
+      const staffRole = data.staff_role;
+
+      if (!fullName || !staffCode || !password) {
+          notice('Please complete all staff account fields.');
+          return;
+      }
+
+      if (password.length < 8) {
+          notice('Password must contain at least 8 characters.');
+          return;
+      }
+
+      try {
+          const result = await window.smartMessApi.request(
+              '/staff',
+              {
+                  method: 'POST',
+                  body: {
+                      full_name: fullName,
+                      staff_code: staffCode,
+                      staff_role: staffRole,
+                      password: password
+                  }
+              }
+          );
+
+          await loadManagerData();
+          render();
+
+          notice(
+              `${staffRole === 'guard' ? 'Security Guard' : 'Kitchen Staff'} account created successfully! Staff ID: ${result.staff_code}`
+          );
+
+      } catch (error) {
+          notice(
+              'Could not create staff account: ' + error.message
+          );
+      }
+
+      return;
+  }
+
+  // Generate predictions using the Python AI service.
+  if (form.id === 'predictionForm') {
+    try {
+      const targetDate = data.target_date;
+
+      const result = await window.smartMessApi.request(
+        '/predictions/generate',
+        {
+          method: 'POST',
+          body: {
+            target_date: targetDate
+          }
+        }
+      );
+
+      forecastDate = targetDate;
+
+      await loadManagerData();
+      render();
+
+      const summary = (result.predictions || [])
+        .map(item =>
+          `${item.meal_type}: ${item.predicted_count}`
+        )
+        .join(', ');
+
+      notice(
+        `AI predictions generated successfully! ${summary}`
+      );
+
+    } catch (error) {
+      notice('Could not generate predictions: ' + error.message);
+    }
+
+    return;
+  }
+
+  // Save actual meal count.
+  if (form.classList.contains('actualMealForm')) {
+    const actualCount = Number(data.actual_count);
+
+    if (!Number.isInteger(actualCount) || actualCount < 0) {
+      notice('Please enter a valid actual meal count.');
+      return;
+    }
+
+    try {
+      const mealDate = form.dataset.mealDate;
+      const mealType = form.dataset.mealType;
+
+      await window.smartMessApi.request(
+        '/meal-records/actual',
+        {
+          method: 'POST',
+          body: {
+            meal_date: mealDate,
+            meal_type: mealType,
+            planned_count: Number(data.planned_count),
+            actual_count: actualCount
+          }
+        }
+      );
+
+      forecastDate = mealDate;
+
+      await loadManagerData();
+      render();
+
+      notice(
+        `${mealType} actual meal count saved successfully!`
+      );
+
+    } catch (error) {
+      notice('Could not save actual meal count: ' + error.message);
+    }
+
+    return;
+  }
+
+  // MANAGER LOGIN
+  if (form.id === 'loginForm') {
+    try {
+      const result = await window.smartMessApi.request(
+        '/auth/login',
+        {
+          method: 'POST',
+          body: {
+            login_id: data.login_id.trim(),
+            password: data.password
+          }
+        }
+      );
+
+      // Save the authentication token.
+      window.smartMessApi.setToken(result.token);
+
+      // Save the user information.
+      localStorage.setItem(
+        'smartmess_user',
+        JSON.stringify(result.user)
+      );
+
+      state.manager = result.user.full_name;
+
+      await loadManagerMess();
+
+      state.page = 'Dashboard';
+
+      render();
+
+      notice(
+        'Login successful! Your manager account is connected to the API. Other dashboard information is still using demo data.'
+      );
+
+    } catch (error) {
+      notice('Login failed: ' + error.message);
+    }
+
+    return;
+  }
+
+  // MANAGER REGISTRATION
+  if (form.id === 'signupForm') {
+    try {
+      const result = await window.smartMessApi.request(
+        '/auth/register',
+        {
+          method: 'POST',
+          body: {
+            role: 'manager',
+            full_name: data.full_name.trim(),
+            login_id: data.login_id.trim(),
+            email: data.email.trim() || null,
+            phone: data.phone.trim() || null,
+            password: data.password
+          }
+        }
+      );
+
+      window.smartMessApi.setToken(result.token);
+
+      localStorage.setItem(
+        'smartmess_user',
+        JSON.stringify(result.user)
+      );
+
+      state.manager = result.user.full_name;
+      state.page = 'Dashboard';
+
+      render();
+
+      notice(
+        'Manager account created successfully! You can now set up your mess.'
+      );
+
+    } catch (error) {
+      notice('Registration failed: ' + error.message);
+    }
+
+    return;
+  }
+
+  // OTHER FORMS: Keep existing demo functionality for now.
+
+  const d = data;
+
+  if (form.id === 'messForm') {
+    const name = String(d.name || '').trim();
+    const address = String(d.address || '').trim();
+    const capacity = Number(d.capacity);
+
+    if (!name || name.length > 150) {
+      notice('Please enter a valid mess name (maximum 150 characters).');
+      return;
+    }
+
+    if (address.length > 255) {
+      notice('Address must be 255 characters or fewer.');
+      return;
+    }
+
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      notice('Please enter a whole-number capacity of at least 1.');
+      return;
+    }
+
+    try {
+      const result = await window.smartMessApi.request(
+        '/messes',
+        {
+          method: 'POST',
+          body: { name, address, capacity }
+        }
+      );
+
+      await loadManagerMess();
+      state.page = 'Manage mess';
+      render();
+      notice(`Mess created successfully! Your Mess ID is ${result.mess_code}.`);
+    } catch (error) {
+      notice('Could not create mess: ' + error.message);
+    }
+
+    return;
+  }
+
+  if (form.id === 'messSettingsForm') {
+    const name = String(d.name || '').trim();
+    const address = String(d.address || '').trim();
+    const capacity = Number(d.capacity);
+
+    if (!name || name.length > 150) {
+      notice('Please enter a valid mess name (maximum 150 characters).');
+      return;
+    }
+
+    if (address.length > 255) {
+      notice('Address must be 255 characters or fewer.');
+      return;
+    }
+
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      notice('Capacity must be a whole number greater than zero.');
+      return;
+    }
+
+    if (capacity < Number(state.activeMembers || 0)) {
+      notice(`Capacity cannot be lower than your ${state.activeMembers} active members.`);
+      return;
+    }
+
+    try {
+      await window.smartMessApi.request(
+        '/my-mess',
+        {
+          method: 'PUT',
+          body: { name, address, capacity }
+        }
+      );
+
+      await loadManagerMess();
+      state.page = 'Manage mess';
+      render();
+      notice('Mess details updated successfully.');
+    } catch (error) {
+      notice('Could not update mess details: ' + error.message);
+    }
+
+    return;
+  }
+
+  
+  if (form.id === 'expenseForm') {
+    const amount = Number(d.amount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+        notice('Please enter a valid expense amount.');
+        return;
+    }
+
+    try {
+        const result = await window.smartMessApi.request(
+            '/expenses',
+            {
+                method: 'POST',
+                body: {
+                    expense_type: d.type,
+                    amount: amount,
+                    bill_month: d.month
+                }
+            }
+        );
+
+        await loadManagerData();
+
+        render();
+
+        notice(
+            `Expense added successfully! ` +
+            `${result.member_count} active members charged. ` +
+            `Average share: ${money(result.average_share)}.`
+        );
+
+    } catch (error) {
+        notice('Could not add expense: ' + error.message);
+    }
+
+    return;
+  }
+
+  if (form.id === 'menuForm') {
+    try {
+      await window.smartMessApi.request(
+        '/menus',
+        {
+          method: 'POST',
+          body: {
+            menu_date: d.menu_date,
+            breakfast: d.breakfast.trim(),
+            lunch: d.lunch.trim(),
+            dinner: d.dinner.trim()
+          }
+        }
+      );
+
+      menuDate = d.menu_date;
+
+      await loadManagerData();
+
+      render();
+
+      notice('Daily menu saved successfully!');
+
+    } catch (error) {
+      notice('Could not save menu: ' + error.message);
+    }
+
+    return;
+  }
+
+
+  if (form.id === 'roomForm') {
+      const membershipId = Number(data.membership_id);
+      const roomLabel = String(data.room_label || '').trim();
+
+      if (!Number.isInteger(membershipId) || membershipId <= 0) {
+          notice('Please select a valid student.');
+          return;
+      }
+
+      if (roomLabel.length > 30) {
+          notice('Room number must be 30 characters or fewer.');
+          return;
+      }
+
+      try {
+          await window.smartMessApi.request(
+              `/members/${membershipId}/room`,
+              {
+                  method: 'POST',
+                  body: { room_label: roomLabel }
+              }
+          );
+
+          await loadManagerData();
+          state.selectedMemberId = membershipId;
+          render();
+          notice(roomLabel
+              ? 'Room number saved successfully.'
+              : 'Room number cleared successfully.');
+      } catch (error) {
+          notice('Could not update room number: ' + error.message);
+      }
+
+      return;
+  }
+
+  if (form.id === 'dutyForm') {
+      const dutyDate = data.duty_date;
+      const dutyName = data.duty_name.trim();
+      const membershipId = Number(data.membership_id);
+
+      if (!dutyDate || !dutyName || !membershipId) {
+          notice('Please complete all cleaning duty fields.');
+          return;
+      }
+
+      try {
+          await window.smartMessApi.request(
+              '/cleaning-duties',
+              {
+                  method: 'POST',
+                  body: {
+                      duty_date: dutyDate,
+                      duty_name: dutyName,
+                      membership_id: membershipId
+                  }
+              }
+          );
+
+          await loadManagerData();
+          render();
+
+          notice(
+              'Cleaning duty assigned successfully! The student has been notified.'
+          );
+
+      } catch (error) {
+          notice(
+              'Could not assign cleaning duty: ' + error.message
+          );
+      }
+
+      return;
+  }
+
+
+
+  if (form.id === 'correctionForm') {
+      const recordId = Number(data.record_id);
+      const eventType = data.event_type;
+      const reason = data.reason.trim();
+
+      if (!Number.isInteger(recordId) || recordId <= 0) {
+          notice('Please select a valid gate record.');
+          return;
+      }
+
+      if (!['ENTRY', 'EXIT'].includes(eventType)) {
+          notice('Please select a valid event type.');
+          return;
+      }
+
+      if (reason.length < 5) {
+          notice('Please provide a correction reason of at least 5 characters.');
+          return;
+      }
+
+      try {
+          await window.smartMessApi.request(
+              `/gate-events/${recordId}/correct`,
+              {
+                  method: 'POST',
+                  body: {
+                      event_type: eventType,
+                      reason: reason
+                  }
+              }
+          );
+
+          await loadManagerData();
+
+          render();
+
+          notice(
+              'Gate record corrected successfully. Audit history updated.'
+          );
+
+      } catch (error) {
+          notice(
+              'Could not correct gate record: ' + error.message
+          );
+      }
+
+      return;
+  }
+
+    if (form.id === 'replyForm') {
+        const issueId = Number(data.issue_id);
+        const reply = String(data.reply || '').trim();
+
+        if (!issueId) {
+            notice('Please select a student report first.');
+            return;
+        }
+
+        if (!reply) {
+            notice('Please write a reply first.');
+            return;
+        }
+
+        try {
+            await window.smartMessApi.request(
+                `/issues/${issueId}/reply`,
+                {
+                    method: 'POST',
+                    body: {
+                        reply: reply
+                    }
+                }
+            );
+
+            await loadManagerData();
+
+            render();
+
+            notice('Your reply was successfully sent to the student.');
+
+        } catch (error) {
+            notice('Could not send reply: ' + error.message);
+        }
+
+        return;
+    }
+});
+
+app.addEventListener('change', function(event) {
+    if (event.target && event.target.id === 'menuDate') {
+        menuDate = event.target.value || getLocalDateString();
+        render();
+    }
+});
+
+render();

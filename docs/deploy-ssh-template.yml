@@ -1,0 +1,37 @@
+# Optional manual CD template for a Linux VPS with SSH access.
+# Copy this file to .github/workflows/deploy.yml after you choose a host.
+# Add these GitHub Actions repository secrets: DEPLOY_HOST, DEPLOY_USER,
+# DEPLOY_SSH_KEY, DEPLOY_PATH.
+name: SmartMess VPS Deploy
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts
+      - name: Copy application files
+        env:
+          SSH_HOST: ${{ secrets.DEPLOY_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          rsync -az \
+            --exclude='.env' \
+            --exclude='.venv' \
+            --exclude='__pycache__' \
+            manager_web backend ai \
+            "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/"
+      - name: Show deployment reminder
+        run: |
+          echo "Files copied. Configure PHP web root, database credentials, HTTPS, and the AI service on the VPS."
