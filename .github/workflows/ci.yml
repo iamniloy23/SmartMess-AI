@@ -6,8 +6,8 @@ on:
     branches: [main, develop]
 
 jobs:
-  mobile:
-    name: Flutter analyze and test
+  mobile-app:
+    name: Flutter app analyze and test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,13 +15,13 @@ jobs:
         with:
           channel: stable
       - name: Install Flutter dependencies
-        working-directory: mobile
+        working-directory: mobile_app
         run: flutter pub get
       - name: Analyze
-        working-directory: mobile
+        working-directory: mobile_app
         run: flutter analyze
       - name: Test
-        working-directory: mobile
+        working-directory: mobile_app
         run: flutter test
 
   manager-web:
