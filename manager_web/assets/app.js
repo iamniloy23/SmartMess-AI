@@ -72,7 +72,28 @@ function sidebar(){return `<aside class="sidebar"><div class="brand">SmartMess <
     <br>
     ${esc(state.mess)} · ${esc(state.messId)}
 </div></aside>`}
-function shell(title,body){return `<div class="layout">${sidebar()}<main class="main"><div class="topline"><h1>${title}</h1><div class="subtle">${state.mess} · ${state.messId} · <span id="todayLabel"></span></div></div>${body}</main></div>`}
+function shell(title,body){return `
+    <div class="layout">
+        ${sidebar()}
+        <main class="main">
+            <div class="topline" style="flex-wrap:wrap">
+                <h1>${title}</h1>
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                    <div class="subtle">${state.mess} · ${state.messId} · <span id="todayLabel"></span></div>
+                    <button
+                        type="button"
+                        class="btn outline small"
+                        data-action="logout"
+                        style="color:#a13f3f;border-color:#dca5a5;white-space:nowrap"
+                    >
+                        Log out
+                    </button>
+                </div>
+            </div>
+            ${body}
+        </main>
+    </div>
+`}
 function login() {
   return `
     <div class="auth-shell">
@@ -3003,6 +3024,28 @@ async function loadManagerMess() {
 
 
 app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
+if (action === 'logout') {
+    if (!window.confirm('Are you sure you want to log out?')) {
+        return;
+    }
+
+    try {
+        // Invalidate this token on the server before clearing the browser session.
+        await window.smartMessApi.request(
+            '/auth/logout',
+            { method: 'POST' }
+        );
+    } catch (error) {
+        // Even if the network is unavailable, always clear the local session.
+        console.warn('Server logout could not be completed:', error);
+    } finally {
+        window.smartMessApi.setToken(null);
+        localStorage.removeItem('smartmess_user');
+        window.location.reload();
+    }
+
+    return;
+}
 if (action === 'refresh-dashboard') {
     try {
         await loadManagerData();
