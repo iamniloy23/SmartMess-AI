@@ -1,5 +1,30 @@
 const app=document.getElementById('app');
-const state={messDbId: null,page:'login',manager:'Niloy Devnath',mess:'Loading mess...',messId:'—',activeMembers:0,messCapacity:0,messAddress:'',members:[['Niloy Devnath','STU1025','A-203',6000,'Active'],['Rahim Ahmed','STU1026','A-204',6000,'Active'],['Karim Hasan','STU1027','B-101',5500,'Active'],['Hasan Mahmud','STU1028','B-102',7000,'Active'],['Sajid Rahman','STU1029','C-201',6500,'Pending']],requests:[['Rahat Ahmed','STU1032'],['Arif Hossain','STU1078']],payments:[['Niloy Devnath','Oct',6000,'bKash','8N7A5K2Q1X','Submitted'],['Tuhin Hasan','Oct',4500,'bKash','9X2K7M4P0Z','Submitted'],['Rahim Ahmed','Oct',6000,'Nagad','5C8H1D3R6T','Approved']],expenses:[['Electricity',6200],['Gas',2400],['Bua / Cook',7200],['Internet',1650],['Other',1000]],duties:[['Mon 5 Oct','Floor cleaning','Rahim'],['Tue 6 Oct','Bathroom','Karim'],['Wed 7 Oct','Kitchen help','Hasan'],['Thu 8 Oct','Dish washing','Niloy'],['Fri 9 Oct','Floor cleaning','Rahim'],['Sat 10 Oct','Bathroom','Karim'],['Sun 11 Oct','Free day','—']],issues:[['Niloy Devnath','Room','Water heater on the 2nd floor has not worked since Monday.','Mon 5 Oct','Open'],['Rahim Ahmed','Food','Dinner was served late three days this week.','Tue 6 Oct','Open'],['Karim Hasan','Bills','Why is the Other expense ৳1,000 this month?','Wed 7 Oct','Open'],['Hasan Mahmud','Other','Please fix the Wi-Fi in room B-102.','Fri 2 Oct','Replied'],['Niloy Devnath','Food','More vegetables at dinner?','Mon 28 Sep','Replied']],movement:[['08:15','Niloy Devnath','Entry','Guard G0001','—'],['08:32','Karim Hasan','Exit','Guard G0001','—'],['09:15','Rahim Ahmed','Entry','Guard G0001','—'],['10:42','Hasan Mahmud','Exit','Guard G0001','Corrected 11:05']],menu:{breakfast:'Paratha, Egg, Tea',lunch:'Rice, Chicken Curry, Dal, Salad',dinner:'Roti, Vegetable, Egg'}};
+const state = {
+    messDbId: null,
+    page: 'login',
+    manager: '',
+    mess: 'Loading mess...',
+    messId: '—',
+    activeMembers: 0,
+    messCapacity: 0,
+    messAddress: '',
+    members: [],
+    requests: [],
+    payments: [],
+    expenses: [],
+    expensePayments: [],
+    duties: [],
+    issues: [],
+    movement: [],
+    menu: {
+        breakfast: '',
+        lunch: '',
+        dinner: ''
+    },
+    selectedMemberId: null,
+    selectedIssueId: null,
+    issueFilter: 'All'
+};
 function getLocalDateString(date = new Date()) {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -2927,7 +2952,11 @@ async function loadManagerMess() {
         return true;
 
     } catch (error) {
-        console.error('Could not load manager data:', error);
+        // A manager without a mess is a normal account state.
+        if (error.message !== 'Mess not found for this manager') {
+            console.error('Could not load manager mess:', error);
+            throw error;
+        }
 
         state.messDbId = null;
         state.mess = 'No mess created yet';
@@ -2935,12 +2964,43 @@ async function loadManagerMess() {
         state.messAddress = '';
         state.messCapacity = 0;
         state.activeMembers = 0;
+
         state.members = [];
         state.requests = [];
+        state.payments = [];
+        state.expenses = [];
+        state.expensePayments = [];
+        state.issues = [];
+        state.duties = [];
+        state.movement = [];
+
+        state.menu = {
+            breakfast: '',
+            lunch: '',
+            dinner: ''
+        };
+
+        state.selectedMemberId = null;
+        state.selectedIssueId = null;
+        state.issueFilter = 'All';
+
+        staffMembers = [];
+        savedMenus = [];
+        mealPlans = [];
+        mealRatings = [];
+        aiPredictions = [];
+        actualMealRecords = [];
+        gateRecords = [];
+        gateAuditLogs = [];
+        cleaningDuties = [];
+        recentActivities = [];
+
+        console.info('Manager has no mess yet. Showing empty account data.');
 
         return false;
     }
 }
+
 
 app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
 if (action === 'refresh-dashboard') {
@@ -3374,14 +3434,16 @@ app.addEventListener('submit', async e => {
 
       state.manager = result.user.full_name;
 
-      await loadManagerMess();
+      const hasMess = await loadManagerMess();
 
-      state.page = 'Dashboard';
+      state.page = hasMess ? 'Dashboard' : 'Manage mess';
 
       render();
 
       notice(
-        'Login successful! Your manager account is connected to the API. Other dashboard information is still using demo data.'
+        hasMess
+          ? 'Login successful! Your manager account is connected to the API.'
+          : 'Login successful! Create your mess to get started.'
       );
 
     } catch (error) {
@@ -3417,12 +3479,17 @@ app.addEventListener('submit', async e => {
       );
 
       state.manager = result.user.full_name;
-      state.page = 'Dashboard';
+
+      const hasMess = await loadManagerMess();
+
+      state.page = hasMess ? 'Dashboard' : 'Manage mess';
 
       render();
 
       notice(
-        'Manager account created successfully! You can now set up your mess.'
+        hasMess
+          ? 'Manager account created successfully!'
+          : 'Manager account created successfully! Create your mess to get started.'
       );
 
     } catch (error) {
