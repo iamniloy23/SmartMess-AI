@@ -1462,7 +1462,7 @@ class MealPlanPage extends StatefulWidget {
 }
 
 class _MealPlanPageState extends State<MealPlanPage> {
-  DateTime date = DateTime.now();
+  late DateTime date;
 
   List<Map<String, dynamic>> plans = [];
 
@@ -1478,7 +1478,31 @@ class _MealPlanPageState extends State<MealPlanPage> {
   @override
   void initState() {
     super.initState();
+    date = _earliestMealDate();
     _loadPlans();
+  }
+
+  DateTime _earliestMealDate() {
+    final now = DateTime.now();
+
+    final today = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    );
+
+    final deadline = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      21,
+    );
+
+    // Before 9 PM: tomorrow is available.
+    // At or after 9 PM: the day after tomorrow is available.
+    return now.isBefore(deadline)
+        ? today.add(const Duration(days: 1))
+        : today.add(const Duration(days: 2));
   }
 
   String _dateKey(DateTime value) {
@@ -1564,17 +1588,30 @@ class _MealPlanPageState extends State<MealPlanPage> {
   }
 
   void _changeDate(int days) {
+    final newDate = date.add(Duration(days: days));
+
+    if (newDate.isBefore(_earliestMealDate())) {
+      _message(
+        'This date is locked. Meal plans must be submitted '
+        'by 9:00 PM on the previous day.',
+      );
+      return;
+    }
+
     setState(() {
-      date = date.add(Duration(days: days));
+      date = newDate;
       _applySelectedPlan();
     });
   }
 
   Future<void> _pickDate() async {
+    final earliestDate = _earliestMealDate();
+
     final picked = await showDatePicker(
       context: context,
-      initialDate: date,
-      firstDate: DateTime(2024),
+      initialDate:
+          date.isBefore(earliestDate) ? earliestDate : date,
+      firstDate: earliestDate,
       lastDate: DateTime(2100),
     );
 
@@ -1594,6 +1631,14 @@ class _MealPlanPageState extends State<MealPlanPage> {
 
   Future<void> _savePlan() async {
     if (saving) return;
+
+    if (date.isBefore(_earliestMealDate())) {
+      _message(
+        'The deadline has passed. Contact your manager '
+        'for changes.',
+      );
+      return;
+    }
 
     setState(() {
       saving = true;
@@ -1708,12 +1753,15 @@ class _MealPlanPageState extends State<MealPlanPage> {
           const SizedBox(height: 8),
 
           // Deadline information
-          const InfoCard(
-            color: Color(0xFFFFF1D9),
+          InfoCard(
+            color: const Color(0xFFFFF1D9),
             child: Text(
-              'Meal plans close at 9:00 PM on the selected date. '
-              'After the deadline, contact your manager to request a change.',
-              style: TextStyle(
+              'Submit your meal plan for ${_displayDate(date)} '
+              'by 9:00 PM on '
+              '${_displayDate(date.subtract(const Duration(days: 1)))}. '
+              'After the deadline, this date is locked. Contact your manager '
+              'for changes.',
+              style: const TextStyle(
                 color: Color(0xFF755221),
               ),
             ),

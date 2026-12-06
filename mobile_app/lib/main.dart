@@ -271,14 +271,8 @@ class _LoginPageState extends State<LoginPage> {
                                 'Guards and kitchen staff sign in with the ID given by their manager.',
                                 style: TextStyle(color: Color(0xFF66756F))),
                             const SizedBox(height: 30),
-                            const Center(
-                                child: Text(
-                                    'DEMO MODE - sample screens and local interactions',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        letterSpacing: .5,
-                                        color: Color(0xFF8B9893)))),
-                          ]),
+
+                              ]),
                     )))),
       );
 }
@@ -291,11 +285,11 @@ class RegisterPage extends StatefulWidget {
 
 class _RegisterPageState extends State<RegisterPage> {
   bool _loading = false;
-  final _name = TextEditingController(text: 'Niloy Devnath');
-  final _id = TextEditingController(text: 'STU1025');
-  final _phone = TextEditingController(text: '+880 1712 345678');
-  final _email = TextEditingController(text: 'niloy@example.com');
-  final _password = TextEditingController();
+    final _name = TextEditingController();
+    final _id = TextEditingController();
+    final _phone = TextEditingController();
+    final _email = TextEditingController();
+    final _password = TextEditingController();
   @override
   void dispose() {
     _name.dispose();

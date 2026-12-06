@@ -896,9 +896,59 @@ try {
 
 
     if ($method === 'POST' && $path === '/meal-plans') {
-        $u=auth_user(['student']);$mm=active_membership((int)$u['id']);if(!$mm)json_response(['error'=>'Join a mess first'],409);require_fields($data,['plan_date']);
-        $lock=new DateTimeImmutable($data['plan_date'].' 21:00:00');if($lock < new DateTimeImmutable('now'))json_response(['error'=>'Meal-plan lock has passed. Contact your manager.'],409);
-        $stmt=db()->prepare('INSERT INTO meal_plans (membership_id,plan_date,breakfast,lunch,dinner) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE breakfast=VALUES(breakfast),lunch=VALUES(lunch),dinner=VALUES(dinner)');$stmt->execute([$mm['id'],$data['plan_date'],(int)($data['breakfast']??0),(int)($data['lunch']??0),(int)($data['dinner']??0)]);json_response(['ok'=>true]);
+        $u = auth_user(['student']);
+        $mm = active_membership((int)$u['id']);
+
+        if (!$mm) {
+            json_response(['error' => 'Join a mess first'], 409);
+        }
+
+        require_fields($data, ['plan_date']);
+
+        // Use Bangladesh time for the meal-plan deadline.
+        $timezone = new DateTimeZone('Asia/Dhaka');
+        $dateString = (string)$data['plan_date'];
+
+        // Validate the selected meal date.
+        $mealDate = DateTimeImmutable::createFromFormat(
+            '!Y-m-d',
+            $dateString,
+            $timezone
+        );
+
+        if (!$mealDate || $mealDate->format('Y-m-d') !== $dateString) {
+            json_response(['error' => 'Invalid meal date. Use YYYY-MM-DD.'], 422);
+        }
+
+        // Deadline: 9:00 PM on the day before the meal.
+        $deadline = $mealDate->modify('-1 day')->setTime(21, 0, 0);
+        $now = new DateTimeImmutable('now', $timezone);
+
+        if ($now >= $deadline) {
+            json_response([
+                'error' => 'Meal-plan deadline has passed. Plans must be submitted by 9:00 PM on the previous day. Contact your manager for changes.'
+            ], 409);
+        }
+
+        $stmt = db()->prepare(
+            'INSERT INTO meal_plans
+            (membership_id, plan_date, breakfast, lunch, dinner)
+            VALUES (?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+            breakfast = VALUES(breakfast),
+            lunch = VALUES(lunch),
+            dinner = VALUES(dinner)'
+        );
+
+        $stmt->execute([
+            $mm['id'],
+            $dateString,
+            (int)($data['breakfast'] ?? 0),
+            (int)($data['lunch'] ?? 0),
+            (int)($data['dinner'] ?? 0)
+        ]);
+
+        json_response(['ok' => true]);
     }
     if ($method === 'GET' && $path === '/meal-plans') {
         $u=auth_user();

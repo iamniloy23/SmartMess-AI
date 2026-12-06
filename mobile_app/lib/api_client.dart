@@ -1,6 +1,4 @@
 import 'dart:convert';
-
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 String _defaultApiUrl() {
@@ -10,13 +8,8 @@ String _defaultApiUrl() {
     return configuredUrl;
   }
 
-  // Chrome running on your Mac.
-  if (kIsWeb) {
-    return 'http://127.0.0.1:8000/api';
-  }
-
-  // Android emulator.
-  return 'http://10.0.2.2:8000/api';
+  // Use the deployed Railway API by default.
+  return 'https://smartmess-api-production.up.railway.app/api';
 }
 
 class SmartMessApiClient {
