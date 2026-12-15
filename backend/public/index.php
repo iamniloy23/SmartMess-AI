@@ -605,8 +605,23 @@ try {
 
             $stmt->execute([$mess['id']]);
 
+            $shareStmt = db()->prepare(
+                'SELECT es.id, es.expense_id, es.membership_id,
+                        es.share_amount, e.expense_type, e.bill_month,
+                        u.full_name, u.login_id,
+                        mm.status AS membership_status
+                 FROM expense_shares es
+                 JOIN expenses e ON e.id = es.expense_id
+                 JOIN memberships mm ON mm.id = es.membership_id
+                 JOIN users u ON u.id = mm.user_id
+                 WHERE e.mess_id = ?
+                 ORDER BY e.bill_month DESC, e.id DESC, u.full_name'
+            );
+            $shareStmt->execute([$mess['id']]);
+
             json_response([
-                'expenses' => $stmt->fetchAll()
+                'expenses' => $stmt->fetchAll(),
+                'shares' => $shareStmt->fetchAll()
             ]);
         }
 
