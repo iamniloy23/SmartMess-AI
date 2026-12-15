@@ -477,7 +477,8 @@ function dashboard() {
         </div>
     `).join('');
 
-    const activityRows = renderLimitedItems(recentActivities || [], 'dashboard-activity', activity => {
+    const activityRows = (recentActivities || []).length
+        ? renderLimitedItems(recentActivities, 'dashboard-activity', activity => {
         const elapsed = Math.max(0, Date.now() - activity.date.getTime());
         let timeLabel;
         if (elapsed < 60 * 1000) {
@@ -501,7 +502,8 @@ function dashboard() {
                 <small class="subtle">${esc(timeLabel)}</small>
             </div>
         `;
-    });
+        })
+        : '<div class="empty">No recent database activity has been recorded yet.</div>';
 
     return shell(
         'Dashboard',
