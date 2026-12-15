@@ -1312,13 +1312,13 @@ function cleaning() {
                     <div class="field"><label>Cleaning task</label><input type="text" name="duty_name" maxlength="100" placeholder="Example: Staircase cleaning" required></div>
                     ${areaScopeFields('duty', cleaningScopeType, cleaningBlockId, cleaningFloorId)}
                     <div class="field"><label>Assign to student</label>
-                        <select name="membership_id" required ${activeMembers.length ? '' : 'disabled'}>
+                        <select id="dutyMembershipId" name="membership_id" required ${activeMembers.length ? '' : 'disabled'}>
                             <option value="">Select a student</option>${memberOptions}
                         </select>
                     </div>
                     <button class="btn" type="submit" ${activeMembers.length ? '' : 'disabled'}>Assign duty</button>
                 </form>
-                ${activeMembers.length ? '' : '<p class="subtle">No active students are assigned to the selected area. Assign students from the Members page first.</p>'}
+                ${activeMembers.length ? '' : '<p id="dutyNoMembers" class="subtle">No active students are assigned to the selected area. Assign students from the Members page first.</p>'}
             </section>
             <section class="card">
                 <h2>Cleaning schedule summary</h2>
@@ -4226,6 +4226,41 @@ app.addEventListener('change', function(event) {
     }
     if (target.id === 'dutyBlockId') {
         cleaningBlockId = target.value;
+
+        // Refresh only the student selector so the entered date and task stay intact.
+        const blockMembers = state.members.filter(member =>
+            member[4] === 'Active' &&
+            Number(member[10]) === Number(cleaningBlockId) &&
+            Number(member[12]) === Number(cleaningFloorId)
+        );
+        const memberSelect = app.querySelector('#dutyMembershipId');
+        if (memberSelect) {
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = 'Select a student';
+            const options = blockMembers.map(member => {
+                const option = document.createElement('option');
+                option.value = String(Number(member[5]));
+                option.textContent = String(member[0]) + ' · ' + String(member[1]);
+                return option;
+            });
+            memberSelect.replaceChildren(placeholder, ...options);
+            memberSelect.disabled = blockMembers.length === 0;
+        }
+
+        const submitButton = app.querySelector('#dutyForm button[type="submit"]');
+        if (submitButton) submitButton.disabled = blockMembers.length === 0;
+
+        let emptyMessage = app.querySelector('#dutyNoMembers');
+        if (blockMembers.length === 0 && !emptyMessage) {
+            emptyMessage = document.createElement('p');
+            emptyMessage.id = 'dutyNoMembers';
+            emptyMessage.className = 'subtle';
+            emptyMessage.textContent = 'No active students are assigned to the selected area. Assign students from the Members page first.';
+            app.querySelector('#dutyForm')?.after(emptyMessage);
+        } else if (blockMembers.length > 0 && emptyMessage) {
+            emptyMessage.remove();
+        }
         return;
     }
     if (target.id === 'memberLocationFloor') {
