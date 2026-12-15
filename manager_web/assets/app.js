@@ -2705,6 +2705,11 @@ async function loadManagerData() {
         throw new Error('Mess database ID is missing.');
     }
 
+    const areaResult = await window.smartMessApi.request('/areas').catch(error => {
+        if (error.status === 404) return { blocks: [], floors: [] };
+        throw error;
+    });
+
     const [
         memberResult,
         requestResult,
@@ -2720,8 +2725,7 @@ async function loadManagerData() {
         gateEventResult,
         gateAuditResult,
         cleaningDutyResult,
-        issueResult,
-        areaResult
+        issueResult
 
     ] = await Promise.all([
         window.smartMessApi.request(
@@ -2756,11 +2760,7 @@ async function loadManagerData() {
 
         window.smartMessApi.request('/cleaning-duties'),
 
-        window.smartMessApi.request('/issues'),
-        window.smartMessApi.request('/areas').catch(error => {
-            if (error.status === 404) return { blocks: [], floors: [] };
-            throw error;
-        })
+        window.smartMessApi.request('/issues')
     ]);
 
     const statusLabels = {
