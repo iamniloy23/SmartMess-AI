@@ -2003,9 +2003,9 @@ function csvCell(value) {
 }
 
 function downloadCsvFile(filename, headers, rows) {
-    const csv = '\\uFEFF' + [headers, ...rows]
+    const csv = '\uFEFF' + [headers, ...rows]
         .map(row => row.map(csvCell).join(','))
-        .join('\\r\\n');
+        .join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
