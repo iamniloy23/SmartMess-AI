@@ -386,53 +386,68 @@ function dashboard() {
     const predictionsAvailable = mealStats.filter(meal => meal.hasPrediction).length;
 
     // Join request approvals.
-    const requestRows = pendingRequests.map((request, index) => `
-        <div class="rowline">
-            <div>
-                <strong>New join request</strong>
-                <div class="subtle">${esc(request[0])} · ${esc(request[1])}</div>
-            </div>
-            <div class="actions">
-                ${button('Approve', `approve-request-${index}`, 'small')}
-                ${button('Reject', `reject-request-${index}`, 'small outline')}
-            </div>
-        </div>
-    `);
-
-    const rentRows = pendingRentPayments.map(payment => `
-        <div class="rowline">
-            <div>
-                <strong>Rent payment</strong>
-                <div class="subtle">
-                    ${esc(payment[0])} · ${money(payment[2])} · ${esc(payment[3])} · ${esc(payment[1])}
+    const approvalItems = [
+        ...pendingRequests.map((request, index) => ({
+            timestamp: request[3],
+            html: `
+                <div class="rowline">
+                    <div>
+                        <strong>New join request</strong>
+                        <div class="subtle">${esc(request[0])} · ${esc(request[1])}</div>
+                    </div>
+                    <div class="actions">
+                        ${button('Approve', `approve-request-${index}`, 'small')}
+                        ${button('Reject', `reject-request-${index}`, 'small outline')}
+                    </div>
                 </div>
-            </div>
-            <div class="actions">
-                ${button('Approve', `approve-payment-${payment[6]}`, 'small')}
-                ${button('Reject', `reject-payment-${payment[6]}`, 'small outline')}
-            </div>
-        </div>
-    `);
-
-    const billRows = pendingBillPayments.map(payment => `
-        <div class="rowline">
-            <div>
-                <strong>Shared bill payment</strong>
-                <div class="subtle">
-                    ${esc(payment[0])} · ${money(payment[3])} · ${esc(payment[4])} · ${esc(payment[2])}
-                    <br>Reference: ${esc(payment[5])}
+            `
+        })),
+        ...pendingRentPayments.map(payment => ({
+            timestamp: payment[7],
+            html: `
+                <div class="rowline">
+                    <div>
+                        <strong>Rent payment</strong>
+                        <div class="subtle">
+                            ${esc(payment[0])} · ${money(payment[2])} · ${esc(payment[3])} · ${esc(payment[1])}
+                        </div>
+                    </div>
+                    <div class="actions">
+                        ${button('Approve', `approve-payment-${payment[6]}`, 'small')}
+                        ${button('Reject', `reject-payment-${payment[6]}`, 'small outline')}
+                    </div>
                 </div>
-            </div>
-            <div class="actions">
-                ${button('Approve', `approve-expense-payment-${payment[7]}`, 'small')}
-                ${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}
-            </div>
-        </div>
-    `);
+            `
+        })),
+        ...pendingBillPayments.map(payment => ({
+            timestamp: payment[8],
+            html: `
+                <div class="rowline">
+                    <div>
+                        <strong>Shared bill payment</strong>
+                        <div class="subtle">
+                            ${esc(payment[0])} · ${money(payment[3])} · ${esc(payment[4])} · ${esc(payment[2])}
+                            <br>Reference: ${esc(payment[5])}
+                        </div>
+                    </div>
+                    <div class="actions">
+                        ${button('Approve', `approve-expense-payment-${payment[7]}`, 'small')}
+                        ${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}
+                    </div>
+                </div>
+            `
+        }))
+    ].sort((a, b) => {
+        const getTime = item => {
+            if (!item.timestamp) return 0;
+            const time = parseApiTimestamp(item.timestamp).getTime();
+            return Number.isFinite(time) ? time : 0;
+        };
+        return getTime(b) - getTime(a);
+    });
 
-    const approvalItems = [...requestRows, ...rentRows, ...billRows];
     const approvalRows = approvalItems.length
-        ? renderLimitedItems(approvalItems, 'dashboard-approvals', item => item)
+        ? renderLimitedItems(approvalItems, 'dashboard-approvals', item => item.html)
         : '<div class="empty">No pending approvals.</div>';
 
     const demandRows = mealStats.map(meal => `
@@ -2693,7 +2708,8 @@ async function loadManagerData() {
     state.requests = sortNewestFirst(requestResult.requests || [], ['created_at']).map(request => [
         request.full_name,
         request.login_id,
-        Number(request.membership_id)
+        Number(request.membership_id),
+        request.created_at || ''
     ]);
 
     // Guard accounts assigned to this manager's mess.
@@ -2709,7 +2725,8 @@ async function loadManagerData() {
             payment.method,
             payment.transaction_id,
             status.charAt(0).toUpperCase() + status.slice(1),
-            Number(payment.id)
+            Number(payment.id),
+            payment.created_at || ''
         ];
     });
 
@@ -2737,7 +2754,8 @@ async function loadManagerData() {
             payment.method,
             payment.transaction_id,
             status.charAt(0).toUpperCase() + status.slice(1),
-            Number(payment.id)
+            Number(payment.id),
+            payment.created_at || ''
         ];
     });
 
