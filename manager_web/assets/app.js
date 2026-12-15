@@ -33,6 +33,18 @@ function getLocalDateString(date = new Date()) {
     return `${year}-${month}-${day}`;
 }
 
+// API timestamps without an offset are UTC (the backend database session is UTC).
+// Parsing them explicitly avoids treating UTC clock values as Bangladesh local time.
+function parseApiTimestamp(value) {
+    const raw = String(value ?? '').trim();
+    if (!raw) return new Date(Number.NaN);
+
+    const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T');
+    const hasTimezone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(normalized);
+
+    return new Date(hasTimezone ? normalized : `${normalized}Z`);
+}
+
 let menuDate = getLocalDateString();
 let savedMenus = [];
 let mealPlans = [];
@@ -2822,7 +2834,7 @@ async function loadManagerData() {
     const activityItems = [];
     const addActivity = (timestamp, title, detail) => {
         if (!timestamp) return;
-        const date = new Date(String(timestamp).replace(' ', 'T'));
+        const date = parseApiTimestamp(timestamp);
         if (Number.isNaN(date.getTime())) return;
         activityItems.push({ date, title, detail: String(detail || '') });
     };
