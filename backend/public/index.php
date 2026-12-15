@@ -39,6 +39,19 @@ function location_index_exists(PDO $pdo, string $table, string $index): bool {
     $stmt->execute([$table, $index]);
     return (int)$stmt->fetchColumn() > 0;
 }
+function location_has_alternative_leading_index(PDO $pdo, string $table, string $column, string $excludedIndex): bool {
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(DISTINCT INDEX_NAME)
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = ?
+           AND SEQ_IN_INDEX = 1
+           AND COLUMN_NAME = ?
+           AND INDEX_NAME <> ?'
+    );
+    $stmt->execute([$table, $column, $excludedIndex]);
+    return (int)$stmt->fetchColumn() > 0;
+}
 function location_foreign_key_exists(PDO $pdo, string $table, string $column, string $referencedTable): bool {
     $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? AND REFERENCED_TABLE_NAME = ?');
     $stmt->execute([$table, $column, $referencedTable]);
@@ -85,6 +98,15 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
     $hasLegacyFloorParent = location_column_exists($pdo, 'mess_floors', 'block_id');
     if (!location_column_exists($pdo, 'mess_blocks', 'floor_id')) {
         $pdo->exec('ALTER TABLE mess_blocks ADD COLUMN floor_id BIGINT UNSIGNED NULL AFTER mess_id');
+    }
+    // The legacy unique index also supports the mess_blocks.mess_id foreign key.
+    // Add a separate leading-column index before dropping it so MySQL can keep
+    // that foreign key while allowing identical block names on different floors.
+    if (
+        location_index_exists($pdo, 'mess_blocks', 'uniq_mess_block_name') &&
+        !location_has_alternative_leading_index($pdo, 'mess_blocks', 'mess_id', 'uniq_mess_block_name')
+    ) {
+        $pdo->exec('ALTER TABLE mess_blocks ADD INDEX idx_mess_blocks_mess_id (mess_id)');
     }
     if (location_index_exists($pdo, 'mess_blocks', 'uniq_mess_block_name')) {
         $pdo->exec('ALTER TABLE mess_blocks DROP INDEX uniq_mess_block_name');
