@@ -321,6 +321,7 @@ try {
                 mm.status,
                 mm.created_at,
                 mm.joined_at,
+                mm.left_at,
                 u.full_name,
                 u.login_id,
                 u.email,
@@ -605,8 +606,23 @@ try {
 
             $stmt->execute([$mess['id']]);
 
+            $shareStmt = db()->prepare(
+                'SELECT es.id, es.expense_id, es.membership_id,
+                        es.share_amount, e.expense_type, e.bill_month,
+                        u.full_name, u.login_id,
+                        mm.status AS membership_status
+                 FROM expense_shares es
+                 JOIN expenses e ON e.id = es.expense_id
+                 JOIN memberships mm ON mm.id = es.membership_id
+                 JOIN users u ON u.id = mm.user_id
+                 WHERE e.mess_id = ?
+                 ORDER BY e.bill_month DESC, e.id DESC, u.full_name'
+            );
+            $shareStmt->execute([$mess['id']]);
+
             json_response([
-                'expenses' => $stmt->fetchAll()
+                'expenses' => $stmt->fetchAll(),
+                'shares' => $shareStmt->fetchAll()
             ]);
         }
 
@@ -975,7 +991,6 @@ try {
             JOIN memberships mm ON mm.id = mp.membership_id
             JOIN users u ON u.id = mm.user_id
             WHERE mm.mess_id = ?
-            AND mm.status = "active"
             ORDER BY mp.plan_date DESC'
         );
         $stmt->execute([$mess['id']]);}elseif($mm){$stmt=db()->prepare('SELECT * FROM meal_plans WHERE membership_id=? ORDER BY plan_date DESC');$stmt->execute([$mm['id']]);}else json_response(['plans'=>[]]);json_response(['plans'=>$stmt->fetchAll()]);
@@ -995,7 +1010,7 @@ try {
     }
     if ($method === 'GET' && $path === '/rent-payments') {
         $u=auth_user();
-        if($u['role']==='manager'){$mess=manager_mess((int)$u['id']);$sql='SELECT rp.*,u.full_name FROM rent_payments rp JOIN memberships mm ON mm.id=rp.membership_id JOIN users u ON u.id=mm.user_id WHERE mm.mess_id=? ORDER BY rp.created_at DESC';$params=[$mess['id']];}
+        if($u['role']==='manager'){$mess=manager_mess((int)$u['id']);$sql='SELECT rp.*,u.full_name,u.login_id FROM rent_payments rp JOIN memberships mm ON mm.id=rp.membership_id JOIN users u ON u.id=mm.user_id WHERE mm.mess_id=? ORDER BY rp.created_at DESC';$params=[$mess['id']];}
         else {$mm=active_membership((int)$u['id']);if(!$mm)json_response(['payments'=>[]]);$sql='SELECT * FROM rent_payments WHERE membership_id=? ORDER BY created_at DESC';$params=[$mm['id']];}
         $stmt=db()->prepare($sql);$stmt->execute($params);json_response(['payments'=>$stmt->fetchAll()]);
     }
@@ -1192,7 +1207,7 @@ if (
             JOIN users gu ON gu.id = er.recorded_by
             WHERE ' . $where . '
             ORDER BY er.occurred_at DESC
-            LIMIT 200'
+            '
         );
 
         $stmt->execute($params);
@@ -1229,7 +1244,7 @@ if (
                AND al.entity_type = "entry_exit_record"
                AND al.action = "correct"
              ORDER BY al.created_at DESC
-             LIMIT 200'
+             '
         );
 
         $stmt->execute([$mess['id']]);
@@ -1423,7 +1438,7 @@ if (
              FROM meal_records
              WHERE mess_id = ?
              ORDER BY meal_date DESC, meal_type
-             LIMIT 180'
+             '
         );
 
         $stmt->execute([$mess['id']]);
