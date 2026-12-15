@@ -80,8 +80,8 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
         }
     }
 
-    // The previous release stored floors under blocks. Keep that legacy
-    // column nullable so new floor records can be created independently.
+    // The previous release stored floors under blocks. Convert its existing
+    // records first, then remove the obsolete floor-side block_id column.
     $hasLegacyFloorParent = location_column_exists($pdo, 'mess_floors', 'block_id');
     if (!location_column_exists($pdo, 'mess_blocks', 'floor_id')) {
         $pdo->exec('ALTER TABLE mess_blocks ADD COLUMN floor_id BIGINT UNSIGNED NULL AFTER mess_id');
