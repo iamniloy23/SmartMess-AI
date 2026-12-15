@@ -321,6 +321,7 @@ try {
                 mm.status,
                 mm.created_at,
                 mm.joined_at,
+                mm.left_at,
                 u.full_name,
                 u.login_id,
                 u.email,
