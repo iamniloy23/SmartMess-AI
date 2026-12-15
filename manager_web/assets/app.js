@@ -479,7 +479,7 @@ function dashboard() {
             </section>
         </div>
 
-        <div class="grid two" style="margin-top:14px">
+        <div style="margin-top:14px">
             <section class="card">
                 <div class="topline">
                     <h2>Recent activity</h2>
@@ -1186,19 +1186,11 @@ function guardManagement() {
     return shell(
         'Guard Management',
         `
-        <div class="grid two">
-            <div class="card">
-                <div class="stat-label">Total security guards</div>
+        <div class="card">
+            <div class="stat-label">Total security guards</div>
                 <div class="stat-value">${guards.length}</div>
             </div>
 
-            <section class="card">
-                <h2>Guard account access</h2>
-                <p class="subtle">
-                    Guards can use the mobile app to record student entry
-                    and exit events for ${esc(state.mess)}.
-                </p>
-            </section>
         </div>
 
         <div class="grid two" style="margin-top:14px">
@@ -1253,19 +1245,6 @@ function guardManagement() {
                 </p>
             </section>
 
-            <section class="card">
-                <h2>About guard accounts</h2>
-                <p class="subtle">
-                    This page is only for creating security guard accounts.
-                    Kitchen staff management is not part of the current
-                    SmartMess AI system.
-                </p>
-
-                <div class="notice" style="margin-top:16px">
-                    Guard IDs must be unique. Passwords are securely
-                    hashed by the backend.
-                </div>
-            </section>
         </div>
 
         <section class="card" style="margin-top:14px">
