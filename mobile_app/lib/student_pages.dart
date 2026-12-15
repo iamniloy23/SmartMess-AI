@@ -979,6 +979,8 @@ class _ProfilePageState extends State<ProfilePage> {
               children: [
                 MenuLine('My mess', messName),
                 MenuLine('Room', room),
+                MenuLine('Block', _value(membership['block_name'], 'Not assigned')),
+                MenuLine('Floor', _value(membership['floor_name'], 'Not assigned')),
               ],
             ),
           ),
@@ -2775,8 +2777,12 @@ class _BillsPageState extends State<BillsPage> {
                         ),
                         const SizedBox(height: 8),
                         MenuLine(
-                          'Total mess expense',
+                          'Total bill',
                           _money(expense['amount']),
+                        ),
+                        MenuLine(
+                          'Sharing area',
+                          expense['scope_label']?.toString() ?? 'Whole mess',
                         ),
                         MenuLine(
                           'Your share',
@@ -3575,6 +3581,15 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
                     style: const TextStyle(
                       color: smMuted,
                       fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Area: ${duty['scope_label']?.toString() ?? 'Whole mess'}',
+                    style: const TextStyle(
+                      color: smGreen,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 5),

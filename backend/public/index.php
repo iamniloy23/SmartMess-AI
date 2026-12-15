@@ -29,6 +29,64 @@ function ensure_weekly_menu_templates_table(): void {
         ) ENGINE=InnoDB'
     );
 }
+function ensure_mess_location_schema(): void {
+    $pdo = db();
+
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS mess_blocks (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            mess_id BIGINT UNSIGNED NOT NULL,
+            name VARCHAR(60) NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_mess_block_name (mess_id, name),
+            FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB'
+    );
+
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS mess_floors (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            mess_id BIGINT UNSIGNED NOT NULL,
+            block_id BIGINT UNSIGNED NOT NULL,
+            name VARCHAR(60) NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_block_floor_name (block_id, name),
+            FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+            FOREIGN KEY (block_id) REFERENCES mess_blocks(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB'
+    );
+
+    $columns = [
+        'memberships' => [
+            'block_id' => 'BIGINT UNSIGNED NULL',
+            'floor_id' => 'BIGINT UNSIGNED NULL'
+        ],
+        'expenses' => [
+            'scope_type' => 'VARCHAR(12) NOT NULL DEFAULT "mess"',
+            'block_id' => 'BIGINT UNSIGNED NULL',
+            'floor_id' => 'BIGINT UNSIGNED NULL'
+        ],
+        'cleaning_duties' => [
+            'scope_type' => 'VARCHAR(12) NOT NULL DEFAULT "mess"',
+            'block_id' => 'BIGINT UNSIGNED NULL',
+            'floor_id' => 'BIGINT UNSIGNED NULL'
+        ]
+    ];
+
+    $check = $pdo->prepare(
+        'SELECT COUNT(*) FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
+    );
+
+    foreach ($columns as $table => $tableColumns) {
+        foreach ($tableColumns as $column => $definition) {
+            $check->execute([$table, $column]);
+            if ((int)$check->fetchColumn() === 0) {
+                $pdo->exec("ALTER TABLE {$table} ADD COLUMN {$column} {$definition}");
+            }
+        }
+    }
+}
 
 try {
     if ($method === 'GET' && $path === '/health') json_response(['ok'=>true,'service'=>'SmartMess AI API']);
@@ -56,7 +114,26 @@ try {
         $u=auth_user(); db()->prepare('DELETE FROM api_tokens WHERE id=?')->execute([$u['token_id']]); json_response(['ok'=>true]);
     }
     if ($method === 'GET' && $path === '/me') {
-        $u=auth_user(); unset($u['token_id']); json_response(['user'=>$u,'membership'=>active_membership((int)$u['id'])]);
+        $u = auth_user();
+        unset($u['token_id']);
+        $membership = active_membership((int)$u['id']);
+
+        if ($membership) {
+            ensure_mess_location_schema();
+            $locationStmt = db()->prepare(
+                'SELECT b.name AS block_name, f.name AS floor_name
+                 FROM memberships mm
+                 LEFT JOIN mess_blocks b ON b.id = mm.block_id
+                 LEFT JOIN mess_floors f ON f.id = mm.floor_id
+                 WHERE mm.id = ? LIMIT 1'
+            );
+            $locationStmt->execute([$membership['id']]);
+            $location = $locationStmt->fetch() ?: [];
+            $membership['block_name'] = $location['block_name'] ?? null;
+            $membership['floor_name'] = $location['floor_name'] ?? null;
+        }
+
+        json_response(['user' => $u, 'membership' => $membership]);
     }
 
     if ($method === 'PUT' && $path === '/me') {
@@ -288,6 +365,78 @@ try {
         ]);
     }
 
+    if ($method === 'GET' && $path === '/areas') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_mess_location_schema();
+
+        $blockStmt = db()->prepare(
+            'SELECT id, name FROM mess_blocks WHERE mess_id = ? ORDER BY name'
+        );
+        $blockStmt->execute([$mess['id']]);
+
+        $floorStmt = db()->prepare(
+            'SELECT f.id, f.block_id, f.name, b.name AS block_name
+             FROM mess_floors f
+             JOIN mess_blocks b ON b.id = f.block_id
+             WHERE f.mess_id = ?
+             ORDER BY b.name, f.name'
+        );
+        $floorStmt->execute([$mess['id']]);
+
+        json_response(['blocks' => $blockStmt->fetchAll(), 'floors' => $floorStmt->fetchAll()]);
+    }
+
+    if ($method === 'POST' && $path === '/blocks') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_mess_location_schema();
+        $name = trim((string)($data['name'] ?? ''));
+
+        if ($name === '' || mb_strlen($name) > 60) {
+            json_response(['error' => 'Block name must contain 1 to 60 characters.'], 422);
+        }
+
+        $exists = db()->prepare(
+            'SELECT id FROM mess_blocks WHERE mess_id = ? AND LOWER(name) = LOWER(?) LIMIT 1'
+        );
+        $exists->execute([$mess['id'], $name]);
+        if ($exists->fetch()) json_response(['error' => 'This block already exists.'], 409);
+
+        $stmt = db()->prepare('INSERT INTO mess_blocks (mess_id, name) VALUES (?, ?)');
+        $stmt->execute([$mess['id'], $name]);
+        json_response(['ok' => true, 'id' => (int)db()->lastInsertId()], 201);
+    }
+
+    if ($method === 'POST' && $path === '/floors') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_mess_location_schema();
+        $blockId = filter_var($data['block_id'] ?? null, FILTER_VALIDATE_INT);
+        $name = trim((string)($data['name'] ?? ''));
+
+        if ($blockId === false || $blockId < 1) {
+            json_response(['error' => 'Please select a valid block.'], 422);
+        }
+        if ($name === '' || mb_strlen($name) > 60) {
+            json_response(['error' => 'Floor name must contain 1 to 60 characters.'], 422);
+        }
+
+        $blockStmt = db()->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? LIMIT 1');
+        $blockStmt->execute([$blockId, $mess['id']]);
+        if (!$blockStmt->fetch()) json_response(['error' => 'Selected block was not found in your mess.'], 404);
+
+        $exists = db()->prepare(
+            'SELECT id FROM mess_floors WHERE block_id = ? AND LOWER(name) = LOWER(?) LIMIT 1'
+        );
+        $exists->execute([$blockId, $name]);
+        if ($exists->fetch()) json_response(['error' => 'This floor already exists in the selected block.'], 409);
+
+        $stmt = db()->prepare('INSERT INTO mess_floors (mess_id, block_id, name) VALUES (?, ?, ?)');
+        $stmt->execute([$mess['id'], $blockId, $name]);
+        json_response(['ok' => true, 'id' => (int)db()->lastInsertId()], 201);
+    }
+
     if ($method === 'GET' && preg_match('#^/messes/([A-Za-z0-9-]+)$#',$path,$m)) {
         $stmt=db()->prepare('SELECT id,name,mess_code,address,capacity,(SELECT COUNT(*) FROM memberships mm WHERE mm.mess_id=messes.id AND mm.status="active") AS active_members FROM messes WHERE mess_code=? LIMIT 1');$stmt->execute([$m[1]]);$mess=$stmt->fetch();
         if(!$mess)json_response(['error'=>'Mess ID not found'],404);json_response(['mess'=>$mess]);
@@ -324,6 +473,7 @@ try {
     }
     if ($method === 'GET' && preg_match('#^/messes/(\d+)/members$#', $path, $m)) {
         $u = auth_user(['manager']);
+        ensure_mess_location_schema();
 
         $mess = manager_mess(
             (int)$u['id'],
@@ -340,12 +490,18 @@ try {
                 mm.created_at,
                 mm.joined_at,
                 mm.left_at,
+                mm.block_id,
+                mm.floor_id,
+                b.name AS block_name,
+                f.name AS floor_name,
                 u.full_name,
                 u.login_id,
                 u.email,
                 u.phone
             FROM memberships mm
             JOIN users u ON u.id = mm.user_id
+            LEFT JOIN mess_blocks b ON b.id = mm.block_id
+            LEFT JOIN mess_floors f ON f.id = mm.floor_id
             WHERE mm.mess_id = ?
             ORDER BY mm.created_at DESC'
         );
@@ -412,6 +568,51 @@ try {
             'room_label' => $roomLabel
         ]);
     }
+    if ($method === 'POST' && preg_match('#^/members/(\d+)/location$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_mess_location_schema();
+
+        $membershipId = (int)$m[1];
+        $blockId = isset($data['block_id']) && $data['block_id'] !== ''
+            ? filter_var($data['block_id'], FILTER_VALIDATE_INT) : null;
+        $floorId = isset($data['floor_id']) && $data['floor_id'] !== ''
+            ? filter_var($data['floor_id'], FILTER_VALIDATE_INT) : null;
+
+        if ($blockId === false || $floorId === false) {
+            json_response(['error' => 'Invalid block or floor selection.'], 422);
+        }
+        if ($floorId !== null && ($blockId === null || $blockId < 1 || $floorId < 1)) {
+            json_response(['error' => 'Select a block before selecting a floor.'], 422);
+        }
+
+        $memberStmt = db()->prepare(
+            'SELECT id FROM memberships
+             WHERE id = ? AND mess_id = ? AND status = "active" LIMIT 1'
+        );
+        $memberStmt->execute([$membershipId, $mess['id']]);
+        if (!$memberStmt->fetch()) json_response(['error' => 'Active student not found in your mess.'], 404);
+
+        if ($blockId !== null) {
+            $blockStmt = db()->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? LIMIT 1');
+            $blockStmt->execute([$blockId, $mess['id']]);
+            if (!$blockStmt->fetch()) json_response(['error' => 'Selected block was not found in your mess.'], 404);
+        }
+
+        if ($floorId !== null) {
+            $floorStmt = db()->prepare(
+                'SELECT id FROM mess_floors WHERE id = ? AND block_id = ? AND mess_id = ? LIMIT 1'
+            );
+            $floorStmt->execute([$floorId, $blockId, $mess['id']]);
+            if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor does not belong to the selected block.'], 422);
+        }
+
+        db()->prepare('UPDATE memberships SET block_id = ?, floor_id = ? WHERE id = ?')
+            ->execute([$blockId, $floorId, $membershipId]);
+
+        json_response(['ok' => true]);
+    }
+
     if ($method === 'POST' && $path === '/rent-payments') {
 
         $u = auth_user(['student']);
@@ -478,204 +679,209 @@ try {
     }
     
     if ($method === 'POST' && $path === '/expenses') {
-
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
-
-        require_fields($data, [
-            'expense_type',
-            'amount',
-            'bill_month'
-        ]);
+        ensure_mess_location_schema();
+        require_fields($data, ['expense_type', 'amount', 'bill_month']);
 
         $expenseType = trim((string)$data['expense_type']);
         $amountInput = $data['amount'];
         $billMonth = (string)$data['bill_month'];
+        $scopeType = (string)($data['scope_type'] ?? 'mess');
+        $blockId = isset($data['block_id']) && $data['block_id'] !== ''
+            ? filter_var($data['block_id'], FILTER_VALIDATE_INT) : null;
+        $floorId = isset($data['floor_id']) && $data['floor_id'] !== ''
+            ? filter_var($data['floor_id'], FILTER_VALIDATE_INT) : null;
 
-        if ($expenseType === '') {
-            json_response(['error' => 'Expense type is required'], 422);
+        if ($expenseType === '' || mb_strlen($expenseType) > 60) {
+            json_response(['error' => 'Expense type must contain 1 to 60 characters.'], 422);
         }
-
         if (!is_numeric($amountInput) || (float)$amountInput <= 0) {
-            json_response(['error' => 'Amount must be greater than zero'], 422);
+            json_response(['error' => 'Amount must be greater than zero.'], 422);
+        }
+        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $billMonth)) {
+            json_response(['error' => 'Invalid bill month. Use YYYY-MM.'], 422);
+        }
+        if (!in_array($scopeType, ['mess', 'block', 'floor'], true)) {
+            json_response(['error' => 'Invalid bill sharing scope.'], 422);
+        }
+        if ($blockId === false || $floorId === false) {
+            json_response(['error' => 'Invalid block or floor selection.'], 422);
         }
 
         $amount = round((float)$amountInput, 2);
+        if ($scopeType === 'mess') {
+            $blockId = null;
+            $floorId = null;
+        } else {
+            if ($blockId === null || $blockId < 1) {
+                json_response(['error' => 'Select a block for this bill.'], 422);
+            }
+            $blockStmt = db()->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? LIMIT 1');
+            $blockStmt->execute([$blockId, $mess['id']]);
+            if (!$blockStmt->fetch()) json_response(['error' => 'Selected block was not found in your mess.'], 404);
+        }
 
-        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $billMonth)) {
-            json_response(['error' => 'Invalid bill month. Use YYYY-MM'], 422);
+        if ($scopeType === 'block') {
+            $floorId = null;
+        } elseif ($scopeType === 'floor') {
+            if ($floorId === null || $floorId < 1) json_response(['error' => 'Select a floor for this bill.'], 422);
+            $floorStmt = db()->prepare(
+                'SELECT id FROM mess_floors WHERE id = ? AND block_id = ? AND mess_id = ? LIMIT 1'
+            );
+            $floorStmt->execute([$floorId, $blockId, $mess['id']]);
+            if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor does not belong to the selected block.'], 422);
         }
 
         $pdo = db();
         $pdo->beginTransaction();
-
         try {
-            // Get the active members who will share this expense.
-            $stmt = $pdo->prepare(
-                'SELECT id FROM memberships
-                WHERE mess_id = ? AND status = "active"
-                ORDER BY id'
-            );
+            $memberSql = 'SELECT id FROM memberships WHERE mess_id = ? AND status = "active"';
+            $memberParams = [$mess['id']];
+            if ($scopeType === 'block') {
+                $memberSql .= ' AND block_id = ?';
+                $memberParams[] = $blockId;
+            } elseif ($scopeType === 'floor') {
+                $memberSql .= ' AND block_id = ? AND floor_id = ?';
+                $memberParams[] = $blockId;
+                $memberParams[] = $floorId;
+            }
+            $memberSql .= ' ORDER BY id';
 
-            $stmt->execute([$mess['id']]);
+            $stmt = $pdo->prepare($memberSql);
+            $stmt->execute($memberParams);
             $members = $stmt->fetchAll(PDO::FETCH_COLUMN);
-
             $count = count($members);
 
             if ($count === 0) {
                 $pdo->rollBack();
-
                 json_response([
-                    'error' => 'No active members available to distribute this expense.'
+                    'error' => 'No active students are assigned to the selected area. Assign students to that block or floor first.'
                 ], 409);
             }
 
-            // Save the main expense.
             $pdo->prepare(
                 'INSERT INTO expenses
-                (mess_id, expense_type, amount, bill_month, created_by)
-                VALUES (?, ?, ?, ?, ?)'
-            )->execute([
-                $mess['id'],
-                $expenseType,
-                $amount,
-                $billMonth,
-                $u['id']
-            ]);
+                    (mess_id, expense_type, amount, bill_month, created_by, scope_type, block_id, floor_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$mess['id'], $expenseType, $amount, $billMonth, $u['id'], $scopeType, $blockId, $floorId]);
 
             $expenseId = (int)$pdo->lastInsertId();
-
-            // Divide the amount into cents so that the total shares
-            // add up exactly to the original expense.
             $totalCents = (int)round($amount * 100);
-
             $baseShare = intdiv($totalCents, $count);
             $remainder = $totalCents % $count;
-
             $insertShare = $pdo->prepare(
-                'INSERT INTO expense_shares
-                (expense_id, membership_id, share_amount)
-                VALUES (?, ?, ?)'
+                'INSERT INTO expense_shares (expense_id, membership_id, share_amount) VALUES (?, ?, ?)'
             );
 
             foreach ($members as $index => $membershipId) {
-                $shareCents = $baseShare +
-                    ($index < $remainder ? 1 : 0);
-
-                $shareAmount = $shareCents / 100;
-
+                $shareCents = $baseShare + ($index < $remainder ? 1 : 0);
                 $insertShare->execute([
-                    $expenseId,
-                    $membershipId,
-                    number_format($shareAmount, 2, '.', '')
+                    $expenseId, $membershipId, number_format($shareCents / 100, 2, '.', '')
                 ]);
             }
 
             $pdo->commit();
+
+            $scopeLabel = 'Whole mess';
+            if ($scopeType === 'block') {
+                $scopeStmt = $pdo->prepare('SELECT name FROM mess_blocks WHERE id = ?');
+                $scopeStmt->execute([$blockId]);
+                $scopeLabel = 'Block ' . (string)$scopeStmt->fetchColumn();
+            } elseif ($scopeType === 'floor') {
+                $scopeStmt = $pdo->prepare(
+                    'SELECT b.name AS block_name, f.name AS floor_name
+                     FROM mess_floors f JOIN mess_blocks b ON b.id = f.block_id
+                     WHERE f.id = ?'
+                );
+                $scopeStmt->execute([$floorId]);
+                $area = $scopeStmt->fetch() ?: [];
+                $scopeLabel = 'Block ' . ($area['block_name'] ?? '') . ' · Floor ' . ($area['floor_name'] ?? '');
+            }
 
             json_response([
                 'id' => $expenseId,
                 'member_count' => $count,
                 'allocated_total' => $amount,
                 'average_share' => round($amount / $count, 2),
+                'scope_label' => $scopeLabel,
                 'message' => 'Expense distributed successfully'
             ], 201);
-
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-
+            if ($pdo->inTransaction()) $pdo->rollBack();
             throw $e;
         }
     }
 
-
     if ($method === 'GET' && $path === '/expenses') {
-
         $u = auth_user(['manager', 'student']);
+        ensure_mess_location_schema();
 
-        // Manager sees all expenses and distribution summaries.
         if ($u['role'] === 'manager') {
-
             $mess = manager_mess((int)$u['id']);
-
             $stmt = db()->prepare(
-                'SELECT
-                    e.id,
-                    e.expense_type,
-                    e.amount,
-                    e.bill_month,
-                    e.created_at,
-                    COUNT(es.id) AS member_count,
-                    COALESCE(SUM(es.share_amount), 0) AS allocated_total
-                FROM expenses e
-                LEFT JOIN expense_shares es
-                    ON es.expense_id = e.id
-                WHERE e.mess_id = ?
-                GROUP BY
-                    e.id,
-                    e.expense_type,
-                    e.amount,
-                    e.bill_month,
-                    e.created_at
-                ORDER BY e.bill_month DESC, e.id DESC'
+                'SELECT e.id, e.expense_type, e.amount, e.bill_month, e.created_at,
+                        e.scope_type, e.block_id, e.floor_id,
+                        CASE
+                            WHEN e.scope_type = "mess" THEN "Whole mess"
+                            WHEN e.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, ""))
+                            ELSE CONCAT("Block ", COALESCE(b.name, ""), " · Floor ", COALESCE(f.name, ""))
+                        END AS scope_label,
+                        COUNT(es.id) AS member_count,
+                        COALESCE(SUM(es.share_amount), 0) AS allocated_total
+                 FROM expenses e
+                 LEFT JOIN mess_blocks b ON b.id = e.block_id
+                 LEFT JOIN mess_floors f ON f.id = e.floor_id
+                 LEFT JOIN expense_shares es ON es.expense_id = e.id
+                 WHERE e.mess_id = ?
+                 GROUP BY e.id, e.expense_type, e.amount, e.bill_month, e.created_at,
+                          e.scope_type, e.block_id, e.floor_id, b.name, f.name
+                 ORDER BY e.bill_month DESC, e.id DESC'
             );
-
             $stmt->execute([$mess['id']]);
 
             $shareStmt = db()->prepare(
-                'SELECT es.id, es.expense_id, es.membership_id,
-                        es.share_amount, e.expense_type, e.bill_month,
-                        u.full_name, u.login_id,
-                        mm.status AS membership_status
+                'SELECT es.id, es.expense_id, es.membership_id, es.share_amount,
+                        e.expense_type, e.bill_month, e.scope_type,
+                        CASE
+                            WHEN e.scope_type = "mess" THEN "Whole mess"
+                            WHEN e.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, ""))
+                            ELSE CONCAT("Block ", COALESCE(b.name, ""), " · Floor ", COALESCE(f.name, ""))
+                        END AS scope_label,
+                        u.full_name, u.login_id, mm.status AS membership_status
                  FROM expense_shares es
                  JOIN expenses e ON e.id = es.expense_id
                  JOIN memberships mm ON mm.id = es.membership_id
                  JOIN users u ON u.id = mm.user_id
+                 LEFT JOIN mess_blocks b ON b.id = e.block_id
+                 LEFT JOIN mess_floors f ON f.id = e.floor_id
                  WHERE e.mess_id = ?
                  ORDER BY e.bill_month DESC, e.id DESC, u.full_name'
             );
             $shareStmt->execute([$mess['id']]);
-
-            json_response([
-                'expenses' => $stmt->fetchAll(),
-                'shares' => $shareStmt->fetchAll()
-            ]);
+            json_response(['expenses' => $stmt->fetchAll(), 'shares' => $shareStmt->fetchAll()]);
         }
 
-        // Student sees only the expenses allocated to their
-        // own active membership.
         $mm = active_membership((int)$u['id']);
-
-        if (!$mm) {
-            json_response(['expenses' => []]);
-        }
+        if (!$mm) json_response(['expenses' => []]);
 
         $stmt = db()->prepare(
-            'SELECT
-                e.id,
-                e.expense_type,
-                e.amount,
-                e.bill_month,
-                e.created_at,
-                es.share_amount AS my_share
-            FROM expenses e
-            JOIN expense_shares es
-                ON es.expense_id = e.id
-            WHERE e.mess_id = ?
-            AND es.membership_id = ?
-            ORDER BY e.bill_month DESC, e.id DESC'
+            'SELECT e.id, e.expense_type, e.amount, e.bill_month, e.created_at,
+                    es.share_amount AS my_share, e.scope_type,
+                    CASE
+                        WHEN e.scope_type = "mess" THEN "Whole mess"
+                        WHEN e.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, ""))
+                        ELSE CONCAT("Block ", COALESCE(b.name, ""), " · Floor ", COALESCE(f.name, ""))
+                    END AS scope_label
+             FROM expenses e
+             JOIN expense_shares es ON es.expense_id = e.id
+             LEFT JOIN mess_blocks b ON b.id = e.block_id
+             LEFT JOIN mess_floors f ON f.id = e.floor_id
+             WHERE e.mess_id = ? AND es.membership_id = ?
+             ORDER BY e.bill_month DESC, e.id DESC'
         );
-
-        $stmt->execute([
-            $mm['mess_id'],
-            $mm['id']
-        ]);
-
-        json_response([
-            'expenses' => $stmt->fetchAll()
-        ]);
+        $stmt->execute([$mm['mess_id'], $mm['id']]);
+        json_response(['expenses' => $stmt->fetchAll()]);
     }
 
     // Submit the remaining shared-bill balance.
@@ -1072,10 +1278,36 @@ try {
         ]);
     }
     if ($method === 'GET' && $path === '/cleaning-duties') {
-        $u=auth_user();$mm=active_membership((int)$u['id']);
-        if($u['role']==='manager')$mess=manager_mess((int)$u['id']);elseif($mm)$mess=['id'=>$mm['mess_id']];else json_response(['duties'=>[]]);
-        $stmt=db()->prepare('SELECT cd.*,u.full_name FROM cleaning_duties cd LEFT JOIN memberships mm ON mm.id=cd.membership_id LEFT JOIN users u ON u.id=mm.user_id WHERE cd.mess_id=? ORDER BY duty_date');$stmt->execute([$mess['id']]);json_response(['duties'=>$stmt->fetchAll()]);
+        $u = auth_user();
+        $mm = active_membership((int)$u['id']);
+        if ($u['role'] === 'manager') {
+            $mess = manager_mess((int)$u['id']);
+        } elseif ($mm) {
+            $mess = ['id' => $mm['mess_id']];
+        } else {
+            json_response(['duties' => []]);
+        }
+
+        ensure_mess_location_schema();
+        $stmt = db()->prepare(
+            'SELECT cd.*, u.full_name,
+                    CASE
+                        WHEN cd.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, ""))
+                        WHEN cd.scope_type = "floor" THEN CONCAT("Block ", COALESCE(b.name, ""), " · Floor ", COALESCE(f.name, ""))
+                        ELSE "Whole mess"
+                    END AS scope_label
+             FROM cleaning_duties cd
+             LEFT JOIN memberships mm ON mm.id = cd.membership_id
+             LEFT JOIN users u ON u.id = mm.user_id
+             LEFT JOIN mess_blocks b ON b.id = cd.block_id
+             LEFT JOIN mess_floors f ON f.id = cd.floor_id
+             WHERE cd.mess_id = ?
+             ORDER BY cd.duty_date DESC, cd.id DESC'
+        );
+        $stmt->execute([$mess['id']]);
+        json_response(['duties' => $stmt->fetchAll()]);
     }
+
     if ($method === 'GET' && $path === '/rent-payments') {
         $u=auth_user();
         if($u['role']==='manager'){$mess=manager_mess((int)$u['id']);$sql='SELECT rp.*,u.full_name,u.login_id FROM rent_payments rp JOIN memberships mm ON mm.id=rp.membership_id JOIN users u ON u.id=mm.user_id WHERE mm.mess_id=? ORDER BY rp.created_at DESC';$params=[$mess['id']];}
@@ -1613,90 +1845,106 @@ if (
     if ($method === 'POST' && $path === '/cleaning-duties') {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
-
-        require_fields($data, [
-            'duty_date',
-            'duty_name',
-            'membership_id'
-        ]);
+        ensure_mess_location_schema();
+        require_fields($data, ['duty_date', 'duty_name', 'membership_id']);
 
         $dutyDate = (string)$data['duty_date'];
         $dutyName = trim((string)$data['duty_name']);
-        $membershipId = filter_var(
-            $data['membership_id'],
-            FILTER_VALIDATE_INT
-        );
+        $membershipId = filter_var($data['membership_id'], FILTER_VALIDATE_INT);
+        $scopeType = (string)($data['scope_type'] ?? 'mess');
+        $blockId = isset($data['block_id']) && $data['block_id'] !== ''
+            ? filter_var($data['block_id'], FILTER_VALIDATE_INT) : null;
+        $floorId = isset($data['floor_id']) && $data['floor_id'] !== ''
+            ? filter_var($data['floor_id'], FILTER_VALIDATE_INT) : null;
 
-        $parsedDate = DateTimeImmutable::createFromFormat(
-            '!Y-m-d',
-            $dutyDate
-        );
-
+        $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $dutyDate);
         if (!$parsedDate || $parsedDate->format('Y-m-d') !== $dutyDate) {
             json_response(['error' => 'Invalid duty date.'], 422);
         }
-
         if ($dutyName === '' || mb_strlen($dutyName) > 100) {
-            json_response([
-                'error' => 'Duty name must contain 1 to 100 characters.'
-            ], 422);
+            json_response(['error' => 'Duty name must contain 1 to 100 characters.'], 422);
         }
-
         if ($membershipId === false || $membershipId < 1) {
             json_response(['error' => 'Invalid student membership.'], 422);
         }
+        if (!in_array($scopeType, ['mess', 'block', 'floor'], true)) {
+            json_response(['error' => 'Invalid cleaning scope.'], 422);
+        }
+        if ($blockId === false || $floorId === false) {
+            json_response(['error' => 'Invalid block or floor selection.'], 422);
+        }
 
-        // Confirm that the selected student is an active member
-        // of this manager's own mess.
+        if ($scopeType === 'mess') {
+            $blockId = null;
+            $floorId = null;
+        } else {
+            if ($blockId === null || $blockId < 1) {
+                json_response(['error' => 'Select a block for this cleaning duty.'], 422);
+            }
+            $blockStmt = db()->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? LIMIT 1');
+            $blockStmt->execute([$blockId, $mess['id']]);
+            if (!$blockStmt->fetch()) json_response(['error' => 'Selected block was not found in your mess.'], 404);
+        }
+
+        if ($scopeType === 'block') {
+            $floorId = null;
+        } elseif ($scopeType === 'floor') {
+            if ($floorId === null || $floorId < 1) json_response(['error' => 'Select a floor for this cleaning duty.'], 422);
+            $floorStmt = db()->prepare(
+                'SELECT id FROM mess_floors WHERE id = ? AND block_id = ? AND mess_id = ? LIMIT 1'
+            );
+            $floorStmt->execute([$floorId, $blockId, $mess['id']]);
+            if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor does not belong to the selected block.'], 422);
+        }
+
         $memberStmt = db()->prepare(
-            'SELECT mm.id, mm.user_id
-             FROM memberships mm
-             WHERE mm.id = ?
-               AND mm.mess_id = ?
-               AND mm.status = "active"
-             LIMIT 1'
+            'SELECT id, user_id, block_id, floor_id
+             FROM memberships
+             WHERE id = ? AND mess_id = ? AND status = "active" LIMIT 1'
         );
-
-        $memberStmt->execute([
-            $membershipId,
-            $mess['id']
-        ]);
-
+        $memberStmt->execute([$membershipId, $mess['id']]);
         $member = $memberStmt->fetch();
-
         if (!$member) {
-            json_response([
-                'error' => 'Selected student is not an active member of your mess.'
-            ], 404);
+            json_response(['error' => 'Selected student is not an active member of your mess.'], 404);
+        }
+        if ($scopeType === 'block' && (int)$member['block_id'] !== (int)$blockId) {
+            json_response(['error' => 'The selected student is not assigned to this block.'], 422);
+        }
+        if ($scopeType === 'floor' &&
+            ((int)$member['block_id'] !== (int)$blockId || (int)$member['floor_id'] !== (int)$floorId)) {
+            json_response(['error' => 'The selected student is not assigned to this floor.'], 422);
         }
 
         $stmt = db()->prepare(
             'INSERT INTO cleaning_duties
-             (mess_id, duty_date, duty_name, membership_id, created_by)
-             VALUES (?, ?, ?, ?, ?)'
+                (mess_id, duty_date, duty_name, membership_id, created_by, scope_type, block_id, floor_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         );
-
-        $stmt->execute([
-            $mess['id'],
-            $dutyDate,
-            $dutyName,
-            $membershipId,
-            $u['id']
-        ]);
-
+        $stmt->execute([$mess['id'], $dutyDate, $dutyName, $membershipId, $u['id'], $scopeType, $blockId, $floorId]);
         $dutyId = (int)db()->lastInsertId();
 
-        // Notify the assigned student.
+        $scopeLabel = 'Whole mess';
+        if ($scopeType === 'block') {
+            $scopeStmt = db()->prepare('SELECT name FROM mess_blocks WHERE id = ?');
+            $scopeStmt->execute([$blockId]);
+            $scopeLabel = 'Block ' . (string)$scopeStmt->fetchColumn();
+        } elseif ($scopeType === 'floor') {
+            $scopeStmt = db()->prepare(
+                'SELECT b.name AS block_name, f.name AS floor_name
+                 FROM mess_floors f JOIN mess_blocks b ON b.id = f.block_id
+                 WHERE f.id = ?'
+            );
+            $scopeStmt->execute([$floorId]);
+            $area = $scopeStmt->fetch() ?: [];
+            $scopeLabel = 'Block ' . ($area['block_name'] ?? '') . ' · Floor ' . ($area['floor_name'] ?? '');
+        }
+
         notify_user(
             (int)$member['user_id'],
             'New cleaning duty assigned',
-            $dutyName . ' · ' . $dutyDate
+            $dutyName . ' · ' . $dutyDate . ' · ' . $scopeLabel
         );
-
-        json_response([
-            'id' => $dutyId,
-            'ok' => true
-        ], 201);
+        json_response(['id' => $dutyId, 'scope_label' => $scopeLabel, 'ok' => true], 201);
     }
 
     if ($method === 'POST' && $path === '/issues') {

@@ -24,11 +24,33 @@ CREATE TABLE messes (
   FOREIGN KEY (manager_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE mess_blocks (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mess_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_mess_block_name (mess_id,name),
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE mess_floors (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mess_id BIGINT UNSIGNED NOT NULL,
+  block_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_block_floor_name (block_id,name),
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+  FOREIGN KEY (block_id) REFERENCES mess_blocks(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE memberships (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   mess_id BIGINT UNSIGNED NOT NULL,
   user_id BIGINT UNSIGNED NOT NULL,
   room_label VARCHAR(40) NULL,
+  block_id BIGINT UNSIGNED NULL,
+  floor_id BIGINT UNSIGNED NULL,
   monthly_rent DECIMAL(10,2) NOT NULL DEFAULT 0,
   status ENUM('pending','active','left','removed','rejected') NOT NULL DEFAULT 'pending',
   joined_at DATETIME NULL,
@@ -37,7 +59,9 @@ CREATE TABLE memberships (
   UNIQUE KEY uniq_mess_user (mess_id,user_id),
   INDEX idx_membership_user_status(user_id,status),
   FOREIGN KEY (mess_id) REFERENCES messes(id),
-  FOREIGN KEY (user_id) REFERENCES users(id)
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  FOREIGN KEY (block_id) REFERENCES mess_blocks(id) ON DELETE SET NULL,
+  FOREIGN KEY (floor_id) REFERENCES mess_floors(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE mess_staff (
@@ -85,9 +109,14 @@ CREATE TABLE expenses (
   amount DECIMAL(10,2) NOT NULL,
   bill_month CHAR(7) NOT NULL,
   created_by BIGINT UNSIGNED NOT NULL,
+  scope_type VARCHAR(12) NOT NULL DEFAULT 'mess',
+  block_id BIGINT UNSIGNED NULL,
+  floor_id BIGINT UNSIGNED NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (mess_id) REFERENCES messes(id),
-  FOREIGN KEY (created_by) REFERENCES users(id)
+  FOREIGN KEY (created_by) REFERENCES users(id),
+  FOREIGN KEY (block_id) REFERENCES mess_blocks(id) ON DELETE SET NULL,
+  FOREIGN KEY (floor_id) REFERENCES mess_floors(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE expense_shares (
@@ -159,10 +188,15 @@ CREATE TABLE cleaning_duties (
   duty_name VARCHAR(100) NOT NULL,
   membership_id BIGINT UNSIGNED NULL,
   created_by BIGINT UNSIGNED NOT NULL,
+  scope_type VARCHAR(12) NOT NULL DEFAULT 'mess',
+  block_id BIGINT UNSIGNED NULL,
+  floor_id BIGINT UNSIGNED NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (mess_id) REFERENCES messes(id),
   FOREIGN KEY (membership_id) REFERENCES memberships(id),
-  FOREIGN KEY (created_by) REFERENCES users(id)
+  FOREIGN KEY (created_by) REFERENCES users(id),
+  FOREIGN KEY (block_id) REFERENCES mess_blocks(id) ON DELETE SET NULL,
+  FOREIGN KEY (floor_id) REFERENCES mess_floors(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE issues (

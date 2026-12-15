@@ -63,6 +63,46 @@ let gateAuditLogs = [];
 let cleaningDuties = [];
 let recentActivities = [];
 let expenseShares = [];
+let messBlocks = [];
+let messFloors = [];
+let expenseScopeType = 'mess', expenseBlockId = '', expenseFloorId = '';
+let cleaningScopeType = 'mess', cleaningBlockId = '', cleaningFloorId = '';
+let locationEditMemberId = null, locationEditBlockId = '', locationEditFloorId = '';
+
+function areaOptions(blockId, selectedFloorId = '') {
+    return messFloors
+        .filter(floor => Number(floor.block_id) === Number(blockId))
+        .map(floor => `<option value="${Number(floor.id)}" ${Number(floor.id) === Number(selectedFloorId) ? 'selected' : ''}>${esc(floor.name)}</option>`)
+        .join('');
+}
+
+function areaScopeFields(prefix, scopeType, blockId, floorId) {
+    const blockOptions = messBlocks.map(block =>
+        `<option value="${Number(block.id)}" ${Number(block.id) === Number(blockId) ? 'selected' : ''}>${esc(block.name)}</option>`
+    ).join('');
+    return `
+        <div class="field"><label>Area</label>
+            <select id="${prefix}ScopeType" name="scope_type" required>
+                <option value="mess" ${scopeType === 'mess' ? 'selected' : ''}>Whole mess</option>
+                <option value="block" ${scopeType === 'block' ? 'selected' : ''}>One block</option>
+                <option value="floor" ${scopeType === 'floor' ? 'selected' : ''}>One floor</option>
+            </select>
+        </div>
+        ${scopeType !== 'mess' ? `
+            <div class="field"><label>Block</label>
+                <select id="${prefix}BlockId" name="block_id" required>
+                    <option value="">Select a block</option>${blockOptions}
+                </select>
+            </div>` : ''}
+        ${scopeType === 'floor' ? `
+            <div class="field"><label>Floor</label>
+                <select id="${prefix}FloorId" name="floor_id" required ${blockId ? '' : 'disabled'}>
+                    <option value="">Select a floor</option>${areaOptions(blockId, floorId)}
+                </select>
+            </div>` : ''}
+        ${scopeType !== 'mess' && !messBlocks.length ? '<p class="subtle">Create blocks and floors under Manage mess first.</p>' : ''}
+    `;
+}
 
 let forecastDate = getLocalDateString(
     new Date(Date.now() + 86400000)
@@ -591,108 +631,72 @@ function dashboard() {
     );
 }
 function manageMess() {
-    // A manager without a mess can create one. Existing managers edit their current mess.
-    if (!state.messDbId) {
-        return shell('Manage mess', `
-            <section class="card">
-                <h2>Create your mess</h2>
-                <p class="subtle">Set up your mess details. A unique Mess ID will be generated automatically.</p>
-                <form id="messForm">
-                    <div class="field">
-                        <label>Mess name</label>
-                        <input name="name" maxlength="150" required placeholder="Example: Green Valley Mess">
-                    </div>
-                    <div class="field">
-                        <label>Address</label>
-                        <input name="address" maxlength="255" placeholder="Mess address">
-                    </div>
-                    <div class="field">
-                        <label>Total seats / capacity</label>
-                        <input name="capacity" type="number" min="1" step="1" value="50" required>
-                    </div>
-                    <button class="btn" type="submit">Create mess</button>
-                </form>
-            </section>
-        `);
-    }
+    if (!state.messDbId) return shell('Manage mess', `
+        <section class="card">
+            <h2>Create your mess</h2>
+            <p class="subtle">Set up your mess details. A unique Mess ID will be generated automatically.</p>
+            <form id="messForm">
+                <div class="field"><label>Mess name</label><input name="name" maxlength="150" required placeholder="Example: Green Valley Mess"></div>
+                <div class="field"><label>Address</label><input name="address" maxlength="255" placeholder="Mess address"></div>
+                <div class="field"><label>Total seats / capacity</label><input name="capacity" type="number" min="1" step="1" value="50" required></div>
+                <button class="btn" type="submit">Create mess</button>
+            </form>
+        </section>
+    `);
 
     const capacity = Number(state.messCapacity || 1);
     const activeMembers = Number(state.activeMembers || 0);
     const availableSeats = Math.max(0, capacity - activeMembers);
+    const blockRows = messBlocks.map(block => `<tr><td>${esc(block.name)}</td><td>${messFloors.filter(floor => Number(floor.block_id) === Number(block.id)).length}</td></tr>`).join('');
+    const floorRows = messFloors.map(floor => `<tr><td>${esc(floor.block_name || '')}</td><td>${esc(floor.name)}</td></tr>`).join('');
+    const blockOptions = messBlocks.map(block => `<option value="${Number(block.id)}">${esc(block.name)}</option>`).join('');
 
     return shell('Manage mess', `
         <div class="grid two">
             <section class="card">
                 <h2>Edit mess information</h2>
                 <p class="subtle">Update your mess name, address or total seat capacity. Your Mess ID will remain unchanged.</p>
-
                 <form id="messSettingsForm">
-                    <div class="field">
-                        <label>Mess name</label>
-                        <input
-                            name="name"
-                            type="text"
-                            maxlength="150"
-                            value="${esc(state.mess)}"
-                            required
-                        >
-                    </div>
-
-                    <div class="field">
-                        <label>Address</label>
-                        <input
-                            name="address"
-                            type="text"
-                            maxlength="255"
-                            value="${esc(state.messAddress || '')}"
-                            placeholder="Enter your mess address"
-                        >
-                    </div>
-
-                    <div class="field">
-                        <label>Mess ID (cannot be changed)</label>
-                        <input type="text" value="${esc(state.messId)}" readonly>
-                    </div>
-
-                    <div class="field">
-                        <label>Total seats / capacity</label>
-                        <input
-                            name="capacity"
-                            type="number"
-                            min="${Math.max(1, activeMembers)}"
-                            step="1"
-                            value="${capacity}"
-                            required
-                        >
-                        <small class="subtle">Capacity cannot be lower than the ${activeMembers} currently active members.</small>
-                    </div>
-
+                    <div class="field"><label>Mess name</label><input name="name" type="text" maxlength="150" value="${esc(state.mess)}" required></div>
+                    <div class="field"><label>Address</label><input name="address" type="text" maxlength="255" value="${esc(state.messAddress || '')}" placeholder="Enter your mess address"></div>
+                    <div class="field"><label>Mess ID (cannot be changed)</label><input type="text" value="${esc(state.messId)}" readonly></div>
+                    <div class="field"><label>Total seats / capacity</label><input name="capacity" type="number" min="${Math.max(1, activeMembers)}" step="1" value="${capacity}" required><small class="subtle">Capacity cannot be lower than the ${activeMembers} currently active members.</small></div>
                     <button class="btn" type="submit">Save mess changes</button>
                 </form>
             </section>
-
             <section class="card">
                 <h2>Seat overview</h2>
                 <div class="grid stats" style="grid-template-columns:repeat(2,1fr)">
-                    <div class="card">
-                        <div class="stat-label">Total seats</div>
-                        <div class="stat-value">${capacity}</div>
-                    </div>
-                    <div class="card">
-                        <div class="stat-label">Active members</div>
-                        <div class="stat-value">${activeMembers}</div>
-                    </div>
+                    <div class="card"><div class="stat-label">Total seats</div><div class="stat-value">${capacity}</div></div>
+                    <div class="card"><div class="stat-label">Active members</div><div class="stat-value">${activeMembers}</div></div>
                 </div>
-                <div class="rowline">
-                    <span class="subtle">Available seats</span>
-                    <strong>${availableSeats}</strong>
-                </div>
-                <div class="bar" style="margin:14px 0">
-                    <span style="width:${capacity > 0 ? Math.min(100, Math.round((activeMembers / capacity) * 100)) : 0}%"></span>
-                </div>
+                <div class="rowline"><span class="subtle">Available seats</span><strong>${availableSeats}</strong></div>
+                <div class="bar" style="margin:14px 0"><span style="width:${capacity > 0 ? Math.min(100, Math.round((activeMembers / capacity) * 100)) : 0}%"></span></div>
                 <p class="subtle">Changing the capacity does not remove existing students. You cannot set a capacity lower than the number of active members.</p>
             </section>
         </div>
+        <section class="card" style="margin-top:14px">
+            <h2>Block and floor setup</h2>
+            <p class="subtle">Create blocks first, then add floors under each block. Assign students to these areas from the Members page.</p>
+            <div class="grid two" style="align-items:start">
+                <div>
+                    <h3>Create block</h3>
+                    <form id="blockForm"><div class="field"><label>Block name</label><input name="name" maxlength="60" placeholder="Example: Block A" required></div><button class="btn" type="submit">Add block</button></form>
+                    <h3 style="margin-top:22px">Existing blocks</h3>
+                    <div class="table-wrap"><table><thead><tr><th>Block</th><th>Floors</th></tr></thead><tbody>${blockRows || '<tr><td colspan="2">No blocks created yet.</td></tr>'}</tbody></table></div>
+                </div>
+                <div>
+                    <h3>Add floor to a block</h3>
+                    <form id="floorForm">
+                        <div class="field"><label>Block</label><select name="block_id" required ${messBlocks.length ? '' : 'disabled'}><option value="">Select a block</option>${blockOptions}</select></div>
+                        <div class="field"><label>Floor name</label><input name="name" maxlength="60" placeholder="Example: 2nd Floor" required></div>
+                        <button class="btn" type="submit" ${messBlocks.length ? '' : 'disabled'}>Add floor</button>
+                    </form>
+                    <h3 style="margin-top:22px">Existing floors</h3>
+                    <div class="table-wrap"><table><thead><tr><th>Block</th><th>Floor</th></tr></thead><tbody>${floorRows || '<tr><td colspan="2">No floors created yet.</td></tr>'}</tbody></table></div>
+                </div>
+            </div>
+        </section>
     `);
 }
 function members() {
@@ -703,6 +707,11 @@ function members() {
 
     if (selected) {
         state.selectedMemberId = Number(selected[5]);
+        if (locationEditMemberId !== Number(selected[5])) {
+            locationEditMemberId = Number(selected[5]);
+            locationEditBlockId = selected[10] || '';
+            locationEditFloorId = selected[12] || '';
+        }
     }
 
     function memberDate(value) {
@@ -722,6 +731,7 @@ function members() {
                 <td><strong>${esc(member[0])}</strong></td>
                 <td>${esc(member[1])}</td>
                 <td>${esc(member[2])}</td>
+                <td>${esc(member[11] ? (member[11] + (member[13] ? ' · ' + member[13] : '')) : 'Not assigned')}</td>
                 <td>${money(member[3])}</td>
                 <td>${pill(member[4], member[4] === 'Active' ? 'green' : 'amber')}</td>
                 <td>
@@ -739,8 +749,8 @@ function members() {
                 </td>
             </tr>
         `,
-        6,
-        '<tr><td colspan="6" style="text-align:center">No members found.</td></tr>'
+        7,
+        '<tr><td colspan="7" style="text-align:center">No members found.</td></tr>'
     );
 
     const details = selected
@@ -753,6 +763,7 @@ function members() {
             <div class="rowline"><span class="subtle">Email</span><strong>${esc(selected[6] || 'Not provided')}</strong></div>
             <div class="rowline"><span class="subtle">Phone</span><strong>${esc(selected[7] || 'Not provided')}</strong></div>
             <div class="rowline"><span class="subtle">Current room</span><strong>${esc(selected[2])}</strong></div>
+            <div class="rowline"><span class="subtle">Block / floor</span><strong>${esc(selected[11] ? (selected[11] + (selected[13] ? ' · ' + selected[13] : '')) : 'Not assigned')}</strong></div>
             <div class="rowline"><span class="subtle">Monthly rent</span><strong>${money(selected[3])}</strong></div>
             <div class="rowline"><span class="subtle">Joined / added</span><strong>${memberDate(selected[8])}</strong></div>
             ${selected[4] === 'Active' ? `
@@ -770,6 +781,26 @@ function members() {
                     <p class="subtle">Leave the field empty to remove the assigned room number.</p>
                 </form>
             ` : '<p class="subtle">Room assignment can be changed only for an active member.</p>'}
+            ${selected[4] === 'Active' ? `
+                <hr style="border:0;border-top:1px solid #e4ebe7;margin:16px 0">
+                <h3>Assign block and floor</h3>
+                <form id="locationForm">
+                    <input type="hidden" name="membership_id" value="${Number(selected[5])}">
+                    <div class="field"><label>Block</label>
+                        <select id="memberLocationBlock" name="block_id">
+                            <option value="">Not assigned</option>
+                            ${messBlocks.map(block => `<option value="${Number(block.id)}" ${Number(locationEditBlockId) === Number(block.id) ? 'selected' : ''}>${esc(block.name)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="field"><label>Floor (optional)</label>
+                        <select id="memberLocationFloor" name="floor_id" ${locationEditBlockId ? '' : 'disabled'}>
+                            <option value="">Not assigned</option>${areaOptions(locationEditBlockId, locationEditFloorId)}
+                        </select>
+                    </div>
+                    <button class="btn" type="submit">Save block / floor</button>
+                    <p class="subtle">A floor must belong to the selected block. Leave both fields unassigned to remove the location.</p>
+                </form>
+            ` : ''}
             ${state.editingRentMemberId === Number(selected[5]) ? `
                 <hr style="border:0;border-top:1px solid #e4ebe7;margin:16px 0">
                 <h3>Update monthly rent</h3>
@@ -822,7 +853,7 @@ function members() {
                 <table>
                     <thead>
                         <tr>
-                            <th>Name</th><th>Student ID</th><th>Room</th>
+                            <th>Name</th><th>Student ID</th><th>Room</th><th>Block / Floor</th>
                             <th>Monthly rent</th><th>Status</th><th>Action</th>
                         </tr>
                     </thead>
@@ -935,194 +966,71 @@ function rents() {
 
 function bills() {
     const now = new Date();
-
-    const currentMonth =
-        `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-
-    const currentExpenses = state.expenses.filter(
-        expense => expense[2] === currentMonth
-    );
-
-    const currentTotal = currentExpenses.reduce(
-        (sum, expense) => sum + expense[1],
-        0
-    );
-
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const currentExpenses = state.expenses.filter(expense => expense[2] === currentMonth);
+    const currentTotal = currentExpenses.reduce((sum, expense) => sum + expense[1], 0);
     const billPayments = state.expensePayments || [];
 
     const currentExpenseRows = renderLimitedTableRows(
-        currentExpenses,
-        'shared-bill-current-month',
-        expense => `
-            <tr>
-                <td>${esc(expense[0])}</td>
-                <td>${money(expense[1])}</td>
-                <td>${expense[4]}</td>
-            </tr>
-        `,
-        3,
-        '<tr><td colspan="3">No expenses yet.</td></tr>'
+        currentExpenses, 'shared-bill-current-month',
+        expense => `<tr><td>${esc(expense[0])}</td><td>${money(expense[1])}</td><td>${esc(expense[7] || 'Whole mess')}</td><td>${expense[4]}</td></tr>`,
+        4, '<tr><td colspan="4">No expenses yet.</td></tr>'
     );
-
     const expenseHistoryRows = renderLimitedTableRows(
-        state.expenses,
-        'shared-bill-history',
-        expense => `
-            <tr>
-                <td>${esc(expense[2])}</td>
-                <td>${esc(expense[0])}</td>
-                <td>${money(expense[1])}</td>
-                <td>${expense[4]}</td>
-            </tr>
-        `,
-        4,
-        '<tr><td colspan="4">No expense history.</td></tr>'
+        state.expenses, 'shared-bill-history',
+        expense => `<tr><td>${esc(expense[2])}</td><td>${esc(expense[0])}</td><td>${money(expense[1])}</td><td>${esc(expense[7] || 'Whole mess')}</td><td>${expense[4]}</td></tr>`,
+        5, '<tr><td colspan="5">No expense history.</td></tr>'
     );
-
     const billPaymentRows = renderLimitedTableRows(
-        billPayments,
-        'shared-bill-payments',
-        payment => `
-            <tr>
-                <td>${esc(payment[0])}</td>
-                <td>${esc(payment[1])}</td>
-                <td>${esc(payment[2])}</td>
-                <td>${money(payment[3])}</td>
-                <td>${esc(payment[4])}</td>
-                <td>${esc(payment[5])}</td>
-                <td>${pill(
-                    payment[6],
-                    payment[6] === 'Approved' ? 'green' : payment[6] === 'Rejected' ? 'red' : 'amber'
-                )}</td>
-                <td>
-                    ${payment[6] === 'Submitted'
-                        ? `<div class="actions">
-                            ${button('Approve', `approve-expense-payment-${payment[7]}`, 'small')}
-                            ${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}
-                        </div>`
-                        : '—'}
-                </td>
-            </tr>
-        `,
-        8,
-        '<tr><td colspan="8">No shared bill payments yet.</td></tr>'
+        billPayments, 'shared-bill-payments',
+        payment => `<tr>
+            <td>${esc(payment[0])}</td><td>${esc(payment[1])}</td><td>${esc(payment[2])}</td>
+            <td>${money(payment[3])}</td><td>${esc(payment[4])}</td><td>${esc(payment[5])}</td>
+            <td>${pill(payment[6], payment[6] === 'Approved' ? 'green' : payment[6] === 'Rejected' ? 'red' : 'amber')}</td>
+            <td>${payment[6] === 'Submitted' ? `<div class="actions">${button('Approve', `approve-expense-payment-${payment[7]}`, 'small')}${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}</div>` : '—'}</td>
+        </tr>`,
+        8, '<tr><td colspan="8">No shared bill payments yet.</td></tr>'
     );
 
-    return shell(
-        'Shared bills',
-        `
+    return shell('Shared bills', `
         <div class="grid two">
-
             <section class="card">
                 <h2>Add shared expense</h2>
-
                 <form id="expenseForm">
-                    <div class="field">
-                        <label>Expense type</label>
-                        <select name="type" required>
-                            <option>Electricity</option>
-                            <option>Gas</option>
-                            <option>Bua / Cook</option>
-                            <option>Internet</option>
-                            <option>Other</option>
-                        </select>
-                    </div>
-
-                    <div class="field">
-                        <label>Amount (৳)</label>
-                        <input name="amount" type="number"
-                            min="0.01" step="0.01" required>
-                    </div>
-
-                    <div class="field">
-                        <label>Bill month</label>
-                        <input name="month" type="month"
-                            value="${currentMonth}" required>
-                    </div>
-
+                    <div class="field"><label>Expense type</label><select name="type" required><option>Electricity</option><option>Gas</option><option>Bua / Cook</option><option>Internet</option><option>Other</option></select></div>
+                    <div class="field"><label>Amount (৳)</label><input name="amount" type="number" min="0.01" step="0.01" required></div>
+                    ${areaScopeFields('expense', expenseScopeType, expenseBlockId, expenseFloorId)}
+                    <div class="field"><label>Bill month</label><input name="month" type="month" value="${currentMonth}" required></div>
                     <button class="btn">Add & distribute</button>
                 </form>
-
-                <p class="subtle">
-                    Shared among active members when the expense is created.
-                </p>
+                <p class="subtle">The bill is divided equally among active students in the selected area when created. For a block or floor bill, only students assigned to that area are charged; students without an assigned location are not included. Existing shares stay unchanged.</p>
             </section>
-
             <section class="card">
                 <h2>Expense summary · ${currentMonth}</h2>
-
                 <div class="stat-value">${money(currentTotal)}</div>
-
-                <div class="table-wrap">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Expense</th>
-                                <th>Total</th>
-                                <th>Members</th>
-                            </tr>
-                        </thead>
-
-                        <tbody>
-${currentExpenseRows}
-                    </tbody>
-                    </table>
-                </div>
-        </section>
-
+                <div class="table-wrap"><table>
+                    <thead><tr><th>Expense</th><th>Total</th><th>Sharing area</th><th>Members</th></tr></thead>
+                    <tbody>${currentExpenseRows}</tbody>
+                </table></div>
+            </section>
+        </div>
         <section class="card" style="margin-top:14px">
             <h2>All expense history</h2>
-
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Month</th>
-                            <th>Expense</th>
-                            <th>Total</th>
-                            <th>Members charged</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-${expenseHistoryRows}
-                    </tbody>
-                </table>
-            </div>
+            <div class="table-wrap"><table>
+                <thead><tr><th>Month</th><th>Expense</th><th>Total</th><th>Sharing area</th><th>Members charged</th></tr></thead>
+                <tbody>${expenseHistoryRows}</tbody>
+            </table></div>
         </section>
-
         <section class="card" style="margin-top:14px">
             <h2>Shared Bill Payments</h2>
-
-            <p class="subtle">
-                Review combined electricity, gas, Bua and other bill payments.
-            </p>
-
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Student</th>
-                            <th>Student ID</th>
-                            <th>Month</th>
-                            <th>Amount</th>
-                            <th>Method</th>
-                            <th>Reference</th>
-                            <th>Status</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-${billPaymentRows}
-                    </tbody>
-                </table>
-            </div>
+            <p class="subtle">Review combined electricity, gas, Bua and other bill payments.</p>
+            <div class="table-wrap"><table>
+                <thead><tr><th>Student</th><th>Student ID</th><th>Month</th><th>Amount</th><th>Method</th><th>Reference</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>${billPaymentRows}</tbody>
+            </table></div>
         </section>
-        `
-    );
+    `);
 }
-
 function menuWeekday(dateValue) {
     const date = new Date(`${dateValue}T12:00:00`);
     return Number.isNaN(date.getTime()) ? new Date().getDay() : date.getDay();
@@ -1366,169 +1274,62 @@ function guardManagement() {
 }
 
 function cleaning() {
-    const activeMembers = state.members.filter(
-        member => member[4] === 'Active'
-    );
-
+    const allActiveMembers = state.members.filter(member => member[4] === 'Active');
+    const activeMembers = allActiveMembers.filter(member => {
+        if (cleaningScopeType === 'block') return Number(member[10]) === Number(cleaningBlockId);
+        if (cleaningScopeType === 'floor') return Number(member[10]) === Number(cleaningBlockId) && Number(member[12]) === Number(cleaningFloorId);
+        return true;
+    });
     const dutyRows = renderLimitedTableRows(
-        cleaningDuties,
-        'cleaning-assignments',
+        cleaningDuties, 'cleaning-assignments',
         duty => {
             const date = String(duty.duty_date || '').slice(0, 10);
-            const displayDate = date
-                ? new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', {
-                    weekday: 'short',
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric'
-                })
-                : '—';
-            const student = activeMembers.find(
-                member => Number(member[5]) === Number(duty.membership_id)
-            );
-            return `
-                <tr>
-                    <td>${esc(displayDate)}</td>
-                    <td><strong>${esc(duty.duty_name)}</strong></td>
-                    <td>${esc(duty.full_name || student?.[0] || 'Unknown')}</td>
-                    <td>${esc(student?.[1] || '—')}</td>
-                </tr>
-            `;
+            const displayDate = date ? new Date(`${date}T00:00:00`).toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric'}) : '—';
+            const student = allActiveMembers.find(member => Number(member[5]) === Number(duty.membership_id));
+            return `<tr>
+                <td>${esc(displayDate)}</td><td><strong>${esc(duty.duty_name)}</strong></td>
+                <td>${esc(duty.scope_label || 'Whole mess')}</td><td>${esc(duty.full_name || student?.[0] || 'Unknown')}</td>
+                <td>${esc(student?.[1] || '—')}</td>
+            </tr>`;
         },
-        4,
-        '<tr><td colspan="4" style="text-align:center;padding:20px">No cleaning duties assigned yet.</td></tr>'
+        5, '<tr><td colspan="5" style="text-align:center;padding:20px">No cleaning duties assigned yet.</td></tr>'
     );
+    const memberOptions = activeMembers.map(member => `<option value="${Number(member[5])}">${esc(member[0])} · ${esc(member[1])}</option>`).join('');
 
-    const memberOptions = activeMembers.map(member => `
-        <option value="${Number(member[5])}">
-            ${esc(member[0])} · ${esc(member[1])}
-        </option>
-    `).join('');
-
-    return shell(
-        'Cleaning schedule',
-        `
+    return shell('Cleaning schedule', `
         <div class="grid two">
-
             <section class="card">
-
                 <h2>Assign a cleaning duty</h2>
-
-                <p class="subtle">
-                    Assign a task to an active student.
-                    The student will receive an in-app notification.
-                </p>
-
+                <p class="subtle">Choose the area for the task, then assign a student who belongs to that area. The student will receive an in-app notification.</p>
                 <form id="dutyForm">
-
-                    <div class="field">
-                        <label>Duty date</label>
-
-                        <input
-                            type="date"
-                            name="duty_date"
-                            value="${getLocalDateString()}"
-                            required
-                        >
-                    </div>
-
-                    <div class="field">
-                        <label>Cleaning task</label>
-
-                        <input
-                            type="text"
-                            name="duty_name"
-                            maxlength="100"
-                            placeholder="Example: Floor cleaning"
-                            required
-                        >
-                    </div>
-
-                    <div class="field">
-                        <label>Assign to student</label>
-
-                        <select
-                            name="membership_id"
-                            required
-                            ${activeMembers.length ? '' : 'disabled'}
-                        >
-                            <option value="">Select a student</option>
-                            ${memberOptions}
+                    <div class="field"><label>Duty date</label><input type="date" name="duty_date" value="${getLocalDateString()}" required></div>
+                    <div class="field"><label>Cleaning task</label><input type="text" name="duty_name" maxlength="100" placeholder="Example: Staircase cleaning" required></div>
+                    ${areaScopeFields('duty', cleaningScopeType, cleaningBlockId, cleaningFloorId)}
+                    <div class="field"><label>Assign to student</label>
+                        <select name="membership_id" required ${activeMembers.length ? '' : 'disabled'}>
+                            <option value="">Select a student</option>${memberOptions}
                         </select>
                     </div>
-
-                    <button
-                        class="btn"
-                        type="submit"
-                        ${activeMembers.length ? '' : 'disabled'}
-                    >
-                        Assign duty
-                    </button>
-
+                    <button class="btn" type="submit" ${activeMembers.length ? '' : 'disabled'}>Assign duty</button>
                 </form>
-
-                ${
-                    activeMembers.length
-                        ? ''
-                        : '<p class="subtle">No active students available.</p>'
-                }
-
+                ${activeMembers.length ? '' : '<p class="subtle">No active students are assigned to the selected area. Assign students from the Members page first.</p>'}
             </section>
-
             <section class="card">
-
                 <h2>Cleaning schedule summary</h2>
-
-                <div class="stat-value">
-                    ${cleaningDuties.length}
-                </div>
-
-                <p class="subtle">
-                    Total cleaning assignments in your mess.
-                </p>
-
-                <div class="rowline">
-                    <span>Active students</span>
-                    <strong>${activeMembers.length}</strong>
-                </div>
-
-                <div class="rowline">
-                    <span>Assigned duties</span>
-                    <strong>${cleaningDuties.length}</strong>
-                </div>
-
-
-
+                <div class="stat-value">${cleaningDuties.length}</div><p class="subtle">Total cleaning assignments in your mess.</p>
+                <div class="rowline"><span>Active students</span><strong>${allActiveMembers.length}</strong></div>
+                <div class="rowline"><span>Assigned duties</span><strong>${cleaningDuties.length}</strong></div>
             </section>
-
         </div>
-
         <section class="card" style="margin-top:14px">
-
             <h2>All Cleaning Assignments</h2>
-
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Date</th>
-                            <th>Cleaning task</th>
-                            <th>Assigned student</th>
-                            <th>Student ID</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-                        ${dutyRows}
-                    </tbody>
-                </table>
-            </div>
-
+            <div class="table-wrap"><table>
+                <thead><tr><th>Date</th><th>Cleaning task</th><th>Area</th><th>Assigned student</th><th>Student ID</th></tr></thead>
+                <tbody>${dutyRows}</tbody>
+            </table></div>
         </section>
-        `
-    );
+    `);
 }
-
 function entryExit() {
     const records = gateRecords || [];
     const audits = gateAuditLogs || [];
@@ -2131,7 +1932,7 @@ function downloadMonthlyReport(reportType, month) {
         fileLabel = 'expense';
         headers = [
             'Record type', 'Report month', 'Student', 'Login ID',
-            'Current membership status', 'Expense category', 'Amount',
+            'Current membership status', 'Expense category', 'Sharing area', 'Amount',
             'Allocated total', 'Member count', 'Payment method',
             'Transaction reference', 'Status', 'Recorded at'
         ];
@@ -2140,8 +1941,9 @@ function downloadMonthlyReport(reportType, month) {
             .filter(expense => reportMonthKey(expense[2]) === month)
             .forEach(expense => rows.push([
                 'Shared expense', month, '', '', '', expense[0] || '',
-                Number(expense[1] || 0), Number(expense[3] || 0),
-                Number(expense[4] || 0), '', '', '', expense[6] || ''
+                expense[7] || 'Whole mess', Number(expense[1] || 0),
+                Number(expense[3] || 0), Number(expense[4] || 0), '', '', '',
+                expense[6] || ''
             ]));
 
         (expenseShares || [])
@@ -2149,14 +1951,15 @@ function downloadMonthlyReport(reportType, month) {
             .forEach(share => rows.push([
                 'Member share', month, share.full_name || '', share.login_id || '',
                 share.membership_status || '', share.expense_type || '',
-                Number(share.share_amount || 0), '', '', '', '', '', ''
+                share.scope_label || 'Whole mess', Number(share.share_amount || 0),
+                '', '', '', '', '', ''
             ]));
 
         (state.expensePayments || [])
             .filter(payment => reportMonthKey(payment[2]) === month)
             .forEach(payment => rows.push([
                 'Member bill payment', month, payment[0] || '', payment[1] || '',
-                '', '', Number(payment[3] || 0), '', '', payment[4] || '',
+                '', '', '', Number(payment[3] || 0), '', '', payment[4] || '',
                 payment[5] || '', payment[6] || '', payment[8] || ''
             ]));
     }
@@ -2911,7 +2714,8 @@ async function loadManagerData() {
         gateEventResult,
         gateAuditResult,
         cleaningDutyResult,
-        issueResult
+        issueResult,
+        areaResult
 
     ] = await Promise.all([
         window.smartMessApi.request(
@@ -2946,7 +2750,11 @@ async function loadManagerData() {
 
         window.smartMessApi.request('/cleaning-duties'),
 
-        window.smartMessApi.request('/issues')
+        window.smartMessApi.request('/issues'),
+        window.smartMessApi.request('/areas').catch(error => {
+            if (error.status === 404) return { blocks: [], floors: [] };
+            throw error;
+        })
     ]);
 
     const statusLabels = {
@@ -2973,7 +2781,11 @@ async function loadManagerData() {
             member.email || '',
             member.phone || '',
             member.joined_at || member.created_at || '',
-            member.left_at || ''
+            member.left_at || '',
+            member.block_id ? Number(member.block_id) : '',
+            member.block_name || '',
+            member.floor_id ? Number(member.floor_id) : '',
+            member.floor_name || ''
         ]);
 
     if (!state.members.some(
@@ -2990,6 +2802,9 @@ async function loadManagerData() {
         Number(request.membership_id),
         request.created_at || ''
     ]);
+
+    messBlocks = areaResult.blocks || [];
+    messFloors = areaResult.floors || [];
 
     // Guard accounts assigned to this manager's mess.
     staffMembers = sortNewestFirst(staffResult.staff || [], ['created_at']);
@@ -3018,7 +2833,8 @@ async function loadManagerData() {
         Number(expense.allocated_total),
         Number(expense.member_count),
         Number(expense.id),
-        expense.created_at || ''
+        expense.created_at || '',
+        expense.scope_label || 'Whole mess'
     ]);
 
     // Per-member shares for monthly expense exports.
@@ -3233,6 +3049,8 @@ async function loadManagerMess() {
         state.payments = [];
         state.expenses = [];
         expenseShares = [];
+        messBlocks = [];
+        messFloors = [];
         state.expensePayments = [];
         state.issues = [];
         state.duties = [];
@@ -4003,42 +3821,117 @@ app.addEventListener('submit', async e => {
   }
 
   
+  if (form.id === 'blockForm') {
+      const name = String(data.name || '').trim();
+      if (!name || name.length > 60) {
+          notice('Block name must contain 1 to 60 characters.');
+          return;
+      }
+      try {
+          await window.smartMessApi.request('/blocks', {
+              method: 'POST',
+              body: { name }
+          });
+          await loadManagerData();
+          render();
+          notice('Block created successfully.');
+      } catch (error) {
+          notice('Could not create block: ' + error.message);
+      }
+      return;
+  }
+
+  if (form.id === 'floorForm') {
+      const blockId = Number(data.block_id);
+      const name = String(data.name || '').trim();
+      if (!Number.isInteger(blockId) || blockId <= 0 || !name || name.length > 60) {
+          notice('Select a block and enter a valid floor name.');
+          return;
+      }
+      try {
+          await window.smartMessApi.request('/floors', {
+              method: 'POST',
+              body: { block_id: blockId, name }
+          });
+          await loadManagerData();
+          render();
+          notice('Floor created successfully.');
+      } catch (error) {
+          notice('Could not create floor: ' + error.message);
+      }
+      return;
+  }
+
+  if (form.id === 'locationForm') {
+      const membershipId = Number(data.membership_id);
+      const blockId = data.block_id ? Number(data.block_id) : null;
+      const floorId = data.floor_id ? Number(data.floor_id) : null;
+      if (!Number.isInteger(membershipId) || membershipId <= 0) {
+          notice('Please select a valid student.');
+          return;
+      }
+      if (floorId && !blockId) {
+          notice('Select a block before selecting a floor.');
+          return;
+      }
+      try {
+          await window.smartMessApi.request(`/members/${membershipId}/location`, {
+              method: 'POST',
+              body: { block_id: blockId, floor_id: floorId }
+          });
+          await loadManagerData();
+          state.selectedMemberId = membershipId;
+          locationEditMemberId = null;
+          render();
+          notice('Student block / floor assignment updated successfully.');
+      } catch (error) {
+          notice('Could not update student location: ' + error.message);
+      }
+      return;
+  }
+
   if (form.id === 'expenseForm') {
-    const amount = Number(d.amount);
+      const amount = Number(data.amount);
+      const scopeType = String(data.scope_type || 'mess');
+      if (!Number.isFinite(amount) || amount <= 0) {
+          notice('Please enter a valid expense amount.');
+          return;
+      }
+      if (!['mess', 'block', 'floor'].includes(scopeType)) {
+          notice('Please select a valid bill sharing area.');
+          return;
+      }
+      if (scopeType !== 'mess' && !data.block_id) {
+          notice('Please select a block for this bill.');
+          return;
+      }
+      if (scopeType === 'floor' && !data.floor_id) {
+          notice('Please select a floor for this bill.');
+          return;
+      }
 
-    if (!Number.isFinite(amount) || amount <= 0) {
-        notice('Please enter a valid expense amount.');
-        return;
-    }
+      try {
+          const result = await window.smartMessApi.request('/expenses', {
+              method: 'POST',
+              body: {
+                  expense_type: data.type,
+                  amount,
+                  bill_month: data.month,
+                  scope_type: scopeType,
+                  block_id: data.block_id || null,
+                  floor_id: data.floor_id || null
+              }
+          });
 
-    try {
-        const result = await window.smartMessApi.request(
-            '/expenses',
-            {
-                method: 'POST',
-                body: {
-                    expense_type: d.type,
-                    amount: amount,
-                    bill_month: d.month
-                }
-            }
-        );
-
-        await loadManagerData();
-
-        render();
-
-        notice(
-            `Expense added successfully! ` +
-            `${result.member_count} active members charged. ` +
-            `Average share: ${money(result.average_share)}.`
-        );
-
-    } catch (error) {
-        notice('Could not add expense: ' + error.message);
-    }
-
-    return;
+          await loadManagerData();
+          render();
+          notice(
+              `Expense added successfully! ${result.member_count} students charged in ${result.scope_label || 'the selected area'}. Average share: ${money(result.average_share)}.`
+          );
+      } catch (error) {
+          notice('Could not add expense: ' + error.message);
+      }
+      return;
   }
 
   if (form.id === 'menuForm') {
@@ -4141,9 +4034,23 @@ app.addEventListener('submit', async e => {
       const dutyDate = data.duty_date;
       const dutyName = data.duty_name.trim();
       const membershipId = Number(data.membership_id);
+      const scopeType = String(data.scope_type || 'mess');
 
       if (!dutyDate || !dutyName || !membershipId) {
           notice('Please complete all cleaning duty fields.');
+          return;
+      }
+
+      if (!['mess', 'block', 'floor'].includes(scopeType)) {
+          notice('Please select a valid cleaning area.');
+          return;
+      }
+      if (scopeType !== 'mess' && !data.block_id) {
+          notice('Please select a block for this cleaning duty.');
+          return;
+      }
+      if (scopeType === 'floor' && !data.floor_id) {
+          notice('Please select a floor for this cleaning duty.');
           return;
       }
 
@@ -4155,7 +4062,10 @@ app.addEventListener('submit', async e => {
                   body: {
                       duty_date: dutyDate,
                       duty_name: dutyName,
-                      membership_id: membershipId
+                      membership_id: membershipId,
+                      scope_type: scopeType,
+                      block_id: data.block_id || null,
+                      floor_id: data.floor_id || null
                   }
               }
           );
@@ -4267,7 +4177,60 @@ app.addEventListener('submit', async e => {
 });
 
 app.addEventListener('change', function(event) {
-    if (event.target && event.target.id === 'weeklyTemplateDay') {
+    const target = event.target;
+    if (!target) return;
+
+    if (target.id === 'expenseScopeType') {
+        expenseScopeType = target.value;
+        if (expenseScopeType === 'mess') {
+            expenseBlockId = '';
+            expenseFloorId = '';
+        }
+        render();
+        return;
+    }
+    if (target.id === 'expenseBlockId') {
+        expenseBlockId = target.value;
+        expenseFloorId = '';
+        render();
+        return;
+    }
+    if (target.id === 'expenseFloorId') {
+        expenseFloorId = target.value;
+        return;
+    }
+    if (target.id === 'dutyScopeType') {
+        cleaningScopeType = target.value;
+        if (cleaningScopeType === 'mess') {
+            cleaningBlockId = '';
+            cleaningFloorId = '';
+        }
+        render();
+        return;
+    }
+    if (target.id === 'dutyBlockId') {
+        cleaningBlockId = target.value;
+        cleaningFloorId = '';
+        render();
+        return;
+    }
+    if (target.id === 'dutyFloorId') {
+        cleaningFloorId = target.value;
+        render();
+        return;
+    }
+    if (target.id === 'memberLocationBlock') {
+        locationEditBlockId = target.value;
+        locationEditFloorId = '';
+        render();
+        return;
+    }
+    if (target.id === 'memberLocationFloor') {
+        locationEditFloorId = target.value;
+        return;
+    }
+
+    if (target.id === 'weeklyTemplateDay') {
         selectedTemplateDay = Number(event.target.value);
         render();
     }
