@@ -1997,7 +1997,6 @@ function mealFeedbackSection() {
 
 function csvCell(value) {
     let text = value === null || value === undefined ? '' : String(value);
-    // Prefix potentially dangerous spreadsheet formulas as plain text.
     if (/^[\\t\\r ]*[=+@-]/.test(text)) text = "'" + text;
     return '"' + text.replace(/"/g, '""') + '"';
 }
@@ -2018,105 +2017,102 @@ function downloadCsvFile(filename, headers, rows) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function downloadMonthlyReport(reportType, month) {
-    const fileLabels = {
-        rent: 'rent',
-        expense: 'expense',
-        meal: 'meal',
-        movement: 'entry-exit'
-    };
-    const fileLabel = fileLabels[reportType];
-    if (!fileLabel) return;
+function reportMonthKey(value) {
+    return String(value ?? '').trim().slice(0, 7);
+}
 
-    try {
-        // Fetch this month directly so older months are not affected by page-list limits.
-        const reportData = await window.smartMessApi.request(
-            '/reports/monthly?month=' + encodeURIComponent(month)
-        );
-        const rows = [];
-        let headers = [];
+function downloadMonthlyReport(reportType, month) {
+    const rows = [];
+    let headers = [];
+    let fileLabel = '';
 
-        if (reportType === 'rent') {
-            headers = [
-                'Report month', 'Student', 'Login ID', 'Membership status',
-                'Current rent setting (reference)', 'Approved payments',
-                'Pending payments', 'Rejected payments',
-                'Balance vs current rent setting', 'Payment status', 'Payment details'
-            ];
+    if (reportType === 'rent') {
+        fileLabel = 'rent';
+        headers = [
+            'Report month', 'Student', 'Login ID', 'Membership status',
+            'Current rent setting (reference)', 'Approved payments',
+            'Pending payments', 'Rejected payments',
+            'Balance vs current rent setting', 'Payment status', 'Payment details'
+        ];
 
-            const payments = reportData.rent_payments || [];
-            (reportData.members || []).forEach(member => {
-                const memberPayments = payments.filter(payment => {
-                    if (payment.login_id && member.login_id) {
-                        return String(payment.login_id).toLowerCase() ===
-                            String(member.login_id).toLowerCase();
-                    }
-                    return String(payment.full_name || '').trim().toLowerCase() ===
-                        String(member.full_name || '').trim().toLowerCase();
-                });
-
-                const totalFor = statuses => memberPayments
-                    .filter(payment => statuses.includes(String(payment.status || '').toLowerCase()))
-                    .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
-
-                const approved = totalFor(['approved']);
-                const pending = totalFor(['submitted', 'pending']);
-                const rejected = totalFor(['rejected']);
-                const rent = Number(member.monthly_rent || 0);
-                let status = 'No payment submitted';
-
-                if (rent <= 0 && !memberPayments.length) status = 'No rent set';
-                else if (rent > 0 && approved >= rent) status = 'Paid';
-                else if (pending > 0 && approved > 0) status = 'Partially paid; pending review';
-                else if (pending > 0) status = 'Pending review';
-                else if (approved > 0) status = 'Partially paid';
-                else if (rejected > 0) status = 'Rejected';
-
-                const details = memberPayments.map(payment =>
-                    [payment.amount, payment.status, payment.method, payment.transaction_id, payment.created_at]
-                        .filter(value => value !== null && value !== undefined && value !== '')
-                        .join(' / ')
-                ).join(' | ');
-
-                rows.push([
-                    month, member.full_name, member.login_id, member.status, rent,
-                    approved, pending, rejected,
-                    rent > 0 ? Math.max(0, rent - approved) : '',
-                    status, details
-                ]);
+        const payments = (state.payments || []).filter(payment => payment[1] === month);
+        (state.members || []).forEach(member => {
+            const memberPayments = payments.filter(payment => {
+                if (payment[8] && member[1]) {
+                    return String(payment[8]).toLowerCase() === String(member[1]).toLowerCase();
+                }
+                return String(payment[0] || '').trim().toLowerCase() ===
+                    String(member[0] || '').trim().toLowerCase();
             });
-        }
 
-        if (reportType === 'expense') {
-            headers = [
-                'Record type', 'Report month', 'Student', 'Login ID', 'Expense category',
-                'Amount', 'Allocated total', 'Member count', 'Payment method',
-                'Transaction reference', 'Status', 'Recorded at'
-            ];
+            const totalFor = statuses => memberPayments
+                .filter(payment => statuses.includes(String(payment[5] || '').toLowerCase()))
+                .reduce((sum, payment) => sum + Number(payment[2] || 0), 0);
 
-            (reportData.expenses || []).forEach(expense => rows.push([
-                'Shared expense', month, '', '', expense.expense_type || '',
-                Number(expense.amount || 0), Number(expense.allocated_total || 0),
-                Number(expense.member_count || 0), '', '', '', expense.created_at || ''
+            const approved = totalFor(['approved']);
+            const pending = totalFor(['submitted', 'pending']);
+            const rejected = totalFor(['rejected']);
+            const rent = Number(member[3] || 0);
+            let status = 'No payment submitted';
+
+            if (rent <= 0 && !memberPayments.length) status = 'No rent set';
+            else if (rent > 0 && approved >= rent) status = 'Paid';
+            else if (pending > 0 && approved > 0) status = 'Partially paid; pending review';
+            else if (pending > 0) status = 'Pending review';
+            else if (approved > 0) status = 'Partially paid';
+            else if (rejected > 0) status = 'Rejected';
+
+            const details = memberPayments.map(payment =>
+                [payment[2], payment[5], payment[3], payment[4], payment[7]]
+                    .filter(value => value !== null && value !== undefined && value !== '')
+                    .join(' / ')
+            ).join(' | ');
+
+            rows.push([
+                month, member[0], member[1], member[4], rent, approved, pending,
+                rejected, rent > 0 ? Math.max(0, rent - approved) : '',
+                status, details
+            ]);
+        });
+    }
+
+    if (reportType === 'expense') {
+        fileLabel = 'expense';
+        headers = [
+            'Record type', 'Report month', 'Student', 'Login ID', 'Expense category',
+            'Amount', 'Allocated total', 'Member count', 'Payment method',
+            'Transaction reference', 'Status', 'Recorded at'
+        ];
+
+        (state.expenses || [])
+            .filter(expense => reportMonthKey(expense[2]) === month)
+            .forEach(expense => rows.push([
+                'Shared expense', month, '', '', expense[0] || '',
+                Number(expense[1] || 0), Number(expense[3] || 0),
+                Number(expense[4] || 0), '', '', '', ''
             ]));
 
-            (reportData.expense_payments || []).forEach(payment => rows.push([
-                'Member bill payment', month, payment.full_name || '', payment.login_id || '',
-                payment.expense_type || payment.category || '', Number(payment.amount || 0),
-                '', '', payment.method || '', payment.transaction_id || '',
-                payment.status || '', payment.created_at || ''
+        (state.expensePayments || [])
+            .filter(payment => reportMonthKey(payment[2]) === month)
+            .forEach(payment => rows.push([
+                'Member bill payment', month, payment[0] || '', payment[1] || '',
+                '', Number(payment[3] || 0), '', '', payment[4] || '',
+                payment[5] || '', payment[6] || '', payment[8] || ''
             ]));
-        }
+    }
 
-        if (reportType === 'meal') {
-            headers = [
-                'Record type', 'Date', 'Student', 'Membership ID', 'Meal type',
-                'Breakfast selected', 'Lunch selected', 'Dinner selected',
-                'Planned count', 'AI predicted count', 'Actual served count',
-                'AI range low', 'AI range high', 'AI model'
-            ];
+    if (reportType === 'meal') {
+        fileLabel = 'meal';
+        headers = [
+            'Record type', 'Date', 'Student', 'Membership ID', 'Meal type',
+            'Breakfast selected', 'Lunch selected', 'Dinner selected',
+            'Planned count', 'AI predicted count', 'Actual served count',
+            'AI range low', 'AI range high', 'AI model'
+        ];
 
-            (reportData.meal_plans || []).forEach(plan => rows.push([
+        (mealPlans || [])
+            .filter(plan => reportMonthKey(plan.plan_date) === month)
+            .forEach(plan => rows.push([
                 'Student meal plan', String(plan.plan_date || '').slice(0, 10),
                 plan.full_name || '', plan.membership_id || '', '',
                 Number(plan.breakfast) === 1 || plan.breakfast === true ? 'Yes' : 'No',
@@ -2125,7 +2121,9 @@ async function downloadMonthlyReport(reportType, month) {
                 '', '', '', '', '', ''
             ]));
 
-            (reportData.predictions || []).forEach(prediction => rows.push([
+        (aiPredictions || [])
+            .filter(prediction => reportMonthKey(prediction.target_date) === month)
+            .forEach(prediction => rows.push([
                 'AI prediction', String(prediction.target_date || '').slice(0, 10),
                 '', '', prediction.meal_type || '', '', '', '',
                 prediction.planned_count ?? '', prediction.predicted_count ?? '',
@@ -2133,34 +2131,41 @@ async function downloadMonthlyReport(reportType, month) {
                 prediction.model_label || ''
             ]));
 
-            (reportData.meal_records || []).forEach(record => rows.push([
+        (actualMealRecords || [])
+            .filter(record => reportMonthKey(record.meal_date) === month)
+            .forEach(record => rows.push([
                 'Actual meals served', String(record.meal_date || '').slice(0, 10),
                 '', '', record.meal_type || '', '', '', '',
                 record.planned_count ?? '', '', record.actual_count ?? '', '', '', ''
             ]));
 
-            rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
-        }
+        rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    }
 
-        if (reportType === 'movement') {
-            headers = [
-                'Record type', 'Timestamp', 'Student', 'Event type', 'Guard / Manager',
-                'Corrected', 'Previous event type', 'New event type', 'Correction reason'
-            ];
+    if (reportType === 'movement') {
+        fileLabel = 'entry-exit';
+        headers = [
+            'Record type', 'Timestamp', 'Student', 'Event type', 'Guard / Manager',
+            'Corrected', 'Previous event type', 'New event type', 'Correction reason'
+        ];
 
-            (reportData.gate_events || []).forEach(record => rows.push([
+        (gateRecords || [])
+            .filter(record => reportMonthKey(record.occurred_at) === month)
+            .forEach(record => rows.push([
                 'Gate event', record.occurred_at || '', record.student_name || '',
                 record.event_type || '', record.guard_name || '',
                 record.corrected_at ? 'Yes' : 'No', '', '', ''
             ]));
 
-            const parseAudit = value => {
-                if (!value) return {};
-                if (typeof value === 'object') return value;
-                try { return JSON.parse(value); } catch { return {}; }
-            };
+        const parseAudit = value => {
+            if (!value) return {};
+            if (typeof value === 'object') return value;
+            try { return JSON.parse(value); } catch { return {}; }
+        };
 
-            (reportData.gate_audit_logs || []).forEach(log => {
+        (gateAuditLogs || [])
+            .filter(log => reportMonthKey(log.created_at) === month)
+            .forEach(log => {
                 const oldValue = parseAudit(log.old_value);
                 const newValue = parseAudit(log.new_value);
                 rows.push([
@@ -2170,24 +2175,21 @@ async function downloadMonthlyReport(reportType, month) {
                 ]);
             });
 
-            rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
-        }
-
-        if (!rows.length) {
-            notice('No ' + fileLabel + ' report records were found for ' + month + '.');
-            return;
-        }
-
-        downloadCsvFile(
-            'smartmess-' + fileLabel + '-report-' + month + '.csv',
-            headers,
-            rows
-        );
-        notice(fileLabel.charAt(0).toUpperCase() + fileLabel.slice(1) +
-            ' report for ' + month + ' downloaded.');
-    } catch (error) {
-        notice('Could not export the ' + fileLabel + ' report: ' + error.message);
+        rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
     }
+
+    if (!rows.length) {
+        notice('No ' + fileLabel + ' report records were found for ' + month + '.');
+        return;
+    }
+
+    downloadCsvFile(
+        'smartmess-' + fileLabel + '-report-' + month + '.csv',
+        headers,
+        rows
+    );
+    notice(fileLabel.charAt(0).toUpperCase() + fileLabel.slice(1) +
+        ' report for ' + month + ' downloaded.');
 }
 
 function reports() {
@@ -3306,7 +3308,7 @@ const exportActions = {
      'export-movement': 'movement'
  };
  if (Object.prototype.hasOwnProperty.call(exportActions, action)) {
-     await downloadMonthlyReport(exportActions[action], reportMonth);
+     downloadMonthlyReport(exportActions[action], reportMonth);
      return;
  }
  if (action === 'retry-session') {
