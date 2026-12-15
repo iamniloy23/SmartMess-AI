@@ -1981,12 +1981,92 @@ function issues() {
             </div>
 
         </div>
+
+        ${mealFeedbackSection()}
         `
     );
 }
-function reports() {
-    const ratings = mealRatings || [];
 
+function mealFeedbackSection() {
+    const ratings = Array.isArray(mealRatings) ? mealRatings : [];
+
+    const averageRating = ratings.length
+        ? (
+            ratings.reduce(
+                (sum, item) => sum + Number(item.rating || 0),
+                0
+            ) / ratings.length
+        ).toFixed(1)
+        : '—';
+
+    const ratingRows = ratings.length
+        ? ratings.map(item => {
+            const score = Math.max(
+                1,
+                Math.min(5, Number(item.rating) || 0)
+            );
+            const mealName = String(item.meal_type || '');
+
+            return `
+                <tr>
+                    <td>${esc(String(item.meal_date || '').slice(0, 10))}</td>
+                    <td>${esc(mealName.charAt(0).toUpperCase() + mealName.slice(1))}</td>
+                    <td>${esc(item.student_name || 'Student')}</td>
+                    <td>
+                        <strong>${score}/5</strong>
+                        <span style="color:#d99b20">${'★'.repeat(score)}</span>
+                    </td>
+                    <td>${esc(item.comment || 'No comment')}</td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="5" style="text-align:center">
+                    No student ratings submitted yet.
+                </td>
+            </tr>
+        `;
+
+    return `
+        <section class="card" style="margin-top:14px">
+            <h2>Student Meal Feedback & Reviews</h2>
+            <p class="subtle">
+                Meal ratings and comments submitted by students in your mess.
+            </p>
+
+            <div class="grid two" style="margin-top:14px">
+                <div>
+                    <div class="stat-label">Total ratings</div>
+                    <div class="stat-value">${ratings.length}</div>
+                </div>
+                <div>
+                    <div class="stat-label">Average rating</div>
+                    <div class="stat-value">
+                        ${averageRating}${ratings.length ? ' / 5' : ''}
+                    </div>
+                </div>
+            </div>
+
+            <div class="table-wrap" style="margin-top:18px">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Meal date</th>
+                            <th>Meal type</th>
+                            <th>Student</th>
+                            <th>Rating</th>
+                            <th>Comment / Review</th>
+                        </tr>
+                    </thead>
+                    <tbody>${ratingRows}</tbody>
+                </table>
+            </div>
+        </section>
+    `;
+}
+
+function reports() {
     // Predictions for the selected date.
     const predictionsForDate = (aiPredictions || []).filter(
         item => String(item.target_date).startsWith(forecastDate)
@@ -2086,16 +2166,6 @@ function reports() {
             </tr>
         `;
 
-    // Calculate average student rating.
-    const averageRating = ratings.length
-        ? (
-            ratings.reduce(
-                (sum, item) => sum + Number(item.rating),
-                0
-            ) / ratings.length
-        ).toFixed(1)
-        : '—';
-
     // Build the actual prediction comparison rows.
     const forecastRows = predictionsForDate.length
         ? predictionsForDate.map(item => {
@@ -2184,41 +2254,6 @@ function reports() {
                 <td colspan="7" style="text-align:center;padding:20px">
                     No predictions generated for this date.
                     Select a date and generate AI predictions.
-                </td>
-            </tr>
-        `;
-
-    // Build student feedback rows.
-    const ratingRows = ratings.length
-        ? ratings.map(item => {
-            const score = Math.max(
-                1,
-                Math.min(5, Number(item.rating) || 0)
-            );
-
-            const mealName = String(item.meal_type || '');
-
-            return `
-                <tr>
-                    <td>${esc(item.meal_date)}</td>
-                    <td>
-                        ${esc(mealName.charAt(0).toUpperCase() + mealName.slice(1))}
-                    </td>
-                    <td>${esc(item.student_name)}</td>
-                    <td>
-                        <strong>${score}/5</strong>
-                        <span style="color:#d99b20">
-                            ${'★'.repeat(score)}
-                        </span>
-                    </td>
-                    <td>${esc(item.comment || 'No comment')}</td>
-                </tr>
-            `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="5" style="text-align:center">
-                    No student ratings submitted yet.
                 </td>
             </tr>
         `;
@@ -2374,60 +2409,12 @@ function reports() {
 
         </section>
 
-        <!-- Student feedback section -->
-        <section class="card" style="margin-bottom:14px">
-
-            <h2>Student Meal Feedback</h2>
-
-            <div class="grid two">
-
-                <div>
-                    <div class="stat-label">Total ratings</div>
-                    <div class="stat-value">
-                        ${ratings.length}
-                    </div>
-                </div>
-
-                <div>
-                    <div class="stat-label">Average rating</div>
-                    <div class="stat-value">
-                        ${averageRating}
-                        ${ratings.length ? '/ 5' : ''}
-                    </div>
-                </div>
-
-            </div>
-
-            <div class="table-wrap" style="margin-top:18px">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Meal date</th>
-                            <th>Meal type</th>
-                            <th>Student</th>
-                            <th>Rating</th>
-                            <th>Comment</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-                        ${ratingRows}
-                    </tbody>
-                </table>
-            </div>
-
-            <p class="subtle">
-                Feedback submitted by students in your mess.
-            </p>
-
-        </section>
-
         <div class="grid three">
 
             ${[
                 ['Rent report', 'Dues, payments and history by student.'],
                 ['Expense report', "Shared bills and each member's share."],
-                ['Meal report', 'Meals planned, served and rated.']
+                ['Meal report', 'Meals planned, served and actual counts.']
             ].map(([title, description]) => `
                 <div class="card">
                     <h3>${title}</h3>
