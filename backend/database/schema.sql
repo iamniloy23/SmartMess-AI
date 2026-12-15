@@ -24,24 +24,24 @@ CREATE TABLE messes (
   FOREIGN KEY (manager_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE mess_blocks (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  mess_id BIGINT UNSIGNED NOT NULL,
-  name VARCHAR(60) NOT NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uniq_mess_block_name (mess_id,name),
-  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
 CREATE TABLE mess_floors (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   mess_id BIGINT UNSIGNED NOT NULL,
-  block_id BIGINT UNSIGNED NOT NULL,
   name VARCHAR(60) NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uniq_block_floor_name (block_id,name),
+  UNIQUE KEY uniq_mess_floor_name (mess_id,name),
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE mess_blocks (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mess_id BIGINT UNSIGNED NOT NULL,
+  floor_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_floor_block_name (floor_id,name),
   FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
-  FOREIGN KEY (block_id) REFERENCES mess_blocks(id) ON DELETE CASCADE
+  FOREIGN KEY (floor_id) REFERENCES mess_floors(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE memberships (
