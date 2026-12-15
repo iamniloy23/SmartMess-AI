@@ -69,38 +69,39 @@ let expenseScopeType = 'mess', expenseBlockId = '', expenseFloorId = '';
 let cleaningScopeType = 'mess', cleaningBlockId = '', cleaningFloorId = '';
 let locationEditMemberId = null, locationEditBlockId = '', locationEditFloorId = '';
 
-function areaOptions(blockId, selectedFloorId = '') {
-    return messFloors
-        .filter(floor => Number(floor.block_id) === Number(blockId))
-        .map(floor => `<option value="${Number(floor.id)}" ${Number(floor.id) === Number(selectedFloorId) ? 'selected' : ''}>${esc(floor.name)}</option>`)
+function blockOptionsForFloor(floorId, selectedBlockId = '') {
+    return messBlocks
+        .filter(block => Number(block.floor_id) === Number(floorId))
+        .map(block => `<option value="${Number(block.id)}" ${Number(block.id) === Number(selectedBlockId) ? 'selected' : ''}>${esc(block.name)}</option>`)
         .join('');
 }
 
 function areaScopeFields(prefix, scopeType, blockId, floorId) {
-    const blockOptions = messBlocks.map(block =>
-        `<option value="${Number(block.id)}" ${Number(block.id) === Number(blockId) ? 'selected' : ''}>${esc(block.name)}</option>`
+    const floorOptions = messFloors.map(floor =>
+        `<option value="${Number(floor.id)}" ${Number(floor.id) === Number(floorId) ? 'selected' : ''}>${esc(floor.name)}</option>`
     ).join('');
+    const blocks = blockOptionsForFloor(floorId, blockId);
     return `
         <div class="field"><label>Area</label>
             <select id="${prefix}ScopeType" name="scope_type" required>
                 <option value="mess" ${scopeType === 'mess' ? 'selected' : ''}>Whole mess</option>
-                <option value="block" ${scopeType === 'block' ? 'selected' : ''}>One block</option>
                 <option value="floor" ${scopeType === 'floor' ? 'selected' : ''}>One floor</option>
+                <option value="block" ${scopeType === 'block' ? 'selected' : ''}>One block</option>
             </select>
         </div>
         ${scopeType !== 'mess' ? `
-            <div class="field"><label>Block</label>
-                <select id="${prefix}BlockId" name="block_id" required>
-                    <option value="">Select a block</option>${blockOptions}
-                </select>
-            </div>` : ''}
-        ${scopeType === 'floor' ? `
             <div class="field"><label>Floor</label>
-                <select id="${prefix}FloorId" name="floor_id" required ${blockId ? '' : 'disabled'}>
-                    <option value="">Select a floor</option>${areaOptions(blockId, floorId)}
+                <select id="${prefix}FloorId" name="floor_id" required>
+                    <option value="">Select a floor</option>${floorOptions}
                 </select>
             </div>` : ''}
-        ${scopeType !== 'mess' && !messBlocks.length ? '<p class="subtle">Create blocks and floors under Manage mess first.</p>' : ''}
+        ${scopeType === 'block' ? `
+            <div class="field"><label>Block</label>
+                <select id="${prefix}BlockId" name="block_id" required ${floorId ? '' : 'disabled'}>
+                    <option value="">Select a block</option>${blocks}
+                </select>
+            </div>` : ''}
+        ${scopeType !== 'mess' && !messFloors.length ? '<p class="subtle">Create floors and then add blocks under them in Manage mess first.</p>' : ''}
     `;
 }
 
@@ -647,9 +648,9 @@ function manageMess() {
     const capacity = Number(state.messCapacity || 1);
     const activeMembers = Number(state.activeMembers || 0);
     const availableSeats = Math.max(0, capacity - activeMembers);
-    const blockRows = messBlocks.map(block => `<tr><td>${esc(block.name)}</td><td>${messFloors.filter(floor => Number(floor.block_id) === Number(block.id)).length}</td></tr>`).join('');
-    const floorRows = messFloors.map(floor => `<tr><td>${esc(floor.block_name || '')}</td><td>${esc(floor.name)}</td></tr>`).join('');
-    const blockOptions = messBlocks.map(block => `<option value="${Number(block.id)}">${esc(block.name)}</option>`).join('');
+    const blockRows = messBlocks.map(block => `<tr><td>${esc(block.floor_name || '—')}</td><td>${esc(block.name)}</td></tr>`).join('');
+    const floorRows = messFloors.map(floor => `<tr><td>${esc(floor.name)}</td><td>${messBlocks.filter(block => Number(block.floor_id) === Number(floor.id)).length}</td></tr>`).join('');
+    const floorOptions = messFloors.map(floor => `<option value="${Number(floor.id)}">${esc(floor.name)}</option>`).join('');
 
     return shell('Manage mess', `
         <div class="grid two">
@@ -676,24 +677,27 @@ function manageMess() {
             </section>
         </div>
         <section class="card" style="margin-top:14px">
-            <h2>Block and floor setup</h2>
-            <p class="subtle">Create blocks first, then add floors under each block. Assign students to these areas from the Members page.</p>
+            <h2>Floor and block setup</h2>
+            <p class="subtle">Create floors first, then add blocks inside each floor. Assign students to a floor and block from the Members page.</p>
             <div class="grid two" style="align-items:start">
                 <div>
-                    <h3>Create block</h3>
-                    <form id="blockForm"><div class="field"><label>Block name</label><input name="name" maxlength="60" placeholder="Example: Block A" required></div><button class="btn" type="submit">Add block</button></form>
-                    <h3 style="margin-top:22px">Existing blocks</h3>
-                    <div class="table-wrap"><table><thead><tr><th>Block</th><th>Floors</th></tr></thead><tbody>${blockRows || '<tr><td colspan="2">No blocks created yet.</td></tr>'}</tbody></table></div>
-                </div>
-                <div>
-                    <h3>Add floor to a block</h3>
+                    <h3>Create floor</h3>
                     <form id="floorForm">
-                        <div class="field"><label>Block</label><select name="block_id" required ${messBlocks.length ? '' : 'disabled'}><option value="">Select a block</option>${blockOptions}</select></div>
                         <div class="field"><label>Floor name</label><input name="name" maxlength="60" placeholder="Example: 2nd Floor" required></div>
-                        <button class="btn" type="submit" ${messBlocks.length ? '' : 'disabled'}>Add floor</button>
+                        <button class="btn" type="submit">Add floor</button>
                     </form>
                     <h3 style="margin-top:22px">Existing floors</h3>
-                    <div class="table-wrap"><table><thead><tr><th>Block</th><th>Floor</th></tr></thead><tbody>${floorRows || '<tr><td colspan="2">No floors created yet.</td></tr>'}</tbody></table></div>
+                    <div class="table-wrap"><table><thead><tr><th>Floor</th><th>Blocks</th></tr></thead><tbody>${floorRows || '<tr><td colspan="2">No floors created yet.</td></tr>'}</tbody></table></div>
+                </div>
+                <div>
+                    <h3>Add block to a floor</h3>
+                    <form id="blockForm">
+                        <div class="field"><label>Floor</label><select name="floor_id" required ${messFloors.length ? '' : 'disabled'}><option value="">Select a floor</option>${floorOptions}</select></div>
+                        <div class="field"><label>Block name</label><input name="name" maxlength="60" placeholder="Example: Block A" required></div>
+                        <button class="btn" type="submit" ${messFloors.length ? '' : 'disabled'}>Add block</button>
+                    </form>
+                    <h3 style="margin-top:22px">Existing blocks</h3>
+                    <div class="table-wrap"><table><thead><tr><th>Floor</th><th>Block</th></tr></thead><tbody>${blockRows || '<tr><td colspan="2">No blocks created yet.</td></tr>'}</tbody></table></div>
                 </div>
             </div>
         </section>
@@ -786,19 +790,19 @@ function members() {
                 <h3>Assign block and floor</h3>
                 <form id="locationForm">
                     <input type="hidden" name="membership_id" value="${Number(selected[5])}">
-                    <div class="field"><label>Block</label>
-                        <select id="memberLocationBlock" name="block_id">
+                    <div class="field"><label>Floor (optional)</label>
+                        <select id="memberLocationFloor" name="floor_id">
                             <option value="">Not assigned</option>
-                            ${messBlocks.map(block => `<option value="${Number(block.id)}" ${Number(locationEditBlockId) === Number(block.id) ? 'selected' : ''}>${esc(block.name)}</option>`).join('')}
+                            ${messFloors.map(floor => `<option value="${Number(floor.id)}" ${Number(locationEditFloorId) === Number(floor.id) ? 'selected' : ''}>${esc(floor.name)}</option>`).join('')}
                         </select>
                     </div>
-                    <div class="field"><label>Floor (optional)</label>
-                        <select id="memberLocationFloor" name="floor_id" ${locationEditBlockId ? '' : 'disabled'}>
-                            <option value="">Not assigned</option>${areaOptions(locationEditBlockId, locationEditFloorId)}
+                    <div class="field"><label>Block (optional)</label>
+                        <select id="memberLocationBlock" name="block_id" ${locationEditFloorId ? '' : 'disabled'}>
+                            <option value="">Not assigned</option>${blockOptionsForFloor(locationEditFloorId, locationEditBlockId)}
                         </select>
                     </div>
                     <button class="btn" type="submit">Save block / floor</button>
-                    <p class="subtle">A floor must belong to the selected block. Leave both fields unassigned to remove the location.</p>
+                    <p class="subtle">Select a floor first, then optionally choose a block inside it. Leave both fields unassigned to remove the location.</p>
                 </form>
             ` : ''}
             ${state.editingRentMemberId === Number(selected[5]) ? `
@@ -1276,8 +1280,10 @@ function guardManagement() {
 function cleaning() {
     const allActiveMembers = state.members.filter(member => member[4] === 'Active');
     const activeMembers = allActiveMembers.filter(member => {
-        if (cleaningScopeType === 'block') return Number(member[10]) === Number(cleaningBlockId);
-        if (cleaningScopeType === 'floor') return Number(member[10]) === Number(cleaningBlockId) && Number(member[12]) === Number(cleaningFloorId);
+        if (cleaningScopeType === 'block') {
+            return Number(member[10]) === Number(cleaningBlockId) && Number(member[12]) === Number(cleaningFloorId);
+        }
+        if (cleaningScopeType === 'floor') return Number(member[12]) === Number(cleaningFloorId);
         return true;
     });
     const dutyRows = renderLimitedTableRows(
@@ -3821,43 +3827,43 @@ app.addEventListener('submit', async e => {
   }
 
   
-  if (form.id === 'blockForm') {
+  if (form.id === 'floorForm') {
       const name = String(data.name || '').trim();
       if (!name || name.length > 60) {
-          notice('Block name must contain 1 to 60 characters.');
-          return;
-      }
-      try {
-          await window.smartMessApi.request('/blocks', {
-              method: 'POST',
-              body: { name }
-          });
-          await loadManagerData();
-          render();
-          notice('Block created successfully.');
-      } catch (error) {
-          notice('Could not create block: ' + error.message);
-      }
-      return;
-  }
-
-  if (form.id === 'floorForm') {
-      const blockId = Number(data.block_id);
-      const name = String(data.name || '').trim();
-      if (!Number.isInteger(blockId) || blockId <= 0 || !name || name.length > 60) {
-          notice('Select a block and enter a valid floor name.');
+          notice('Floor name must contain 1 to 60 characters.');
           return;
       }
       try {
           await window.smartMessApi.request('/floors', {
               method: 'POST',
-              body: { block_id: blockId, name }
+              body: { name }
           });
           await loadManagerData();
           render();
           notice('Floor created successfully.');
       } catch (error) {
           notice('Could not create floor: ' + error.message);
+      }
+      return;
+  }
+
+  if (form.id === 'blockForm') {
+      const floorId = Number(data.floor_id);
+      const name = String(data.name || '').trim();
+      if (!Number.isInteger(floorId) || floorId <= 0 || !name || name.length > 60) {
+          notice('Select a floor and enter a valid block name.');
+          return;
+      }
+      try {
+          await window.smartMessApi.request('/blocks', {
+              method: 'POST',
+              body: { floor_id: floorId, name }
+          });
+          await loadManagerData();
+          render();
+          notice('Block created successfully under the selected floor.');
+      } catch (error) {
+          notice('Could not create block: ' + error.message);
       }
       return;
   }
@@ -3870,8 +3876,8 @@ app.addEventListener('submit', async e => {
           notice('Please select a valid student.');
           return;
       }
-      if (floorId && !blockId) {
-          notice('Select a block before selecting a floor.');
+      if (blockId && !floorId) {
+          notice('Select a floor before selecting a block.');
           return;
       }
       try {
@@ -3901,12 +3907,12 @@ app.addEventListener('submit', async e => {
           notice('Please select a valid bill sharing area.');
           return;
       }
-      if (scopeType !== 'mess' && !data.block_id) {
-          notice('Please select a block for this bill.');
+      if (scopeType !== 'mess' && !data.floor_id) {
+          notice('Please select a floor for this bill.');
           return;
       }
-      if (scopeType === 'floor' && !data.floor_id) {
-          notice('Please select a floor for this bill.');
+      if (scopeType === 'block' && !data.block_id) {
+          notice('Please select a block for this bill.');
           return;
       }
 
@@ -4045,12 +4051,12 @@ app.addEventListener('submit', async e => {
           notice('Please select a valid cleaning area.');
           return;
       }
-      if (scopeType !== 'mess' && !data.block_id) {
-          notice('Please select a block for this cleaning duty.');
+      if (scopeType !== 'mess' && !data.floor_id) {
+          notice('Please select a floor for this cleaning duty.');
           return;
       }
-      if (scopeType === 'floor' && !data.floor_id) {
-          notice('Please select a floor for this cleaning duty.');
+      if (scopeType === 'block' && !data.block_id) {
+          notice('Please select a block for this cleaning duty.');
           return;
       }
 
@@ -4189,14 +4195,14 @@ app.addEventListener('change', function(event) {
         render();
         return;
     }
-    if (target.id === 'expenseBlockId') {
-        expenseBlockId = target.value;
-        expenseFloorId = '';
+    if (target.id === 'expenseFloorId') {
+        expenseFloorId = target.value;
+        expenseBlockId = '';
         render();
         return;
     }
-    if (target.id === 'expenseFloorId') {
-        expenseFloorId = target.value;
+    if (target.id === 'expenseBlockId') {
+        expenseBlockId = target.value;
         return;
     }
     if (target.id === 'dutyScopeType') {
@@ -4208,25 +4214,24 @@ app.addEventListener('change', function(event) {
         render();
         return;
     }
-    if (target.id === 'dutyBlockId') {
-        cleaningBlockId = target.value;
-        cleaningFloorId = '';
+    if (target.id === 'dutyFloorId') {
+        cleaningFloorId = target.value;
+        cleaningBlockId = '';
         render();
         return;
     }
-    if (target.id === 'dutyFloorId') {
-        cleaningFloorId = target.value;
+    if (target.id === 'dutyBlockId') {
+        cleaningBlockId = target.value;
+        return;
+    }
+    if (target.id === 'memberLocationFloor') {
+        locationEditFloorId = target.value;
+        locationEditBlockId = '';
         render();
         return;
     }
     if (target.id === 'memberLocationBlock') {
         locationEditBlockId = target.value;
-        locationEditFloorId = '';
-        render();
-        return;
-    }
-    if (target.id === 'memberLocationFloor') {
-        locationEditFloorId = target.value;
         return;
     }
 
