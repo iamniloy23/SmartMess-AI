@@ -314,7 +314,7 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
                 $clearCleaning = $pdo->prepare('UPDATE cleaning_duties SET block_id = NULL, floor_id = NULL WHERE mess_id = ?');
                 $clearCleaning->execute([$messId]);
 
-                // Blocks also cascade-delete the floors from the old schema.
+                // Remove this mess's child blocks and parent floors separately.
                 $deleteBlocks = $pdo->prepare('DELETE FROM mess_blocks WHERE mess_id = ?');
                 $deleteBlocks->execute([$messId]);
                 $deleteFloors = $pdo->prepare('DELETE FROM mess_floors WHERE mess_id = ?');
