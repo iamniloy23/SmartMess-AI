@@ -91,7 +91,7 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
     }
 
     // Convert the old hierarchy for other messes before removing its legacy column.
-    if ($hasLegacyFloorParent) {
+    if ($hasLegacyFloorParent && $resetOldLocations && $messId !== null) {
         $pdo->exec('CREATE TABLE IF NOT EXISTS system_schema_migrations (
             version VARCHAR(100) PRIMARY KEY,
             applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
