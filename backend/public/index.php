@@ -86,10 +86,6 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
     if (!location_column_exists($pdo, 'mess_blocks', 'floor_id')) {
         $pdo->exec('ALTER TABLE mess_blocks ADD COLUMN floor_id BIGINT UNSIGNED NULL AFTER mess_id');
     }
-    if (location_index_exists($pdo, 'mess_blocks', 'uniq_mess_block_name')) {
-        $pdo->exec('ALTER TABLE mess_blocks DROP INDEX uniq_mess_block_name');
-    }
-
     // Convert the old hierarchy for other messes before removing its legacy column.
     if ($hasLegacyFloorParent && $resetOldLocations && $messId !== null) {
         $pdo->exec('CREATE TABLE IF NOT EXISTS system_schema_migrations (
@@ -247,6 +243,8 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
         }
         }
 
+        // Remove the legacy floor-to-block foreign key before dropping the
+        // old block index it depends on. MySQL rejects dropping a referenced index.
         $legacyFloorFkStmt = $pdo->prepare(
             'SELECT DISTINCT CONSTRAINT_NAME
              FROM information_schema.KEY_COLUMN_USAGE
@@ -259,6 +257,9 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
             if ($safeConstraintName !== '') {
                 $pdo->exec("ALTER TABLE mess_floors DROP FOREIGN KEY {$safeConstraintName}");
             }
+        }
+        if (location_index_exists($pdo, 'mess_blocks', 'uniq_mess_block_name')) {
+            $pdo->exec('ALTER TABLE mess_blocks DROP INDEX uniq_mess_block_name');
         }
         if (location_index_exists($pdo, 'mess_floors', 'uniq_block_floor_name')) {
             $pdo->exec('ALTER TABLE mess_floors DROP INDEX uniq_block_floor_name');
