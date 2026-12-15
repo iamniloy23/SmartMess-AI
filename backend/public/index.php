@@ -2276,7 +2276,19 @@ if (
 
     json_response(['error'=>'Route not found','method'=>$method,'path'=>$path],404);
 } catch (PDOException $e) {
-    if (getenv('APP_DEBUG') === 'true') json_response(['error'=>'Database error','detail'=>$e->getMessage()],500);
+    $sqlState = $e->errorInfo[0] ?? (string)$e->getCode();
+    $driverCode = $e->errorInfo[1] ?? $e->getCode();
+    error_log(sprintf(
+        '[SmartMess API] PDOException on %s %s (SQLSTATE %s, driver code %s) at %s:%d: %s',
+        $method,
+        $path,
+        (string)$sqlState,
+        (string)$driverCode,
+        $e->getFile(),
+        $e->getLine(),
+        $e->getMessage()
+    ));
+    // Keep database details in Railway logs, never in the public API response.
     json_response(['error'=>'Database error'],500);
 } catch (Throwable $e) {
     if (getenv('APP_DEBUG') === 'true') json_response(['error'=>'Server error','detail'=>$e->getMessage()],500);
