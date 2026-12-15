@@ -439,7 +439,7 @@ function dashboard() {
             <section class="card">
                 <div class="topline">
                     <h2>Needs your approval</h2>
-                    ${button('Refresh', 'refresh-dashboard', 'small outline')}
+    
                 </div>
                 ${approvalRows || '<div class="empty">No pending approvals.</div>'}
                 <p class="subtle">
@@ -469,7 +469,7 @@ function dashboard() {
             <section class="card">
                 <div class="topline">
                     <h2>Recent activity</h2>
-                    ${button('Refresh', 'refresh-dashboard', 'small outline')}
+    
                 </div>
                 ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
             </section>
@@ -1282,12 +1282,7 @@ function staffManagement() {
             <div class="topline">
                 <h2>All Assigned Staff</h2>
 
-                <button
-                    class="btn outline small"
-                    data-action="refresh-dashboard"
-                >
-                    Refresh
-                </button>
+
             </div>
 
             <div class="table-wrap">
@@ -1452,12 +1447,7 @@ function cleaning() {
                     <strong>${cleaningDuties.length}</strong>
                 </div>
 
-                <button
-                    class="btn outline"
-                    data-action="refresh-dashboard"
-                >
-                    Refresh schedule
-                </button>
+
 
             </section>
 
@@ -1681,11 +1671,7 @@ function entryExit() {
             <div class="topline">
                 <h2>Live Gate Records</h2>
 
-                ${button(
-                    'Refresh records',
-                    'refresh-dashboard',
-                    'small outline'
-                )}
+
             </div>
 
             <p class="subtle">
@@ -2207,10 +2193,7 @@ function reports() {
                 Open kitchen monitor (read-only)
             </button>
 
-            <button class="btn outline"
-                data-action="refresh-dashboard">
-                Refresh reports
-            </button>
+
         </div>
 
         <!-- AI meal prediction section -->
@@ -2628,11 +2611,7 @@ function kitchen() {
                 </div>
 
                 <div class="actions">
-                    ${button(
-                        'Refresh',
-                        'refresh-dashboard',
-                        'outline'
-                    )}
+
 
                     <button
                         class="btn outline"
@@ -3142,17 +3121,6 @@ if (action === 'logout') {
         localStorage.removeItem('smartmess_user');
         localStorage.removeItem('smartmess_manager_page');
         window.location.reload();
-    }
-
-    return;
-}
-if (action === 'refresh-dashboard') {
-    try {
-        await loadManagerData();
-        render();
-        notice('Dashboard updated successfully!');
-    } catch (error) {
-        notice('Could not refresh dashboard: ' + error.message);
     }
 
     return;
