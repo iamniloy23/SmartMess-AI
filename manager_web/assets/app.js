@@ -397,9 +397,8 @@ function dashboard() {
                 ${button('Reject', `reject-request-${index}`, 'small outline')}
             </div>
         </div>
-    `).join('');
+    `);
 
-    // Rent payment approvals.
     const rentRows = pendingRentPayments.map(payment => `
         <div class="rowline">
             <div>
@@ -413,9 +412,8 @@ function dashboard() {
                 ${button('Reject', `reject-payment-${payment[6]}`, 'small outline')}
             </div>
         </div>
-    `).join('');
+    `);
 
-    // Shared bill payment approvals.
     const billRows = pendingBillPayments.map(payment => `
         <div class="rowline">
             <div>
@@ -430,9 +428,12 @@ function dashboard() {
                 ${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}
             </div>
         </div>
-    `).join('');
+    `);
 
-    const approvalRows = requestRows + rentRows + billRows;
+    const approvalItems = [...requestRows, ...rentRows, ...billRows];
+    const approvalRows = approvalItems.length
+        ? renderLimitedItems(approvalItems, 'dashboard-approvals', item => item)
+        : '<div class="empty">No pending approvals.</div>';
 
     const demandRows = mealStats.map(meal => `
         <div class="forecast-item">
@@ -461,7 +462,7 @@ function dashboard() {
         </div>
     `).join('');
 
-    const activityRows = (recentActivities || []).slice(0, 6).map(activity => {
+    const activityRows = renderLimitedItems(recentActivities || [], 'dashboard-activity', activity => {
         const elapsed = Math.max(0, Date.now() - activity.date.getTime());
         let timeLabel;
         if (elapsed < 60 * 1000) {
@@ -485,7 +486,7 @@ function dashboard() {
                 <small class="subtle">${esc(timeLabel)}</small>
             </div>
         `;
-    }).join('');
+    });
 
     return shell(
         'Dashboard',
@@ -691,8 +692,10 @@ function members() {
         });
     }
 
-    const rows = memberList.length
-        ? memberList.map(member => `
+    const rows = renderLimitedTableRows(
+        memberList,
+        'members-table',
+        member => `
             <tr>
                 <td><strong>${esc(member[0])}</strong></td>
                 <td>${esc(member[1])}</td>
@@ -713,8 +716,10 @@ function members() {
                     </div>
                 </td>
             </tr>
-        `).join('')
-        : '<tr><td colspan="6" style="text-align:center">No members found.</td></tr>';
+        `,
+        6,
+        '<tr><td colspan="6" style="text-align:center">No members found.</td></tr>'
+    );
 
     const details = selected
         ? `
@@ -771,17 +776,19 @@ function members() {
         `
         : '<div class="empty">Select a student to view their details.</div>';
 
-    const requests = state.requests.length
-        ? state.requests.map((request, index) => `
-            <div class="rowline">
-                <span>${esc(request[0])} · ${esc(request[1])}</span>
-                <div class="actions">
-                    ${button('Approve', `approve-request-${index}`, 'small')}
-                    ${button('Reject', `reject-request-${index}`, 'small outline')}
-                </div>
+    const requestRows = state.requests.map((request, index) => `
+        <div class="rowline">
+            <span>${esc(request[0])} · ${esc(request[1])}</span>
+            <div class="actions">
+                ${button('Approve', `approve-request-${index}`, 'small')}
+                ${button('Reject', `reject-request-${index}`, 'small outline')}
             </div>
-        `).join('')
+        </div>
+    `);
+    const requests = state.requests.length
+        ? renderLimitedItems(requestRows, 'members-join-requests', item => item)
         : '<div class="empty">No pending requests.</div>';
+
 
     return shell('Members', `
         <section class="card">
@@ -825,6 +832,36 @@ function rents() {
         .filter(payment => payment[5] === 'Approved')
         .reduce((sum, payment) => sum + payment[2], 0);
 
+    const paymentRows = renderLimitedTableRows(
+        state.payments,
+        'rent-payment-submissions',
+        p => `
+            <tr>
+                <td>${esc(p[0])}</td>
+                <td>${esc(p[1])}</td>
+                <td>${money(p[2])}</td>
+                <td>${esc(p[3])}</td>
+                <td>${esc(p[4])}</td>
+                <td>
+                    ${pill(
+                        p[5],
+                        p[5] === 'Approved' ? 'green' : p[5] === 'Rejected' ? 'red' : 'amber'
+                    )}
+                </td>
+                <td>
+                    ${p[5] === 'Submitted'
+                        ? `<div class="actions">
+                            ${button('Approve', `approve-payment-${p[6]}`, 'small')}
+                            ${button('Reject', `reject-payment-${p[6]}`, 'small outline')}
+                        </div>`
+                        : '—'}
+                </td>
+            </tr>
+        `,
+        7,
+        '<tr><td colspan="7">No payment submissions yet.</td></tr>'
+    );
+
     return shell(
         'Rent & payments',
         `
@@ -858,52 +895,8 @@ function rents() {
                     </thead>
 
                     <tbody>
-                        ${
-                            state.payments.length
-                            ?
-                            state.payments.map(p => `
-                                <tr>
-                                    <td>${esc(p[0])}</td>
-                                    <td>${esc(p[1])}</td>
-                                    <td>${money(p[2])}</td>
-                                    <td>${esc(p[3])}</td>
-                                    <td>${esc(p[4])}</td>
-                                    <td>
-                                        ${pill(
-                                            p[5],
-                                            p[5] === 'Approved'
-                                                ? 'green'
-                                                : p[5] === 'Rejected'
-                                                    ? 'red'
-                                                    : 'amber'
-                                        )}
-                                    </td>
-                                    <td>
-                                        ${
-                                            p[5] === 'Submitted'
-                                            ?
-                                            `<div class="actions">
-                                                ${button(
-                                                    'Approve',
-                                                    `approve-payment-${p[6]}`,
-                                                    'small'
-                                                )}
-                                                ${button(
-                                                    'Reject',
-                                                    `reject-payment-${p[6]}`,
-                                                    'small outline'
-                                                )}
-                                            </div>`
-                                            :
-                                            '—'
-                                        }
-                                    </td>
-                                </tr>
-                            `).join('')
-                            :
-                            '<tr><td colspan="7">No payment submissions yet.</td></tr>'
-                        }
-                    </tbody>
+                        ${paymentRows}
+                                        </tbody>
                 </table>
             </div>
 
