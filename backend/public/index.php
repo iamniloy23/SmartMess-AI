@@ -92,6 +92,15 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
 
     // Convert the old hierarchy for other messes before removing its legacy column.
     if ($hasLegacyFloorParent) {
+        $pdo->exec('CREATE TABLE IF NOT EXISTS system_schema_migrations (
+            version VARCHAR(100) PRIMARY KEY,
+            applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB');
+        $globalVersion = 'floor-parent-block-child-conversion-v1';
+        $globalCheck = $pdo->prepare('SELECT version FROM system_schema_migrations WHERE version = ? LIMIT 1');
+        $globalCheck->execute([$globalVersion]);
+
+        if (!$globalCheck->fetchColumn()) {
         $pdo->exec('UPDATE expenses e
             LEFT JOIN mess_blocks b ON b.id = e.block_id
             LEFT JOIN mess_floors f ON f.id = e.floor_id
@@ -231,10 +240,12 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
             }
             $pdo->exec('DELETE FROM mess_blocks WHERE floor_id IS NULL');
             $pdo->exec('UPDATE mess_floors SET block_id = NULL');
+            $pdo->prepare('INSERT INTO system_schema_migrations (version) VALUES (?)')->execute([$globalVersion]);
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $e;
+        }
         }
 
         $legacyFloorFkStmt = $pdo->prepare(
