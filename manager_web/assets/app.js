@@ -59,9 +59,6 @@ let gateRecords = [];
 let gateAuditLogs = [];
 let cleaningDuties = [];
 let recentActivities = [];
-let rentReportRecords = [];
-let expenseReportRecords = [];
-let billPaymentReportRecords = [];
 
 let forecastDate = getLocalDateString(
     new Date(Date.now() + 86400000)
@@ -1998,22 +1995,17 @@ function mealFeedbackSection() {
 }
 
 
-function csvMonthKey(value) {
-    const match = String(value ?? '').trim().match(/^(\d{4}-\d{2})/);
-    return match ? match[1] : '';
-}
-
 function csvCell(value) {
     let text = value === null || value === undefined ? '' : String(value);
     // Prefix potentially dangerous spreadsheet formulas as plain text.
-    if (/^[\t\r ]*[=+@-]/.test(text)) text = "'" + text;
+    if (/^[\\t\\r ]*[=+@-]/.test(text)) text = "'" + text;
     return '"' + text.replace(/"/g, '""') + '"';
 }
 
 function downloadCsvFile(filename, headers, rows) {
-    const csv = '\uFEFF' + [headers, ...rows]
+    const csv = '\\uFEFF' + [headers, ...rows]
         .map(row => row.map(csvCell).join(','))
-        .join('\r\n');
+        .join('\\r\\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2026,137 +2018,114 @@ function downloadCsvFile(filename, headers, rows) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function downloadMonthlyReport(reportType, month) {
-    const rows = [];
-    let headers = [];
-    let fileLabel = '';
+async function downloadMonthlyReport(reportType, month) {
+    const fileLabels = {
+        rent: 'rent',
+        expense: 'expense',
+        meal: 'meal',
+        movement: 'entry-exit'
+    };
+    const fileLabel = fileLabels[reportType];
+    if (!fileLabel) return;
 
-    if (reportType === 'rent') {
-        fileLabel = 'rent';
-        headers = [
-            'Report month', 'Student', 'Login ID', 'Membership status',
-            'Current rent setting (reference)', 'Approved payments',
-            'Pending payments', 'Rejected payments',
-            'Balance vs current rent setting', 'Payment status', 'Payment details'
-        ];
-
-        const payments = rentReportRecords.filter(
-            payment => csvMonthKey(payment.bill_month) === month
+    try {
+        // Fetch this month directly so older months are not affected by page-list limits.
+        const reportData = await window.smartMessApi.request(
+            '/reports/monthly?month=' + encodeURIComponent(month)
         );
-        const matched = new Set();
+        const rows = [];
+        let headers = [];
 
-        (state.members || []).forEach(member => {
-            const memberPayments = payments.filter(payment => {
-                if (payment.login_id && member[1]) {
-                    return String(payment.login_id).toLowerCase() === String(member[1]).toLowerCase();
-                }
-                return String(payment.full_name || '').trim().toLowerCase() ===
-                    String(member[0] || '').trim().toLowerCase();
+        if (reportType === 'rent') {
+            headers = [
+                'Report month', 'Student', 'Login ID', 'Membership status',
+                'Current rent setting (reference)', 'Approved payments',
+                'Pending payments', 'Rejected payments',
+                'Balance vs current rent setting', 'Payment status', 'Payment details'
+            ];
+
+            const payments = reportData.rent_payments || [];
+            (reportData.members || []).forEach(member => {
+                const memberPayments = payments.filter(payment => {
+                    if (payment.login_id && member.login_id) {
+                        return String(payment.login_id).toLowerCase() ===
+                            String(member.login_id).toLowerCase();
+                    }
+                    return String(payment.full_name || '').trim().toLowerCase() ===
+                        String(member.full_name || '').trim().toLowerCase();
+                });
+
+                const totalFor = statuses => memberPayments
+                    .filter(payment => statuses.includes(String(payment.status || '').toLowerCase()))
+                    .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+
+                const approved = totalFor(['approved']);
+                const pending = totalFor(['submitted', 'pending']);
+                const rejected = totalFor(['rejected']);
+                const rent = Number(member.monthly_rent || 0);
+                let status = 'No payment submitted';
+
+                if (rent <= 0 && !memberPayments.length) status = 'No rent set';
+                else if (rent > 0 && approved >= rent) status = 'Paid';
+                else if (pending > 0 && approved > 0) status = 'Partially paid; pending review';
+                else if (pending > 0) status = 'Pending review';
+                else if (approved > 0) status = 'Partially paid';
+                else if (rejected > 0) status = 'Rejected';
+
+                const details = memberPayments.map(payment =>
+                    [payment.amount, payment.status, payment.method, payment.transaction_id, payment.created_at]
+                        .filter(value => value !== null && value !== undefined && value !== '')
+                        .join(' / ')
+                ).join(' | ');
+
+                rows.push([
+                    month, member.full_name, member.login_id, member.status, rent,
+                    approved, pending, rejected,
+                    rent > 0 ? Math.max(0, rent - approved) : '',
+                    status, details
+                ]);
             });
-            memberPayments.forEach(payment => matched.add(String(payment.id)));
+        }
 
-            const totalFor = statuses => memberPayments
-                .filter(payment => statuses.includes(String(payment.status || '').toLowerCase()))
-                .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+        if (reportType === 'expense') {
+            headers = [
+                'Record type', 'Report month', 'Student', 'Login ID', 'Expense category',
+                'Amount', 'Allocated total', 'Member count', 'Payment method',
+                'Transaction reference', 'Status', 'Recorded at'
+            ];
 
-            const approved = totalFor(['approved']);
-            const pending = totalFor(['submitted', 'pending']);
-            const rejected = totalFor(['rejected']);
-            const rent = Number(member[3] || 0);
-            let status = 'No payment submitted';
-
-            if (rent <= 0 && !memberPayments.length) status = 'No rent set';
-            else if (rent > 0 && approved >= rent) status = 'Paid';
-            else if (pending > 0 && approved > 0) status = 'Partially paid; pending review';
-            else if (pending > 0) status = 'Pending review';
-            else if (approved > 0) status = 'Partially paid';
-            else if (rejected > 0) status = 'Rejected';
-
-            const details = memberPayments.map(payment =>
-                [payment.amount, payment.status, payment.method, payment.transaction_id, payment.created_at]
-                    .filter(value => value !== null && value !== undefined && value !== '')
-                    .join(' / ')
-            ).join(' | ');
-
-            rows.push([
-                month, member[0], member[1], member[4], rent, approved, pending, rejected,
-                rent > 0 ? Math.max(0, rent - approved) : '', status, details
-            ]);
-        });
-
-        payments.filter(payment => !matched.has(String(payment.id))).forEach(payment => {
-            const status = String(payment.status || '').toLowerCase();
-            rows.push([
-                month, payment.full_name || 'Unknown student', payment.login_id || '',
-                'Not in current member list', '',
-                status === 'approved' ? Number(payment.amount || 0) : 0,
-                ['submitted', 'pending'].includes(status) ? Number(payment.amount || 0) : 0,
-                status === 'rejected' ? Number(payment.amount || 0) : 0,
-                '', payment.status || '',
-                [payment.amount, payment.method, payment.transaction_id, payment.created_at]
-                    .filter(value => value !== null && value !== undefined && value !== '')
-                    .join(' / ')
-            ]);
-        });
-    }
-
-    if (reportType === 'expense') {
-        fileLabel = 'expense';
-        headers = [
-            'Record type', 'Report month', 'Student', 'Login ID', 'Expense category',
-            'Amount', 'Allocated total', 'Member count', 'Payment method',
-            'Transaction reference', 'Status', 'Recorded at'
-        ];
-
-        expenseReportRecords
-            .filter(expense => csvMonthKey(expense.bill_month) === month)
-            .forEach(expense => rows.push([
+            (reportData.expenses || []).forEach(expense => rows.push([
                 'Shared expense', month, '', '', expense.expense_type || '',
                 Number(expense.amount || 0), Number(expense.allocated_total || 0),
                 Number(expense.member_count || 0), '', '', '', expense.created_at || ''
             ]));
 
-        billPaymentReportRecords
-            .filter(payment => csvMonthKey(payment.bill_month) === month)
-            .forEach(payment => rows.push([
+            (reportData.expense_payments || []).forEach(payment => rows.push([
                 'Member bill payment', month, payment.full_name || '', payment.login_id || '',
                 payment.expense_type || payment.category || '', Number(payment.amount || 0),
                 '', '', payment.method || '', payment.transaction_id || '',
                 payment.status || '', payment.created_at || ''
             ]));
-    }
+        }
 
-    if (reportType === 'meal') {
-        fileLabel = 'meal';
-        headers = [
-            'Record type', 'Date', 'Student', 'Membership ID', 'Meal type',
-            'Breakfast selected', 'Lunch selected', 'Dinner selected',
-            'Planned count', 'AI predicted count', 'Actual served count',
-            'AI range low', 'AI range high', 'AI model'
-        ];
+        if (reportType === 'meal') {
+            headers = [
+                'Record type', 'Date', 'Student', 'Membership ID', 'Meal type',
+                'Breakfast selected', 'Lunch selected', 'Dinner selected',
+                'Planned count', 'AI predicted count', 'Actual served count',
+                'AI range low', 'AI range high', 'AI model'
+            ];
 
-        const memberById = new Map(
-            (state.members || []).map(member => [Number(member[5]), member])
-        );
+            (reportData.meal_plans || []).forEach(plan => rows.push([
+                'Student meal plan', String(plan.plan_date || '').slice(0, 10),
+                plan.full_name || '', plan.membership_id || '', '',
+                Number(plan.breakfast) === 1 || plan.breakfast === true ? 'Yes' : 'No',
+                Number(plan.lunch) === 1 || plan.lunch === true ? 'Yes' : 'No',
+                Number(plan.dinner) === 1 || plan.dinner === true ? 'Yes' : 'No',
+                '', '', '', '', '', ''
+            ]));
 
-        (mealPlans || [])
-            .filter(plan => csvMonthKey(plan.plan_date) === month)
-            .forEach(plan => {
-                const member = memberById.get(Number(plan.membership_id));
-                rows.push([
-                    'Student meal plan', String(plan.plan_date || '').slice(0, 10),
-                    member ? member[0] : (plan.full_name || 'Unknown student'),
-                    plan.membership_id || '', '',
-                    Number(plan.breakfast) === 1 || plan.breakfast === true ? 'Yes' : 'No',
-                    Number(plan.lunch) === 1 || plan.lunch === true ? 'Yes' : 'No',
-                    Number(plan.dinner) === 1 || plan.dinner === true ? 'Yes' : 'No',
-                    '', '', '', '', '', ''
-                ]);
-            });
-
-        (aiPredictions || [])
-            .filter(prediction => csvMonthKey(prediction.target_date) === month)
-            .forEach(prediction => rows.push([
+            (reportData.predictions || []).forEach(prediction => rows.push([
                 'AI prediction', String(prediction.target_date || '').slice(0, 10),
                 '', '', prediction.meal_type || '', '', '', '',
                 prediction.planned_count ?? '', prediction.predicted_count ?? '',
@@ -2164,41 +2133,34 @@ function downloadMonthlyReport(reportType, month) {
                 prediction.model_label || ''
             ]));
 
-        (actualMealRecords || [])
-            .filter(record => csvMonthKey(record.meal_date) === month)
-            .forEach(record => rows.push([
+            (reportData.meal_records || []).forEach(record => rows.push([
                 'Actual meals served', String(record.meal_date || '').slice(0, 10),
                 '', '', record.meal_type || '', '', '', '',
                 record.planned_count ?? '', '', record.actual_count ?? '', '', '', ''
             ]));
 
-        rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
-    }
+            rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+        }
 
-    if (reportType === 'movement') {
-        fileLabel = 'entry-exit';
-        headers = [
-            'Record type', 'Timestamp', 'Student', 'Event type', 'Guard / Manager',
-            'Corrected', 'Previous event type', 'New event type', 'Correction reason'
-        ];
+        if (reportType === 'movement') {
+            headers = [
+                'Record type', 'Timestamp', 'Student', 'Event type', 'Guard / Manager',
+                'Corrected', 'Previous event type', 'New event type', 'Correction reason'
+            ];
 
-        (gateRecords || [])
-            .filter(record => csvMonthKey(record.occurred_at) === month)
-            .forEach(record => rows.push([
+            (reportData.gate_events || []).forEach(record => rows.push([
                 'Gate event', record.occurred_at || '', record.student_name || '',
                 record.event_type || '', record.guard_name || '',
                 record.corrected_at ? 'Yes' : 'No', '', '', ''
             ]));
 
-        const parseAudit = value => {
-            if (!value) return {};
-            if (typeof value === 'object') return value;
-            try { return JSON.parse(value); } catch { return {}; }
-        };
+            const parseAudit = value => {
+                if (!value) return {};
+                if (typeof value === 'object') return value;
+                try { return JSON.parse(value); } catch { return {}; }
+            };
 
-        (gateAuditLogs || [])
-            .filter(log => csvMonthKey(log.created_at) === month)
-            .forEach(log => {
+            (reportData.gate_audit_logs || []).forEach(log => {
                 const oldValue = parseAudit(log.old_value);
                 const newValue = parseAudit(log.new_value);
                 rows.push([
@@ -2208,17 +2170,24 @@ function downloadMonthlyReport(reportType, month) {
                 ]);
             });
 
-        rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
-    }
+            rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+        }
 
-    if (!rows.length) {
-        notice('No ' + fileLabel + ' report records were found for ' + month + '.');
-        return;
-    }
+        if (!rows.length) {
+            notice('No ' + fileLabel + ' report records were found for ' + month + '.');
+            return;
+        }
 
-    downloadCsvFile('smartmess-' + fileLabel + '-report-' + month + '.csv', headers, rows);
-    notice(fileLabel.charAt(0).toUpperCase() + fileLabel.slice(1) +
-        ' report for ' + month + ' downloaded.');
+        downloadCsvFile(
+            'smartmess-' + fileLabel + '-report-' + month + '.csv',
+            headers,
+            rows
+        );
+        notice(fileLabel.charAt(0).toUpperCase() + fileLabel.slice(1) +
+            ' report for ' + month + ' downloaded.');
+    } catch (error) {
+        notice('Could not export the ' + fileLabel + ' report: ' + error.message);
+    }
 }
 
 function reports() {
@@ -2962,9 +2931,6 @@ async function loadManagerData() {
     // Guard accounts assigned to this manager's mess.
     staffMembers = sortNewestFirst(staffResult.staff || [], ['created_at']);
 
-    rentReportRecords = paymentResult.payments || [];
-    expenseReportRecords = expenseResult.expenses || [];
-    billPaymentReportRecords = expensePaymentResult.payments || [];
 
     state.payments = sortNewestFirst(paymentResult.payments || [], ['created_at', 'reviewed_at']).map(payment => {
         const status = String(payment.status).toLowerCase();
@@ -3221,9 +3187,6 @@ async function loadManagerMess() {
         gateAuditLogs = [];
         cleaningDuties = [];
         recentActivities = [];
-        rentReportRecords = [];
-        expenseReportRecords = [];
-        billPaymentReportRecords = [];
 
         console.info('Manager has no mess yet. Showing empty account data.');
 
@@ -3342,7 +3305,7 @@ const exportActions = {
      'export-movement': 'movement'
  };
  if (Object.prototype.hasOwnProperty.call(exportActions, action)) {
-     downloadMonthlyReport(exportActions[action], reportMonth);
+     await downloadMonthlyReport(exportActions[action], reportMonth);
      return;
  }
  if (action === 'retry-session') {
