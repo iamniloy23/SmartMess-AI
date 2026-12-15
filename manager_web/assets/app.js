@@ -928,6 +928,64 @@ function bills() {
 
     const billPayments = state.expensePayments || [];
 
+    const currentExpenseRows = renderLimitedTableRows(
+        currentExpenses,
+        'shared-bill-current-month',
+        expense => `
+            <tr>
+                <td>${esc(expense[0])}</td>
+                <td>${money(expense[1])}</td>
+                <td>${expense[4]}</td>
+            </tr>
+        `,
+        3,
+        '<tr><td colspan="3">No expenses yet.</td></tr>'
+    );
+
+    const expenseHistoryRows = renderLimitedTableRows(
+        state.expenses,
+        'shared-bill-history',
+        expense => `
+            <tr>
+                <td>${esc(expense[2])}</td>
+                <td>${esc(expense[0])}</td>
+                <td>${money(expense[1])}</td>
+                <td>${expense[4]}</td>
+            </tr>
+        `,
+        4,
+        '<tr><td colspan="4">No expense history.</td></tr>'
+    );
+
+    const billPaymentRows = renderLimitedTableRows(
+        billPayments,
+        'shared-bill-payments',
+        payment => `
+            <tr>
+                <td>${esc(payment[0])}</td>
+                <td>${esc(payment[1])}</td>
+                <td>${esc(payment[2])}</td>
+                <td>${money(payment[3])}</td>
+                <td>${esc(payment[4])}</td>
+                <td>${esc(payment[5])}</td>
+                <td>${pill(
+                    payment[6],
+                    payment[6] === 'Approved' ? 'green' : payment[6] === 'Rejected' ? 'red' : 'amber'
+                )}</td>
+                <td>
+                    ${payment[6] === 'Submitted'
+                        ? `<div class="actions">
+                            ${button('Approve', `approve-expense-payment-${payment[7]}`, 'small')}
+                            ${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}
+                        </div>`
+                        : '—'}
+                </td>
+            </tr>
+        `,
+        8,
+        '<tr><td colspan="8">No shared bill payments yet.</td></tr>'
+    );
+
     return shell(
         'Shared bills',
         `
@@ -984,18 +1042,8 @@ function bills() {
                         </thead>
 
                         <tbody>
-                            ${
-                                currentExpenses.length
-                                ? currentExpenses.map(expense => `
-                                    <tr>
-                                        <td>${esc(expense[0])}</td>
-                                        <td>${money(expense[1])}</td>
-                                        <td>${expense[4]}</td>
-                                    </tr>
-                                `).join('')
-                                : '<tr><td colspan="3">No expenses yet.</td></tr>'
-                            }
-                        </tbody>
+${currentExpenseRows}
+                    </tbody>
                     </table>
                 </div>
         </section>
@@ -1015,18 +1063,7 @@ function bills() {
                     </thead>
 
                     <tbody>
-                        ${
-                            state.expenses.length
-                            ? state.expenses.map(expense => `
-                                <tr>
-                                    <td>${esc(expense[2])}</td>
-                                    <td>${esc(expense[0])}</td>
-                                    <td>${money(expense[1])}</td>
-                                    <td>${expense[4]}</td>
-                                </tr>
-                            `).join('')
-                            : '<tr><td colspan="4">No expense history.</td></tr>'
-                        }
+${expenseHistoryRows}
                     </tbody>
                 </table>
             </div>
@@ -1055,48 +1092,7 @@ function bills() {
                     </thead>
 
                     <tbody>
-                        ${
-                            billPayments.length
-                            ? billPayments.map(payment => `
-                                <tr>
-                                    <td>${esc(payment[0])}</td>
-                                    <td>${esc(payment[1])}</td>
-                                    <td>${esc(payment[2])}</td>
-                                    <td>${money(payment[3])}</td>
-                                    <td>${esc(payment[4])}</td>
-                                    <td>${esc(payment[5])}</td>
-                                    <td>
-                                        ${pill(
-                                            payment[6],
-                                            payment[6] === 'Approved'
-                                                ? 'green'
-                                                : payment[6] === 'Rejected'
-                                                    ? 'red'
-                                                    : 'amber'
-                                        )}
-                                    </td>
-                                    <td>
-                                        ${
-                                            payment[6] === 'Submitted'
-                                            ? `<div class="actions">
-                                                ${button(
-                                                    'Approve',
-                                                    `approve-expense-payment-${payment[7]}`,
-                                                    'small'
-                                                )}
-                                                ${button(
-                                                    'Reject',
-                                                    `reject-expense-payment-${payment[7]}`,
-                                                    'small outline'
-                                                )}
-                                            </div>`
-                                            : '—'
-                                        }
-                                    </td>
-                                </tr>
-                            `).join('')
-                            : '<tr><td colspan="8">No shared bill payments yet.</td></tr>'
-                        }
+${billPaymentRows}
                     </tbody>
                 </table>
             </div>
@@ -1109,16 +1105,20 @@ function meals() {
     const selectedMenu =
         savedMenus.find(menu => menu.menu_date === menuDate) || {};
 
-    const historyRows = savedMenus.length
-        ? savedMenus.map(menu => `
+    const historyRows = renderLimitedTableRows(
+        savedMenus,
+        'saved-menu-history',
+        menu => `
             <tr>
                 <td>${esc(menu.menu_date)}</td>
                 <td>${esc(menu.breakfast || '—')}</td>
                 <td>${esc(menu.lunch || '—')}</td>
                 <td>${esc(menu.dinner || '—')}</td>
             </tr>
-        `).join('')
-        : '<tr><td colspan="4">No menus saved yet.</td></tr>';
+        `,
+        4,
+        '<tr><td colspan="4">No menus saved yet.</td></tr>'
+    );
 
     return shell('Meals & menu', `
         <div class="grid stats">
@@ -1217,23 +1217,19 @@ function guardManagement() {
         staff => staff.staff_role === 'guard'
     );
 
-    const guardRows = guards.length
-        ? guards.map(guard => {
-            return `
-                <tr>
-                    <td><strong>${esc(guard.full_name)}</strong></td>
-                    <td>${esc(guard.staff_code)}</td>
-                    <td>${esc(String(guard.created_at || '').slice(0, 10) || '—')}</td>
-                </tr>
-            `;
-        }).join('')
-        : `
+    const guardRows = renderLimitedTableRows(
+        guards,
+        'guard-account-list',
+        guard => `
             <tr>
-                <td colspan="3" style="text-align:center">
-                    No guard accounts created yet.
-                </td>
+                <td><strong>${esc(guard.full_name)}</strong></td>
+                <td>${esc(guard.staff_code)}</td>
+                <td>${esc(String(guard.created_at || '').slice(0, 10) || '—')}</td>
             </tr>
-        `;
+        `,
+        3,
+        '<tr><td colspan="3" style="text-align:center">No guard accounts created yet.</td></tr>'
+    );
 
     return shell(
         'Guard Management',
@@ -1320,26 +1316,22 @@ function cleaning() {
         member => member[4] === 'Active'
     );
 
-    const dutyRows = cleaningDuties.length
-        ? cleaningDuties.map(duty => {
+    const dutyRows = renderLimitedTableRows(
+        cleaningDuties,
+        'cleaning-assignments',
+        duty => {
             const date = String(duty.duty_date || '').slice(0, 10);
-
             const displayDate = date
-                ? new Date(`${date}T00:00:00`).toLocaleDateString(
-                    'en-GB',
-                    {
-                        weekday: 'short',
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric'
-                    }
-                )
+                ? new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', {
+                    weekday: 'short',
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric'
+                })
                 : '—';
-
             const student = activeMembers.find(
                 member => Number(member[5]) === Number(duty.membership_id)
             );
-
             return `
                 <tr>
                     <td>${esc(displayDate)}</td>
@@ -1348,14 +1340,10 @@ function cleaning() {
                     <td>${esc(student?.[1] || '—')}</td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="4" style="text-align:center;padding:20px">
-                    No cleaning duties assigned yet.
-                </td>
-            </tr>
-        `;
+        },
+        4,
+        '<tr><td colspan="4" style="text-align:center;padding:20px">No cleaning duties assigned yet.</td></tr>'
+    );
 
     const memberOptions = activeMembers.map(member => `
         <option value="${Number(member[5])}">
