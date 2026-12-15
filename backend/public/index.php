@@ -44,8 +44,9 @@ function location_foreign_key_exists(PDO $pdo, string $table, string $column, st
     $stmt->execute([$table, $column, $referencedTable]);
     return (int)$stmt->fetchColumn() > 0;
 }
-function ensure_mess_location_schema(): void {
+function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocations = false): void {
     $pdo = db();
+
     // Correct hierarchy: a mess contains floors, and each floor contains blocks.
     $pdo->exec('CREATE TABLE IF NOT EXISTS mess_floors (
         id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -79,8 +80,8 @@ function ensure_mess_location_schema(): void {
         }
     }
 
-    // The previous release stored floors under blocks. Retain its nullable
-    // legacy column, but make it optional for the new floor-first structure.
+    // The previous release stored floors under blocks. Keep that legacy
+    // column nullable so new floor records can be created independently.
     $hasLegacyFloorParent = location_column_exists($pdo, 'mess_floors', 'block_id');
     if (!location_column_exists($pdo, 'mess_blocks', 'floor_id')) {
         $pdo->exec('ALTER TABLE mess_blocks ADD COLUMN floor_id BIGINT UNSIGNED NULL AFTER mess_id');
@@ -93,52 +94,65 @@ function ensure_mess_location_schema(): void {
     }
 
     $pdo->exec('CREATE TABLE IF NOT EXISTS mess_location_migrations (
-        version VARCHAR(80) PRIMARY KEY,
-        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        mess_id BIGINT UNSIGNED NOT NULL,
+        version VARCHAR(80) NOT NULL,
+        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (mess_id, version),
+        FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE
     ) ENGINE=InnoDB');
 
-    // One-time reset requested by the manager. Preserve bills, member shares,
-    // and cleaning history; snapshot their old area labels before clearing IDs.
+    // Reset only this manager's mess, once. Preserve every existing bill,
+    // individual payment share, and cleaning record, including its old area label.
     $version = 'reset-old-floor-block-setup-v1';
-    $check = $pdo->prepare('SELECT version FROM mess_location_migrations WHERE version = ? LIMIT 1');
-    $check->execute([$version]);
-    if (!$check->fetchColumn()) {
-        $pdo->beginTransaction();
-        try {
-            $pdo->exec('UPDATE expenses e
-                LEFT JOIN mess_blocks b ON b.id = e.block_id
-                LEFT JOIN mess_floors f ON f.id = e.floor_id
-                SET e.scope_label_snapshot = CASE
-                    WHEN e.scope_type = "mess" THEN "Whole mess"
-                    WHEN e.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, "previous block"))
-                    WHEN e.scope_type = "floor" THEN CONCAT("Block ", COALESCE(b.name, "previous block"), " · Floor ", COALESCE(f.name, "previous floor"))
-                    ELSE "Whole mess"
-                END
-                WHERE e.scope_label_snapshot IS NULL');
-            $pdo->exec('UPDATE cleaning_duties cd
-                LEFT JOIN mess_blocks b ON b.id = cd.block_id
-                LEFT JOIN mess_floors f ON f.id = cd.floor_id
-                SET cd.scope_label_snapshot = CASE
-                    WHEN cd.scope_type = "mess" THEN "Whole mess"
-                    WHEN cd.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, "previous block"))
-                    WHEN cd.scope_type = "floor" THEN CONCAT("Block ", COALESCE(b.name, "previous block"), " · Floor ", COALESCE(f.name, "previous floor"))
-                    ELSE "Whole mess"
-                END
-                WHERE cd.scope_label_snapshot IS NULL');
+    if ($resetOldLocations && $messId !== null) {
+        $check = $pdo->prepare('SELECT version FROM mess_location_migrations WHERE mess_id = ? AND version = ? LIMIT 1');
+        $check->execute([$messId, $version]);
+        if (!$check->fetchColumn()) {
+            $pdo->beginTransaction();
+            try {
+                $snapshotExpenses = $pdo->prepare('UPDATE expenses e
+                    LEFT JOIN mess_blocks b ON b.id = e.block_id
+                    LEFT JOIN mess_floors f ON f.id = e.floor_id
+                    SET e.scope_label_snapshot = CASE
+                        WHEN e.scope_type = "mess" THEN "Whole mess"
+                        WHEN e.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, "previous block"))
+                        WHEN e.scope_type = "floor" THEN CONCAT("Block ", COALESCE(b.name, "previous block"), " · Floor ", COALESCE(f.name, "previous floor"))
+                        ELSE "Whole mess"
+                    END
+                    WHERE e.mess_id = ? AND e.scope_label_snapshot IS NULL');
+                $snapshotExpenses->execute([$messId]);
 
-            $pdo->exec('UPDATE memberships SET block_id = NULL, floor_id = NULL WHERE block_id IS NOT NULL OR floor_id IS NOT NULL');
-            $pdo->exec('UPDATE expenses SET block_id = NULL, floor_id = NULL WHERE block_id IS NOT NULL OR floor_id IS NOT NULL');
-            $pdo->exec('UPDATE cleaning_duties SET block_id = NULL, floor_id = NULL WHERE block_id IS NOT NULL OR floor_id IS NOT NULL');
+                $snapshotCleaning = $pdo->prepare('UPDATE cleaning_duties cd
+                    LEFT JOIN mess_blocks b ON b.id = cd.block_id
+                    LEFT JOIN mess_floors f ON f.id = cd.floor_id
+                    SET cd.scope_label_snapshot = CASE
+                        WHEN cd.scope_type = "mess" THEN "Whole mess"
+                        WHEN cd.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, "previous block"))
+                        WHEN cd.scope_type = "floor" THEN CONCAT("Block ", COALESCE(b.name, "previous block"), " · Floor ", COALESCE(f.name, "previous floor"))
+                        ELSE "Whole mess"
+                    END
+                    WHERE cd.mess_id = ? AND cd.scope_label_snapshot IS NULL');
+                $snapshotCleaning->execute([$messId]);
 
-            // Deleting blocks also removes their legacy child-floor rows via cascade.
-            $pdo->exec('DELETE FROM mess_blocks');
-            $pdo->exec('DELETE FROM mess_floors');
+                $clearMembers = $pdo->prepare('UPDATE memberships SET block_id = NULL, floor_id = NULL WHERE mess_id = ?');
+                $clearMembers->execute([$messId]);
+                $clearExpenses = $pdo->prepare('UPDATE expenses SET block_id = NULL, floor_id = NULL WHERE mess_id = ?');
+                $clearExpenses->execute([$messId]);
+                $clearCleaning = $pdo->prepare('UPDATE cleaning_duties SET block_id = NULL, floor_id = NULL WHERE mess_id = ?');
+                $clearCleaning->execute([$messId]);
 
-            $pdo->prepare('INSERT INTO mess_location_migrations (version) VALUES (?)')->execute([$version]);
-            $pdo->commit();
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            throw $e;
+                // Blocks also cascade-delete the floors from the old schema.
+                $deleteBlocks = $pdo->prepare('DELETE FROM mess_blocks WHERE mess_id = ?');
+                $deleteBlocks->execute([$messId]);
+                $deleteFloors = $pdo->prepare('DELETE FROM mess_floors WHERE mess_id = ?');
+                $deleteFloors->execute([$messId]);
+
+                $pdo->prepare('INSERT INTO mess_location_migrations (mess_id, version) VALUES (?, ?)')->execute([$messId, $version]);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                throw $e;
+            }
         }
     }
 
@@ -433,7 +447,7 @@ try {
     if ($method === 'GET' && $path === '/areas') {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
-        ensure_mess_location_schema();
+        ensure_mess_location_schema((int)$mess['id'], true);
 
         $blockStmt = db()->prepare(
             'SELECT b.id, b.name, b.floor_id, f.name AS floor_name
