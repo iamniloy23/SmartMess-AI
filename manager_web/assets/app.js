@@ -1003,7 +1003,7 @@ function bills() {
                     <div class="field"><label>Bill month</label><input name="month" type="month" value="${currentMonth}" required></div>
                     <button class="btn">Add & distribute</button>
                 </form>
-                <p class="subtle">The bill is divided equally among active students in the selected area when created. Existing shares stay unchanged.</p>
+                <p class="subtle">The bill is divided equally among active students in the selected area when created. For a block or floor bill, only students assigned to that area are charged; students without an assigned location are not included. Existing shares stay unchanged.</p>
             </section>
             <section class="card">
                 <h2>Expense summary · ${currentMonth}</h2>
