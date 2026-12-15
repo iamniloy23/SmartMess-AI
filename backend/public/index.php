@@ -239,7 +239,6 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
                 $pdo->exec("UPDATE {$table} SET block_id = NULL, floor_id = NULL WHERE block_id IN (SELECT id FROM mess_blocks WHERE floor_id IS NULL)");
             }
             $pdo->exec('DELETE FROM mess_blocks WHERE floor_id IS NULL');
-            $pdo->exec('UPDATE mess_floors SET block_id = NULL');
             $pdo->prepare('INSERT INTO system_schema_migrations (version) VALUES (?)')->execute([$globalVersion]);
             $pdo->commit();
         } catch (Throwable $e) {
