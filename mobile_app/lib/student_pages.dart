@@ -1883,6 +1883,7 @@ class DailyMenuPage extends StatefulWidget {
 
 class _DailyMenuPageState extends State<DailyMenuPage> {
   List<Map<String, dynamic>> menus = [];
+  List<Map<String, dynamic>> weeklyTemplates = [];
 
   bool loading = true;
   String? errorMessage;
@@ -1918,11 +1919,16 @@ class _DailyMenuPageState extends State<DailyMenuPage> {
       final result = await smartMessApi.get('/menus');
 
       final records = result['menus'] as List? ?? [];
+      final templates = result['weekly_templates'] as List? ?? [];
 
       if (!mounted) return;
 
       setState(() {
         menus = records
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .toList();
+
+        weeklyTemplates = templates
             .map((item) => Map<String, dynamic>.from(item as Map))
             .toList();
 
@@ -1946,9 +1952,23 @@ class _DailyMenuPageState extends State<DailyMenuPage> {
   Map<String, dynamic>? get selectedMenu {
     final date = _dateKey(selectedDate);
 
+    // A date-specific menu always takes priority over the weekly schedule.
     for (final menu in menus) {
       if (menu['menu_date'].toString().startsWith(date)) {
         return menu;
+      }
+    }
+
+    // DateTime.weekday uses Monday=1 through Sunday=7.
+    // The API stores Sunday=0 through Saturday=6.
+    final weekday = selectedDate.weekday % 7;
+    for (final template in weeklyTemplates) {
+      if (int.tryParse(template['weekday'].toString()) == weekday) {
+        return {
+          ...template,
+          'menu_date': date,
+          'is_weekly_template': true,
+        };
       }
     }
 
@@ -2071,6 +2091,17 @@ class _DailyMenuPageState extends State<DailyMenuPage> {
             InfoCard(
               child: Column(
                 children: [
+                  if (menu['is_weekly_template'] == true)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        'Weekly menu · repeats every ${_weekday(selectedDate.weekday)}',
+                        style: const TextStyle(
+                          color: smGreen,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                   MenuLine(
                     'Breakfast · 07:00–09:00',
                     _mealText(menu['breakfast']),
