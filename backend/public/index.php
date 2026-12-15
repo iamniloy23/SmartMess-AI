@@ -133,7 +133,7 @@ try {
             'role' => 'guard'
         ], 201);
     }
-        // List staff members belonging to the authenticated manager's mess.
+        // List guard accounts belonging to the authenticated manager's mess.
     if ($method === 'GET' && $path === '/staff') {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
