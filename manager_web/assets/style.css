@@ -26,3 +26,22 @@
 .see-more-control{display:flex;justify-content:center;align-items:center;margin:14px 0 2px}
 .see-more-table-row td{text-align:center!important;border-bottom:0;padding:10px 8px 4px}
 .see-more-table-row .see-more-control{margin:0}
+/* Keep the manager navigation visible while the page content scrolls. */
+@media (min-width: 761px) {
+  .layout {
+    align-items: start;
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+  }
+
+  .main {
+    min-height: 100vh;
+  }
+}
