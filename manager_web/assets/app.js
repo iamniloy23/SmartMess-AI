@@ -557,7 +557,7 @@ function dashboard() {
             </section>
         </div>
 
-        <div style="margin-top:14px">
+        <div class="grid two" style="margin-top:14px">
             <section class="card">
                 <div class="topline">
                     <h2>Recent activity</h2>
