@@ -843,11 +843,18 @@ try {
             $shareStmt = db()->prepare(
                 'SELECT es.id, es.expense_id, es.membership_id, es.share_amount,
                         e.expense_type, e.bill_month, e.scope_type,
+                        CASE
+                            WHEN e.scope_type = "mess" THEN "Whole mess"
+                            WHEN e.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, ""))
+                            ELSE CONCAT("Block ", COALESCE(b.name, ""), " · Floor ", COALESCE(f.name, ""))
+                        END AS scope_label,
                         u.full_name, u.login_id, mm.status AS membership_status
                  FROM expense_shares es
                  JOIN expenses e ON e.id = es.expense_id
                  JOIN memberships mm ON mm.id = es.membership_id
                  JOIN users u ON u.id = mm.user_id
+                 LEFT JOIN mess_blocks b ON b.id = e.block_id
+                 LEFT JOIN mess_floors f ON f.id = e.floor_id
                  WHERE e.mess_id = ?
                  ORDER BY e.bill_month DESC, e.id DESC, u.full_name'
             );
