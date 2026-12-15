@@ -81,6 +81,66 @@ const pages=[
 ];
 function pill(text,kind='green'){return `<span class="pill ${kind}">${esc(text)}</span>`}
 function button(text,action,cls=''){return `<button class="btn ${cls}" data-action="${action}">${text}</button>`}
+
+// Shared See more / See less controls for long manager-page lists.
+let expandedDataLists = new Set();
+const DEFAULT_VISIBLE_ROWS = 3;
+
+function sortNewestFirst(items, dateKeys) {
+    return [...(Array.isArray(items) ? items : [])].sort((a, b) => {
+        const timestamp = item => {
+            for (const key of dateKeys) {
+                if (!item || !item[key]) continue;
+                const value = String(item[key]).trim();
+                const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value)
+                    ? new Date(`${value}T00:00:00`).getTime()
+                    : parseApiTimestamp(value).getTime();
+                if (Number.isFinite(parsed)) return parsed;
+            }
+            return 0;
+        };
+        return timestamp(b) - timestamp(a);
+    });
+}
+
+function seeMoreControl(key, total, limit = DEFAULT_VISIBLE_ROWS) {
+    if (total <= limit) return '';
+    const expanded = expandedDataLists.has(key);
+    const remaining = Math.max(0, total - limit);
+    return `
+        <div class="see-more-control">
+            <button
+                type="button"
+                class="btn outline small"
+                data-action="toggle-see-more-${key}"
+                aria-expanded="${expanded ? 'true' : 'false'}"
+            >${expanded ? 'See less' : `See more (${remaining} more)`}</button>
+        </div>
+    `;
+}
+
+function renderLimitedItems(items, key, renderItem, limit = DEFAULT_VISIBLE_ROWS) {
+    const list = Array.isArray(items) ? items : [];
+    const visible = expandedDataLists.has(key) ? list : list.slice(0, limit);
+    return `
+        <div class="see-more-items">
+            ${visible.map(renderItem).join('')}
+        </div>
+        ${seeMoreControl(key, list.length, limit)}
+    `;
+}
+
+function renderLimitedTableRows(items, key, renderRow, colSpan, emptyRow, limit = DEFAULT_VISIBLE_ROWS) {
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return emptyRow || '';
+    const visible = expandedDataLists.has(key) ? list : list.slice(0, limit);
+    const control = seeMoreControl(key, list.length, limit);
+    return `
+        ${visible.map(renderRow).join('')}
+        ${control ? `<tr class="see-more-table-row"><td colspan="${colSpan}">${control}</td></tr>` : ''}
+    `;
+}
+
 function sidebar(){return `<aside class="sidebar"><div class="brand">SmartMess <span style="color:#8ed8bd">AI</span></div><nav class="nav">${pages.map(p=>`<button data-page="${p}" class="${state.page===p?'active':''}">${p}</button>`).join('')}</nav><div class="side-foot">
     Manager portal · Connected
     <br>
@@ -2676,7 +2736,7 @@ async function loadManagerData() {
         rejected: 'Rejected'
     };
 
-    state.members = (memberResult.members || [])
+    state.members = sortNewestFirst(memberResult.members || [], ['joined_at', 'created_at'])
         .filter(member =>
             !['pending', 'rejected'].includes(
                 String(member.status).toLowerCase()
@@ -2702,16 +2762,16 @@ async function loadManagerData() {
             : null;
     }
 
-    state.requests = (requestResult.requests || []).map(request => [
+    state.requests = sortNewestFirst(requestResult.requests || [], ['created_at']).map(request => [
         request.full_name,
         request.login_id,
         Number(request.membership_id)
     ]);
 
     // Guard accounts assigned to this manager's mess.
-    staffMembers = staffResult.staff || [];
+    staffMembers = sortNewestFirst(staffResult.staff || [], ['created_at']);
 
-    state.payments = (paymentResult.payments || []).map(payment => {
+    state.payments = sortNewestFirst(paymentResult.payments || [], ['created_at', 'reviewed_at']).map(payment => {
         const status = String(payment.status).toLowerCase();
 
         return [
@@ -2725,7 +2785,7 @@ async function loadManagerData() {
         ];
     });
 
-    state.expenses = (expenseResult.expenses || []).map(expense => [
+    state.expenses = sortNewestFirst(expenseResult.expenses || [], ['created_at', 'bill_month']).map(expense => [
         expense.expense_type,
         Number(expense.amount),
         expense.bill_month,
@@ -2735,8 +2795,9 @@ async function loadManagerData() {
     ]);
 
     // Shared bill payment records.
-    state.expensePayments = (
-        expensePaymentResult.payments || []
+    state.expensePayments = sortNewestFirst(
+        expensePaymentResult.payments || [],
+        ['created_at', 'reviewed_at']
     ).map(payment => {
         const status = String(payment.status).toLowerCase();
 
@@ -2753,31 +2814,31 @@ async function loadManagerData() {
     });
 
     // Saved daily menus from the database.
-    savedMenus = menuResult.menus || [];
+    savedMenus = sortNewestFirst(menuResult.menus || [], ['menu_date', 'created_at']);
 
     // Student meal plans from the database.
     mealPlans = mealPlanResult.plans || [];
 
     // Student meal ratings and comments from the database.
-    mealRatings = reportResult.ratings || [];
+    mealRatings = sortNewestFirst(reportResult.ratings || [], ['created_at', 'meal_date']);
 
     // AI predictions from the database.
-    aiPredictions = predictionResult.predictions || [];
+    aiPredictions = sortNewestFirst(predictionResult.predictions || [], ['generated_at', 'created_at', 'target_date']);
 
     // Actual meals served.
     actualMealRecords = mealRecordResult.records || [];
 
     // Real gate entry and exit records.
-    gateRecords = gateEventResult.records || [];
+    gateRecords = sortNewestFirst(gateEventResult.records || [], ['occurred_at']);
 
     // Manager correction audit history.
-    gateAuditLogs = gateAuditResult.audit_logs || [];
+    gateAuditLogs = sortNewestFirst(gateAuditResult.audit_logs || [], ['created_at']);
 
     // Cleaning assignments from the database.
-    cleaningDuties = cleaningDutyResult.duties || [];
+    cleaningDuties = sortNewestFirst(cleaningDutyResult.duties || [], ['created_at', 'duty_date']);
 
     // Real student reports from the database.
-    state.issues = (issueResult.issues || []).map(issue => [
+    state.issues = sortNewestFirst(issueResult.issues || [], ['created_at']).map(issue => [
         issue.full_name || 'Student',
         issue.topic || 'Other',
         issue.message || '',
@@ -3067,6 +3128,14 @@ async function restoreManagerSession() {
 }
 
 app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;if(pages.includes(state.page)&&localStorage.getItem('smartmess_api_token')){localStorage.setItem('smartmess_manager_page',state.page);}render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
+const seeMoreAction = action.match(/^toggle-see-more-([a-z0-9-]+)$/);
+if (seeMoreAction) {
+    const listKey = seeMoreAction[1];
+    if (expandedDataLists.has(listKey)) expandedDataLists.delete(listKey);
+    else expandedDataLists.add(listKey);
+    render();
+    return;
+}
 if (action === 'retry-session') {
     await restoreManagerSession();
     return;
