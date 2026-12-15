@@ -3819,42 +3819,117 @@ app.addEventListener('submit', async e => {
   }
 
   
+  if (form.id === 'blockForm') {
+      const name = String(data.name || '').trim();
+      if (!name || name.length > 60) {
+          notice('Block name must contain 1 to 60 characters.');
+          return;
+      }
+      try {
+          await window.smartMessApi.request('/blocks', {
+              method: 'POST',
+              body: { name }
+          });
+          await loadManagerData();
+          render();
+          notice('Block created successfully.');
+      } catch (error) {
+          notice('Could not create block: ' + error.message);
+      }
+      return;
+  }
+
+  if (form.id === 'floorForm') {
+      const blockId = Number(data.block_id);
+      const name = String(data.name || '').trim();
+      if (!Number.isInteger(blockId) || blockId <= 0 || !name || name.length > 60) {
+          notice('Select a block and enter a valid floor name.');
+          return;
+      }
+      try {
+          await window.smartMessApi.request('/floors', {
+              method: 'POST',
+              body: { block_id: blockId, name }
+          });
+          await loadManagerData();
+          render();
+          notice('Floor created successfully.');
+      } catch (error) {
+          notice('Could not create floor: ' + error.message);
+      }
+      return;
+  }
+
+  if (form.id === 'locationForm') {
+      const membershipId = Number(data.membership_id);
+      const blockId = data.block_id ? Number(data.block_id) : null;
+      const floorId = data.floor_id ? Number(data.floor_id) : null;
+      if (!Number.isInteger(membershipId) || membershipId <= 0) {
+          notice('Please select a valid student.');
+          return;
+      }
+      if (floorId && !blockId) {
+          notice('Select a block before selecting a floor.');
+          return;
+      }
+      try {
+          await window.smartMessApi.request(`/members/${membershipId}/location`, {
+              method: 'POST',
+              body: { block_id: blockId, floor_id: floorId }
+          });
+          await loadManagerData();
+          state.selectedMemberId = membershipId;
+          locationEditMemberId = null;
+          render();
+          notice('Student block / floor assignment updated successfully.');
+      } catch (error) {
+          notice('Could not update student location: ' + error.message);
+      }
+      return;
+  }
+
   if (form.id === 'expenseForm') {
-    const amount = Number(d.amount);
+      const amount = Number(data.amount);
+      const scopeType = String(data.scope_type || 'mess');
+      if (!Number.isFinite(amount) || amount <= 0) {
+          notice('Please enter a valid expense amount.');
+          return;
+      }
+      if (!['mess', 'block', 'floor'].includes(scopeType)) {
+          notice('Please select a valid bill sharing area.');
+          return;
+      }
+      if (scopeType !== 'mess' && !data.block_id) {
+          notice('Please select a block for this bill.');
+          return;
+      }
+      if (scopeType === 'floor' && !data.floor_id) {
+          notice('Please select a floor for this bill.');
+          return;
+      }
 
-    if (!Number.isFinite(amount) || amount <= 0) {
-        notice('Please enter a valid expense amount.');
-        return;
-    }
+      try {
+          const result = await window.smartMessApi.request('/expenses', {
+              method: 'POST',
+              body: {
+                  expense_type: data.type,
+                  amount,
+                  bill_month: data.month,
+                  scope_type: scopeType,
+                  block_id: data.block_id || null,
+                  floor_id: data.floor_id || null
+              }
+          });
 
-    try {
-        const result = await window.smartMessApi.request(
-            '/expenses',
-            {
-                method: 'POST',
-                body: {
-                    expense_type: d.type,
-                    amount: amount,
-                    bill_month: d.month
-                }
-            }
-        );
-
-        await loadManagerData();
-
-        render();
-
-        notice(
-            `Expense added successfully! ` +
-            `${result.member_count} active members charged. ` +
-            `Average share: ${money(result.average_share)}.`
-        );
-
-    } catch (error) {
-        notice('Could not add expense: ' + error.message);
-    }
-
-    return;
+          await loadManagerData();
+          render();
+          notice(
+              `Expense added successfully! ${result.member_count} students charged in ${result.scope_label || 'the selected area'}. Average share: ${money(result.average_share)}.`
+          );
+      } catch (error) {
+          notice('Could not add expense: ' + error.message);
+      }
+      return;
   }
 
   if (form.id === 'menuForm') {
@@ -3957,9 +4032,23 @@ app.addEventListener('submit', async e => {
       const dutyDate = data.duty_date;
       const dutyName = data.duty_name.trim();
       const membershipId = Number(data.membership_id);
+      const scopeType = String(data.scope_type || 'mess');
 
       if (!dutyDate || !dutyName || !membershipId) {
           notice('Please complete all cleaning duty fields.');
+          return;
+      }
+
+      if (!['mess', 'block', 'floor'].includes(scopeType)) {
+          notice('Please select a valid cleaning area.');
+          return;
+      }
+      if (scopeType !== 'mess' && !data.block_id) {
+          notice('Please select a block for this cleaning duty.');
+          return;
+      }
+      if (scopeType === 'floor' && !data.floor_id) {
+          notice('Please select a floor for this cleaning duty.');
           return;
       }
 
@@ -3971,7 +4060,10 @@ app.addEventListener('submit', async e => {
                   body: {
                       duty_date: dutyDate,
                       duty_name: dutyName,
-                      membership_id: membershipId
+                      membership_id: membershipId,
+                      scope_type: scopeType,
+                      block_id: data.block_id || null,
+                      floor_id: data.floor_id || null
                   }
               }
           );
@@ -4083,7 +4175,60 @@ app.addEventListener('submit', async e => {
 });
 
 app.addEventListener('change', function(event) {
-    if (event.target && event.target.id === 'weeklyTemplateDay') {
+    const target = event.target;
+    if (!target) return;
+
+    if (target.id === 'expenseScopeType') {
+        expenseScopeType = target.value;
+        if (expenseScopeType === 'mess') {
+            expenseBlockId = '';
+            expenseFloorId = '';
+        }
+        render();
+        return;
+    }
+    if (target.id === 'expenseBlockId') {
+        expenseBlockId = target.value;
+        expenseFloorId = '';
+        render();
+        return;
+    }
+    if (target.id === 'expenseFloorId') {
+        expenseFloorId = target.value;
+        return;
+    }
+    if (target.id === 'dutyScopeType') {
+        cleaningScopeType = target.value;
+        if (cleaningScopeType === 'mess') {
+            cleaningBlockId = '';
+            cleaningFloorId = '';
+        }
+        render();
+        return;
+    }
+    if (target.id === 'dutyBlockId') {
+        cleaningBlockId = target.value;
+        cleaningFloorId = '';
+        render();
+        return;
+    }
+    if (target.id === 'dutyFloorId') {
+        cleaningFloorId = target.value;
+        render();
+        return;
+    }
+    if (target.id === 'memberLocationBlock') {
+        locationEditBlockId = target.value;
+        locationEditFloorId = '';
+        render();
+        return;
+    }
+    if (target.id === 'memberLocationFloor') {
+        locationEditFloorId = target.value;
+        return;
+    }
+
+    if (target.id === 'weeklyTemplateDay') {
         selectedTemplateDay = Number(event.target.value);
         render();
     }
