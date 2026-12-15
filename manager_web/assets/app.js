@@ -3023,12 +3023,111 @@ async function loadManagerMess() {
 }
 
 
-app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
-if (action === 'logout') {
-    if (!window.confirm('Are you sure you want to log out?')) {
+
+function renderSessionRestoreError(error) {
+    app.innerHTML = `
+        <div class="auth-shell">
+            <section class="auth-brand">
+                <div style="font-weight:800">SmartMess <span style="color:#8ed8bd">AI</span></div>
+                <div style="margin-top:auto">
+                    <h1>Manager portal</h1>
+                    <p>Your saved session could not be checked because the server is temporarily unavailable.</p>
+                </div>
+                <small>Students and guards use the mobile app.</small>
+            </section>
+            <section class="auth-form-area">
+                <div class="auth-card">
+                    <h2>Unable to restore session</h2>
+                    <p class="subtle">Check your internet connection and try again. Your saved login will be kept while the server is unavailable.</p>
+                    <p class="subtle">${esc(error?.message || 'Connection error')}</p>
+                    <button class="btn" type="button" data-action="retry-session" style="width:100%">
+                        Try again
+                    </button>
+                    <button class="btn outline" type="button" data-action="switch-account" style="width:100%;margin-top:10px">
+                        Use another account
+                    </button>
+                </div>
+            </section>
+        </div>
+    `;
+}
+
+async function restoreManagerSession() {
+    const savedToken = localStorage.getItem('smartmess_api_token');
+
+    if (!savedToken) {
+        state.page = 'login';
+        render();
         return;
     }
 
+    // Keep the transition silent; validate the saved session in the background.
+    app.innerHTML = `
+        <div role="status" aria-label="Loading manager portal"
+             style="min-height:100vh;display:grid;place-items:center">
+            <span style="width:28px;height:28px;border:3px solid #e6ece9;border-top-color:#0d352b;border-radius:50%;animation:smartMessSessionSpin .8s linear infinite"></span>
+        </div>
+        <style>@keyframes smartMessSessionSpin { to { transform: rotate(360deg); } }</style>
+    `;
+
+    try {
+        // Verify the saved token with the backend before opening the dashboard.
+        const result = await window.smartMessApi.request('/me');
+        const user = result.user;
+
+        if (!user || user.role !== 'manager') {
+            const error = new Error('This session does not belong to a manager account.');
+            error.status = 403;
+            throw error;
+        }
+
+        localStorage.setItem('smartmess_user', JSON.stringify(user));
+        state.manager = user.full_name || '';
+
+        const hasMess = await loadManagerMess();
+        const savedPage = localStorage.getItem('smartmess_manager_page');
+        state.page = hasMess && pages.includes(savedPage)
+            ? savedPage
+            : (hasMess ? 'Dashboard' : 'Manage mess');
+
+        if (hasMess) {
+            localStorage.setItem('smartmess_manager_page', state.page);
+        } else {
+            localStorage.setItem('smartmess_manager_page', 'Manage mess');
+        }
+
+        render();
+
+    } catch (error) {
+        if (error.status === 401 || error.status === 403) {
+            // Clear only a token that the API has confirmed is invalid or not a manager session.
+            window.smartMessApi.setToken(null);
+            localStorage.removeItem('smartmess_user');
+            localStorage.removeItem('smartmess_manager_page');
+            state.page = 'login';
+            render();
+            return;
+        }
+
+        // Keep the stored token if the API is temporarily unreachable.
+        renderSessionRestoreError(error);
+    }
+}
+
+app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;if(pages.includes(state.page)&&localStorage.getItem('smartmess_api_token')){localStorage.setItem('smartmess_manager_page',state.page);}render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
+if (action === 'retry-session') {
+    await restoreManagerSession();
+    return;
+}
+if (action === 'switch-account') {
+    window.smartMessApi.setToken(null);
+    localStorage.removeItem('smartmess_user');
+    localStorage.removeItem('smartmess_manager_page');
+    state.page = 'login';
+    render();
+    return;
+}
+if (action === 'logout') {
     try {
         // Invalidate this token on the server before clearing the browser session.
         await window.smartMessApi.request(
@@ -3041,6 +3140,7 @@ if (action === 'logout') {
     } finally {
         window.smartMessApi.setToken(null);
         localStorage.removeItem('smartmess_user');
+        localStorage.removeItem('smartmess_manager_page');
         window.location.reload();
     }
 
@@ -3480,14 +3580,9 @@ app.addEventListener('submit', async e => {
       const hasMess = await loadManagerMess();
 
       state.page = hasMess ? 'Dashboard' : 'Manage mess';
+      localStorage.setItem('smartmess_manager_page', state.page);
 
       render();
-
-      notice(
-        hasMess
-          ? 'Login successful! Your manager account is connected to the API.'
-          : 'Login successful! Create your mess to get started.'
-      );
 
     } catch (error) {
       notice('Login failed: ' + error.message);
@@ -3526,6 +3621,7 @@ app.addEventListener('submit', async e => {
       const hasMess = await loadManagerMess();
 
       state.page = hasMess ? 'Dashboard' : 'Manage mess';
+      localStorage.setItem('smartmess_manager_page', state.page);
 
       render();
 
@@ -3873,4 +3969,4 @@ app.addEventListener('change', function(event) {
     }
 });
 
-render();
+restoreManagerSession();
