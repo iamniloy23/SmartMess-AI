@@ -258,6 +258,11 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
                 $pdo->exec("ALTER TABLE mess_floors DROP FOREIGN KEY {$safeConstraintName}");
             }
         }
+        // Keep the mess_id foreign key supported when replacing the old
+        // unique (mess_id, name) index with the new (floor_id, name) index.
+        if (!location_index_exists($pdo, 'mess_blocks', 'idx_mess_blocks_mess_id')) {
+            $pdo->exec('ALTER TABLE mess_blocks ADD INDEX idx_mess_blocks_mess_id (mess_id)');
+        }
         if (location_index_exists($pdo, 'mess_blocks', 'uniq_mess_block_name')) {
             $pdo->exec('ALTER TABLE mess_blocks DROP INDEX uniq_mess_block_name');
         }
