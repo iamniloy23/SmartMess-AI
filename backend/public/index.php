@@ -111,13 +111,27 @@ try {
         ]);
     }
     if ($method === 'POST' && $path === '/staff') {
-        $u=auth_user(['manager']);require_fields($data,['staff_role','full_name','staff_code','password']);
-        if(!in_array($data['staff_role'],['guard','kitchen'],true))json_response(['error'=>'staff_role must be guard or kitchen'],422);
-        $mess=manager_mess((int)$u['id']);$pdo=db();$pdo->beginTransaction();
-        $pdo->prepare('INSERT INTO users (role,full_name,login_id,password_hash) VALUES (?,?,?,?)')->execute([$data['staff_role'],$data['full_name'],$data['staff_code'],password_hash($data['password'],PASSWORD_DEFAULT)]);
-        $staffId=(int)$pdo->lastInsertId();
-        $pdo->prepare('INSERT INTO mess_staff (mess_id,user_id,staff_role,staff_code,created_by) VALUES (?,?,?,?,?)')->execute([$mess['id'],$staffId,$data['staff_role'],$data['staff_code'],$u['id']]);
-        $pdo->commit();json_response(['user_id'=>$staffId,'staff_code'=>$data['staff_code'],'role'=>$data['staff_role']],201);
+        $u = auth_user(['manager']);
+        require_fields($data, ['full_name', 'staff_code', 'password']);
+        if (isset($data['staff_role']) && $data['staff_role'] !== 'guard') {
+            json_response(['error' => 'Only security guard accounts can be created here.'], 422);
+        }
+
+        $mess = manager_mess((int)$u['id']);
+        $pdo = db();
+        $pdo->beginTransaction();
+        $pdo->prepare('INSERT INTO users (role,full_name,login_id,password_hash) VALUES (?,?,?,?)')
+            ->execute(['guard', $data['full_name'], $data['staff_code'], password_hash($data['password'], PASSWORD_DEFAULT)]);
+        $guardId = (int)$pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO mess_staff (mess_id,user_id,staff_role,staff_code,created_by) VALUES (?,?,?,?,?)')
+            ->execute([$mess['id'], $guardId, 'guard', $data['staff_code'], $u['id']]);
+        $pdo->commit();
+
+        json_response([
+            'user_id' => $guardId,
+            'staff_code' => $data['staff_code'],
+            'role' => 'guard'
+        ], 201);
     }
         // List staff members belonging to the authenticated manager's mess.
     if ($method === 'GET' && $path === '/staff') {
@@ -135,7 +149,7 @@ try {
                 u.login_id
              FROM mess_staff ms
              JOIN users u ON u.id = ms.user_id
-             WHERE ms.mess_id = ?
+             WHERE ms.mess_id = ? AND ms.staff_role = "guard"
              ORDER BY ms.created_at DESC'
         );
 
