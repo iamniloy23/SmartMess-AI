@@ -3098,14 +3098,14 @@ function renderSessionRestoreError(error) {
                 <div style="font-weight:800">SmartMess <span style="color:#8ed8bd">AI</span></div>
                 <div style="margin-top:auto">
                     <h1>Manager portal</h1>
-                    <p>Your saved session could not be checked because the server is temporarily unavailable.</p>
+                    <p>Your manager session is saved, but the dashboard could not load its required data.</p>
                 </div>
                 <small>Students and guards use the mobile app.</small>
             </section>
             <section class="auth-form-area">
                 <div class="auth-card">
-                    <h2>Unable to restore session</h2>
-                    <p class="subtle">Check your internet connection and try again. Your saved login will be kept while the server is unavailable.</p>
+                    <h2>Dashboard unavailable</h2>
+                    <p class="subtle">Your login was accepted, but the dashboard data could not be loaded. Check the server status and try again. Your saved login will be kept.</p>
                     <p class="subtle">${esc(error?.message || 'Connection error')}</p>
                     <button class="btn" type="button" data-action="retry-session" style="width:100%">
                         Try again
@@ -3653,8 +3653,11 @@ app.addEventListener('submit', async e => {
 
   // MANAGER LOGIN
   if (form.id === 'loginForm') {
+    let result;
+
+    // Keep authentication errors separate from later dashboard data errors.
     try {
-      const result = await window.smartMessApi.request(
+      result = await window.smartMessApi.request(
         '/auth/login',
         {
           method: 'POST',
@@ -3664,27 +3667,28 @@ app.addEventListener('submit', async e => {
           }
         }
       );
+    } catch (error) {
+      notice('Login failed: ' + error.message);
+      return;
+    }
 
-      // Save the authentication token.
-      window.smartMessApi.setToken(result.token);
+    // Authentication succeeded. Save the session before loading dashboard data.
+    window.smartMessApi.setToken(result.token);
+    localStorage.setItem(
+      'smartmess_user',
+      JSON.stringify(result.user)
+    );
+    state.manager = result.user.full_name;
 
-      // Save the user information.
-      localStorage.setItem(
-        'smartmess_user',
-        JSON.stringify(result.user)
-      );
-
-      state.manager = result.user.full_name;
-
+    try {
       const hasMess = await loadManagerMess();
 
       state.page = hasMess ? 'Dashboard' : 'Manage mess';
       localStorage.setItem('smartmess_manager_page', state.page);
-
       render();
-
     } catch (error) {
-      notice('Login failed: ' + error.message);
+      console.error('Login succeeded, but dashboard data could not be loaded:', error);
+      renderSessionRestoreError(error);
     }
 
     return;
