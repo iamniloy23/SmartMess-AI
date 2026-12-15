@@ -237,3 +237,17 @@ CREATE TABLE audit_logs (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (actor_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
+
+CREATE TABLE weekly_menu_templates (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mess_id BIGINT UNSIGNED NOT NULL,
+  weekday TINYINT UNSIGNED NOT NULL COMMENT '0 = Sunday, 6 = Saturday',
+  breakfast TEXT NULL,
+  lunch TEXT NULL,
+  dinner TEXT NULL,
+  updated_by BIGINT UNSIGNED NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_mess_weekday_menu (mess_id,weekday),
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+  FOREIGN KEY (updated_by) REFERENCES users(id)
+) ENGINE=InnoDB;

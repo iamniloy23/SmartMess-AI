@@ -12,6 +12,24 @@ $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/';
 $path = preg_replace('#^/api#', '', rtrim($path, '/')) ?: '/';
 $data = request_data();
 
+function ensure_weekly_menu_templates_table(): void {
+    db()->exec(
+        'CREATE TABLE IF NOT EXISTS weekly_menu_templates (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            mess_id BIGINT UNSIGNED NOT NULL,
+            weekday TINYINT UNSIGNED NOT NULL,
+            breakfast TEXT NULL,
+            lunch TEXT NULL,
+            dinner TEXT NULL,
+            updated_by BIGINT UNSIGNED NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uniq_mess_weekday_menu (mess_id, weekday),
+            FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+            FOREIGN KEY (updated_by) REFERENCES users(id)
+        ) ENGINE=InnoDB'
+    );
+}
+
 try {
     if ($method === 'GET' && $path === '/health') json_response(['ok'=>true,'service'=>'SmartMess AI API']);
 
@@ -998,10 +1016,60 @@ try {
     if ($method === 'POST' && $path === '/menus') {
         $u=auth_user(['manager']);$mess=manager_mess((int)$u['id']);require_fields($data,['menu_date']);$stmt=db()->prepare('INSERT INTO menus (mess_id,menu_date,breakfast,lunch,dinner,updated_by) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE breakfast=VALUES(breakfast),lunch=VALUES(lunch),dinner=VALUES(dinner),updated_by=VALUES(updated_by)');$stmt->execute([$mess['id'],$data['menu_date'],$data['breakfast']??'',$data['lunch']??'',$data['dinner']??'',$u['id']]);json_response(['ok'=>true]);
     }
+    if ($method === 'POST' && $path === '/menu-templates') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['weekday']);
+
+        $weekday = filter_var($data['weekday'], FILTER_VALIDATE_INT);
+        if ($weekday === false || $weekday < 0 || $weekday > 6) {
+            json_response(['error' => 'Weekday must be between 0 (Sunday) and 6 (Saturday).'], 422);
+        }
+
+        $meals = [];
+        foreach (['breakfast', 'lunch', 'dinner'] as $field) {
+            $value = trim((string)($data[$field] ?? ''));
+            if (strlen($value) > 5000) {
+                json_response(['error' => ucfirst($field) . ' must be 5,000 characters or fewer.'], 422);
+            }
+            $meals[] = $value;
+        }
+
+        ensure_weekly_menu_templates_table();
+        $stmt = db()->prepare(
+            'INSERT INTO weekly_menu_templates
+                (mess_id, weekday, breakfast, lunch, dinner, updated_by)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                breakfast = VALUES(breakfast),
+                lunch = VALUES(lunch),
+                dinner = VALUES(dinner),
+                updated_by = VALUES(updated_by)'
+        );
+        $stmt->execute([$mess['id'], $weekday, $meals[0], $meals[1], $meals[2], $u['id']]);
+
+        json_response(['ok' => true]);
+    }
     if ($method === 'GET' && $path === '/menus') {
         $u=auth_user();$mm=active_membership((int)$u['id']);
-        if($u['role']==='manager')$mess=manager_mess((int)$u['id']);elseif($mm)$mess=['id'=>$mm['mess_id']];else json_response(['menus'=>[]]);
-        $stmt=db()->prepare('SELECT menu_date,breakfast,lunch,dinner FROM menus WHERE mess_id=? ORDER BY menu_date DESC');$stmt->execute([$mess['id']]);json_response(['menus'=>$stmt->fetchAll()]);
+        if($u['role']==='manager')$mess=manager_mess((int)$u['id']);elseif($mm)$mess=['id'=>$mm['mess_id']];else json_response(['menus'=>[],'weekly_templates'=>[]]);
+
+        ensure_weekly_menu_templates_table();
+
+        $stmt=db()->prepare('SELECT menu_date,breakfast,lunch,dinner FROM menus WHERE mess_id=? ORDER BY menu_date DESC');
+        $stmt->execute([$mess['id']]);
+        $templateStmt = db()->prepare(
+            'SELECT weekday, breakfast, lunch, dinner, updated_at
+             FROM weekly_menu_templates
+             WHERE mess_id = ?
+             ORDER BY weekday ASC'
+        );
+        $templateStmt->execute([$mess['id']]);
+
+        json_response([
+            'menus' => $stmt->fetchAll(),
+            'weekly_templates' => $templateStmt->fetchAll()
+        ]);
     }
     if ($method === 'GET' && $path === '/cleaning-duties') {
         $u=auth_user();$mm=active_membership((int)$u['id']);
