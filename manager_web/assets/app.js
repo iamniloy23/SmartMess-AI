@@ -945,8 +945,7 @@ function bills() {
                         </tbody>
                     </table>
                 </div>
-            </section>
-        </div>
+        </section>
 
         <section class="card" style="margin-top:14px">
             <h2>All expense history</h2>
@@ -1186,13 +1185,7 @@ function guardManagement() {
     return shell(
         'Guard Management',
         `
-        <div class="grid two">
-            <div class="card">
-                <div class="stat-label">Total security guards</div>
-                <div class="stat-value">${guards.length}</div>
-            </div>
-
-            <section class="card">
+        <section class="card">
                 <h2>Create Guard Account</h2>
 
                 <p class="subtle">
