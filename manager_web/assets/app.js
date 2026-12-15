@@ -1932,7 +1932,7 @@ function downloadMonthlyReport(reportType, month) {
         fileLabel = 'expense';
         headers = [
             'Record type', 'Report month', 'Student', 'Login ID',
-            'Current membership status', 'Expense category', 'Amount',
+            'Current membership status', 'Expense category', 'Sharing area', 'Amount',
             'Allocated total', 'Member count', 'Payment method',
             'Transaction reference', 'Status', 'Recorded at'
         ];
@@ -1941,8 +1941,9 @@ function downloadMonthlyReport(reportType, month) {
             .filter(expense => reportMonthKey(expense[2]) === month)
             .forEach(expense => rows.push([
                 'Shared expense', month, '', '', '', expense[0] || '',
-                Number(expense[1] || 0), Number(expense[3] || 0),
-                Number(expense[4] || 0), '', '', '', expense[6] || ''
+                expense[7] || 'Whole mess', Number(expense[1] || 0),
+                Number(expense[3] || 0), Number(expense[4] || 0), '', '', '',
+                expense[6] || ''
             ]));
 
         (expenseShares || [])
@@ -1950,14 +1951,15 @@ function downloadMonthlyReport(reportType, month) {
             .forEach(share => rows.push([
                 'Member share', month, share.full_name || '', share.login_id || '',
                 share.membership_status || '', share.expense_type || '',
-                Number(share.share_amount || 0), '', '', '', '', '', ''
+                share.scope_label || 'Whole mess', Number(share.share_amount || 0),
+                '', '', '', '', '', ''
             ]));
 
         (state.expensePayments || [])
             .filter(payment => reportMonthKey(payment[2]) === month)
             .forEach(payment => rows.push([
                 'Member bill payment', month, payment[0] || '', payment[1] || '',
-                '', '', Number(payment[3] || 0), '', '', payment[4] || '',
+                '', '', '', Number(payment[3] || 0), '', '', payment[4] || '',
                 payment[5] || '', payment[6] || '', payment[8] || ''
             ]));
     }
