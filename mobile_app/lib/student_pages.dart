@@ -3585,6 +3585,15 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
                   ),
                   const SizedBox(height: 5),
                   Text(
+                    'Area: ${duty['scope_label']?.toString() ?? 'Whole mess'}',
+                    style: const TextStyle(
+                      color: smGreen,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
                     assignedName.isEmpty
                         ? 'Not assigned'
                         : 'Assigned to: $assignedName',
