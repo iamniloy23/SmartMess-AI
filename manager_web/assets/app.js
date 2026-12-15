@@ -81,6 +81,66 @@ const pages=[
 ];
 function pill(text,kind='green'){return `<span class="pill ${kind}">${esc(text)}</span>`}
 function button(text,action,cls=''){return `<button class="btn ${cls}" data-action="${action}">${text}</button>`}
+
+// Shared See more / See less controls for long manager-page lists.
+let expandedDataLists = new Set();
+const DEFAULT_VISIBLE_ROWS = 3;
+
+function sortNewestFirst(items, dateKeys) {
+    return [...(Array.isArray(items) ? items : [])].sort((a, b) => {
+        const timestamp = item => {
+            for (const key of dateKeys) {
+                if (!item || !item[key]) continue;
+                const value = String(item[key]).trim();
+                const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value)
+                    ? new Date(`${value}T00:00:00`).getTime()
+                    : parseApiTimestamp(value).getTime();
+                if (Number.isFinite(parsed)) return parsed;
+            }
+            return 0;
+        };
+        return timestamp(b) - timestamp(a);
+    });
+}
+
+function seeMoreControl(key, total, limit = DEFAULT_VISIBLE_ROWS) {
+    if (total <= limit) return '';
+    const expanded = expandedDataLists.has(key);
+    const remaining = Math.max(0, total - limit);
+    return `
+        <div class="see-more-control">
+            <button
+                type="button"
+                class="btn outline small"
+                data-action="toggle-see-more-${key}"
+                aria-expanded="${expanded ? 'true' : 'false'}"
+            >${expanded ? 'See less' : `See more (${remaining} more)`}</button>
+        </div>
+    `;
+}
+
+function renderLimitedItems(items, key, renderItem, limit = DEFAULT_VISIBLE_ROWS) {
+    const list = Array.isArray(items) ? items : [];
+    const visible = expandedDataLists.has(key) ? list : list.slice(0, limit);
+    return `
+        <div class="see-more-items">
+            ${visible.map(renderItem).join('')}
+        </div>
+        ${seeMoreControl(key, list.length, limit)}
+    `;
+}
+
+function renderLimitedTableRows(items, key, renderRow, colSpan, emptyRow, limit = DEFAULT_VISIBLE_ROWS) {
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return emptyRow || '';
+    const visible = expandedDataLists.has(key) ? list : list.slice(0, limit);
+    const control = seeMoreControl(key, list.length, limit);
+    return `
+        ${visible.map(renderRow).join('')}
+        ${control ? `<tr class="see-more-table-row"><td colspan="${colSpan}">${control}</td></tr>` : ''}
+    `;
+}
+
 function sidebar(){return `<aside class="sidebar"><div class="brand">SmartMess <span style="color:#8ed8bd">AI</span></div><nav class="nav">${pages.map(p=>`<button data-page="${p}" class="${state.page===p?'active':''}">${p}</button>`).join('')}</nav><div class="side-foot">
     Manager portal · Connected
     <br>
@@ -326,53 +386,69 @@ function dashboard() {
     const predictionsAvailable = mealStats.filter(meal => meal.hasPrediction).length;
 
     // Join request approvals.
-    const requestRows = pendingRequests.map((request, index) => `
-        <div class="rowline">
-            <div>
-                <strong>New join request</strong>
-                <div class="subtle">${esc(request[0])} · ${esc(request[1])}</div>
-            </div>
-            <div class="actions">
-                ${button('Approve', `approve-request-${index}`, 'small')}
-                ${button('Reject', `reject-request-${index}`, 'small outline')}
-            </div>
-        </div>
-    `).join('');
-
-    // Rent payment approvals.
-    const rentRows = pendingRentPayments.map(payment => `
-        <div class="rowline">
-            <div>
-                <strong>Rent payment</strong>
-                <div class="subtle">
-                    ${esc(payment[0])} · ${money(payment[2])} · ${esc(payment[3])} · ${esc(payment[1])}
+    const approvalItems = [
+        ...pendingRequests.map((request, index) => ({
+            timestamp: request[3],
+            html: `
+                <div class="rowline">
+                    <div>
+                        <strong>New join request</strong>
+                        <div class="subtle">${esc(request[0])} · ${esc(request[1])}</div>
+                    </div>
+                    <div class="actions">
+                        ${button('Approve', `approve-request-${index}`, 'small')}
+                        ${button('Reject', `reject-request-${index}`, 'small outline')}
+                    </div>
                 </div>
-            </div>
-            <div class="actions">
-                ${button('Approve', `approve-payment-${payment[6]}`, 'small')}
-                ${button('Reject', `reject-payment-${payment[6]}`, 'small outline')}
-            </div>
-        </div>
-    `).join('');
-
-    // Shared bill payment approvals.
-    const billRows = pendingBillPayments.map(payment => `
-        <div class="rowline">
-            <div>
-                <strong>Shared bill payment</strong>
-                <div class="subtle">
-                    ${esc(payment[0])} · ${money(payment[3])} · ${esc(payment[4])} · ${esc(payment[2])}
-                    <br>Reference: ${esc(payment[5])}
+            `
+        })),
+        ...pendingRentPayments.map(payment => ({
+            timestamp: payment[7],
+            html: `
+                <div class="rowline">
+                    <div>
+                        <strong>Rent payment</strong>
+                        <div class="subtle">
+                            ${esc(payment[0])} · ${money(payment[2])} · ${esc(payment[3])} · ${esc(payment[1])}
+                        </div>
+                    </div>
+                    <div class="actions">
+                        ${button('Approve', `approve-payment-${payment[6]}`, 'small')}
+                        ${button('Reject', `reject-payment-${payment[6]}`, 'small outline')}
+                    </div>
                 </div>
-            </div>
-            <div class="actions">
-                ${button('Approve', `approve-expense-payment-${payment[7]}`, 'small')}
-                ${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}
-            </div>
-        </div>
-    `).join('');
+            `
+        })),
+        ...pendingBillPayments.map(payment => ({
+            timestamp: payment[8],
+            html: `
+                <div class="rowline">
+                    <div>
+                        <strong>Shared bill payment</strong>
+                        <div class="subtle">
+                            ${esc(payment[0])} · ${money(payment[3])} · ${esc(payment[4])} · ${esc(payment[2])}
+                            <br>Reference: ${esc(payment[5])}
+                        </div>
+                    </div>
+                    <div class="actions">
+                        ${button('Approve', `approve-expense-payment-${payment[7]}`, 'small')}
+                        ${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}
+                    </div>
+                </div>
+            `
+        }))
+    ].sort((a, b) => {
+        const getTime = item => {
+            if (!item.timestamp) return 0;
+            const time = parseApiTimestamp(item.timestamp).getTime();
+            return Number.isFinite(time) ? time : 0;
+        };
+        return getTime(b) - getTime(a);
+    });
 
-    const approvalRows = requestRows + rentRows + billRows;
+    const approvalRows = approvalItems.length
+        ? renderLimitedItems(approvalItems, 'dashboard-approvals', item => item.html)
+        : '<div class="empty">No pending approvals.</div>';
 
     const demandRows = mealStats.map(meal => `
         <div class="forecast-item">
@@ -401,7 +477,8 @@ function dashboard() {
         </div>
     `).join('');
 
-    const activityRows = (recentActivities || []).slice(0, 6).map(activity => {
+    const activityRows = (recentActivities || []).length
+        ? renderLimitedItems(recentActivities, 'dashboard-activity', activity => {
         const elapsed = Math.max(0, Date.now() - activity.date.getTime());
         let timeLabel;
         if (elapsed < 60 * 1000) {
@@ -425,7 +502,8 @@ function dashboard() {
                 <small class="subtle">${esc(timeLabel)}</small>
             </div>
         `;
-    }).join('');
+        })
+        : '<div class="empty">No recent database activity has been recorded yet.</div>';
 
     return shell(
         'Dashboard',
@@ -631,8 +709,10 @@ function members() {
         });
     }
 
-    const rows = memberList.length
-        ? memberList.map(member => `
+    const rows = renderLimitedTableRows(
+        memberList,
+        'members-table',
+        member => `
             <tr>
                 <td><strong>${esc(member[0])}</strong></td>
                 <td>${esc(member[1])}</td>
@@ -653,8 +733,10 @@ function members() {
                     </div>
                 </td>
             </tr>
-        `).join('')
-        : '<tr><td colspan="6" style="text-align:center">No members found.</td></tr>';
+        `,
+        6,
+        '<tr><td colspan="6" style="text-align:center">No members found.</td></tr>'
+    );
 
     const details = selected
         ? `
@@ -711,17 +793,19 @@ function members() {
         `
         : '<div class="empty">Select a student to view their details.</div>';
 
-    const requests = state.requests.length
-        ? state.requests.map((request, index) => `
-            <div class="rowline">
-                <span>${esc(request[0])} · ${esc(request[1])}</span>
-                <div class="actions">
-                    ${button('Approve', `approve-request-${index}`, 'small')}
-                    ${button('Reject', `reject-request-${index}`, 'small outline')}
-                </div>
+    const requestRows = state.requests.map((request, index) => `
+        <div class="rowline">
+            <span>${esc(request[0])} · ${esc(request[1])}</span>
+            <div class="actions">
+                ${button('Approve', `approve-request-${index}`, 'small')}
+                ${button('Reject', `reject-request-${index}`, 'small outline')}
             </div>
-        `).join('')
+        </div>
+    `);
+    const requests = state.requests.length
+        ? renderLimitedItems(requestRows, 'members-join-requests', item => item)
         : '<div class="empty">No pending requests.</div>';
+
 
     return shell('Members', `
         <section class="card">
@@ -765,6 +849,36 @@ function rents() {
         .filter(payment => payment[5] === 'Approved')
         .reduce((sum, payment) => sum + payment[2], 0);
 
+    const paymentRows = renderLimitedTableRows(
+        state.payments,
+        'rent-payment-submissions',
+        p => `
+            <tr>
+                <td>${esc(p[0])}</td>
+                <td>${esc(p[1])}</td>
+                <td>${money(p[2])}</td>
+                <td>${esc(p[3])}</td>
+                <td>${esc(p[4])}</td>
+                <td>
+                    ${pill(
+                        p[5],
+                        p[5] === 'Approved' ? 'green' : p[5] === 'Rejected' ? 'red' : 'amber'
+                    )}
+                </td>
+                <td>
+                    ${p[5] === 'Submitted'
+                        ? `<div class="actions">
+                            ${button('Approve', `approve-payment-${p[6]}`, 'small')}
+                            ${button('Reject', `reject-payment-${p[6]}`, 'small outline')}
+                        </div>`
+                        : '—'}
+                </td>
+            </tr>
+        `,
+        7,
+        '<tr><td colspan="7">No payment submissions yet.</td></tr>'
+    );
+
     return shell(
         'Rent & payments',
         `
@@ -798,52 +912,8 @@ function rents() {
                     </thead>
 
                     <tbody>
-                        ${
-                            state.payments.length
-                            ?
-                            state.payments.map(p => `
-                                <tr>
-                                    <td>${esc(p[0])}</td>
-                                    <td>${esc(p[1])}</td>
-                                    <td>${money(p[2])}</td>
-                                    <td>${esc(p[3])}</td>
-                                    <td>${esc(p[4])}</td>
-                                    <td>
-                                        ${pill(
-                                            p[5],
-                                            p[5] === 'Approved'
-                                                ? 'green'
-                                                : p[5] === 'Rejected'
-                                                    ? 'red'
-                                                    : 'amber'
-                                        )}
-                                    </td>
-                                    <td>
-                                        ${
-                                            p[5] === 'Submitted'
-                                            ?
-                                            `<div class="actions">
-                                                ${button(
-                                                    'Approve',
-                                                    `approve-payment-${p[6]}`,
-                                                    'small'
-                                                )}
-                                                ${button(
-                                                    'Reject',
-                                                    `reject-payment-${p[6]}`,
-                                                    'small outline'
-                                                )}
-                                            </div>`
-                                            :
-                                            '—'
-                                        }
-                                    </td>
-                                </tr>
-                            `).join('')
-                            :
-                            '<tr><td colspan="7">No payment submissions yet.</td></tr>'
-                        }
-                    </tbody>
+                        ${paymentRows}
+                                        </tbody>
                 </table>
             </div>
 
@@ -874,6 +944,64 @@ function bills() {
     );
 
     const billPayments = state.expensePayments || [];
+
+    const currentExpenseRows = renderLimitedTableRows(
+        currentExpenses,
+        'shared-bill-current-month',
+        expense => `
+            <tr>
+                <td>${esc(expense[0])}</td>
+                <td>${money(expense[1])}</td>
+                <td>${expense[4]}</td>
+            </tr>
+        `,
+        3,
+        '<tr><td colspan="3">No expenses yet.</td></tr>'
+    );
+
+    const expenseHistoryRows = renderLimitedTableRows(
+        state.expenses,
+        'shared-bill-history',
+        expense => `
+            <tr>
+                <td>${esc(expense[2])}</td>
+                <td>${esc(expense[0])}</td>
+                <td>${money(expense[1])}</td>
+                <td>${expense[4]}</td>
+            </tr>
+        `,
+        4,
+        '<tr><td colspan="4">No expense history.</td></tr>'
+    );
+
+    const billPaymentRows = renderLimitedTableRows(
+        billPayments,
+        'shared-bill-payments',
+        payment => `
+            <tr>
+                <td>${esc(payment[0])}</td>
+                <td>${esc(payment[1])}</td>
+                <td>${esc(payment[2])}</td>
+                <td>${money(payment[3])}</td>
+                <td>${esc(payment[4])}</td>
+                <td>${esc(payment[5])}</td>
+                <td>${pill(
+                    payment[6],
+                    payment[6] === 'Approved' ? 'green' : payment[6] === 'Rejected' ? 'red' : 'amber'
+                )}</td>
+                <td>
+                    ${payment[6] === 'Submitted'
+                        ? `<div class="actions">
+                            ${button('Approve', `approve-expense-payment-${payment[7]}`, 'small')}
+                            ${button('Reject', `reject-expense-payment-${payment[7]}`, 'small outline')}
+                        </div>`
+                        : '—'}
+                </td>
+            </tr>
+        `,
+        8,
+        '<tr><td colspan="8">No shared bill payments yet.</td></tr>'
+    );
 
     return shell(
         'Shared bills',
@@ -931,18 +1059,8 @@ function bills() {
                         </thead>
 
                         <tbody>
-                            ${
-                                currentExpenses.length
-                                ? currentExpenses.map(expense => `
-                                    <tr>
-                                        <td>${esc(expense[0])}</td>
-                                        <td>${money(expense[1])}</td>
-                                        <td>${expense[4]}</td>
-                                    </tr>
-                                `).join('')
-                                : '<tr><td colspan="3">No expenses yet.</td></tr>'
-                            }
-                        </tbody>
+${currentExpenseRows}
+                    </tbody>
                     </table>
                 </div>
         </section>
@@ -962,18 +1080,7 @@ function bills() {
                     </thead>
 
                     <tbody>
-                        ${
-                            state.expenses.length
-                            ? state.expenses.map(expense => `
-                                <tr>
-                                    <td>${esc(expense[2])}</td>
-                                    <td>${esc(expense[0])}</td>
-                                    <td>${money(expense[1])}</td>
-                                    <td>${expense[4]}</td>
-                                </tr>
-                            `).join('')
-                            : '<tr><td colspan="4">No expense history.</td></tr>'
-                        }
+${expenseHistoryRows}
                     </tbody>
                 </table>
             </div>
@@ -1002,48 +1109,7 @@ function bills() {
                     </thead>
 
                     <tbody>
-                        ${
-                            billPayments.length
-                            ? billPayments.map(payment => `
-                                <tr>
-                                    <td>${esc(payment[0])}</td>
-                                    <td>${esc(payment[1])}</td>
-                                    <td>${esc(payment[2])}</td>
-                                    <td>${money(payment[3])}</td>
-                                    <td>${esc(payment[4])}</td>
-                                    <td>${esc(payment[5])}</td>
-                                    <td>
-                                        ${pill(
-                                            payment[6],
-                                            payment[6] === 'Approved'
-                                                ? 'green'
-                                                : payment[6] === 'Rejected'
-                                                    ? 'red'
-                                                    : 'amber'
-                                        )}
-                                    </td>
-                                    <td>
-                                        ${
-                                            payment[6] === 'Submitted'
-                                            ? `<div class="actions">
-                                                ${button(
-                                                    'Approve',
-                                                    `approve-expense-payment-${payment[7]}`,
-                                                    'small'
-                                                )}
-                                                ${button(
-                                                    'Reject',
-                                                    `reject-expense-payment-${payment[7]}`,
-                                                    'small outline'
-                                                )}
-                                            </div>`
-                                            : '—'
-                                        }
-                                    </td>
-                                </tr>
-                            `).join('')
-                            : '<tr><td colspan="8">No shared bill payments yet.</td></tr>'
-                        }
+${billPaymentRows}
                     </tbody>
                 </table>
             </div>
@@ -1056,16 +1122,20 @@ function meals() {
     const selectedMenu =
         savedMenus.find(menu => menu.menu_date === menuDate) || {};
 
-    const historyRows = savedMenus.length
-        ? savedMenus.map(menu => `
+    const historyRows = renderLimitedTableRows(
+        savedMenus,
+        'saved-menu-history',
+        menu => `
             <tr>
                 <td>${esc(menu.menu_date)}</td>
                 <td>${esc(menu.breakfast || '—')}</td>
                 <td>${esc(menu.lunch || '—')}</td>
                 <td>${esc(menu.dinner || '—')}</td>
             </tr>
-        `).join('')
-        : '<tr><td colspan="4">No menus saved yet.</td></tr>';
+        `,
+        4,
+        '<tr><td colspan="4">No menus saved yet.</td></tr>'
+    );
 
     return shell('Meals & menu', `
         <div class="grid stats">
@@ -1164,23 +1234,19 @@ function guardManagement() {
         staff => staff.staff_role === 'guard'
     );
 
-    const guardRows = guards.length
-        ? guards.map(guard => {
-            return `
-                <tr>
-                    <td><strong>${esc(guard.full_name)}</strong></td>
-                    <td>${esc(guard.staff_code)}</td>
-                    <td>${esc(String(guard.created_at || '').slice(0, 10) || '—')}</td>
-                </tr>
-            `;
-        }).join('')
-        : `
+    const guardRows = renderLimitedTableRows(
+        guards,
+        'guard-account-list',
+        guard => `
             <tr>
-                <td colspan="3" style="text-align:center">
-                    No guard accounts created yet.
-                </td>
+                <td><strong>${esc(guard.full_name)}</strong></td>
+                <td>${esc(guard.staff_code)}</td>
+                <td>${esc(String(guard.created_at || '').slice(0, 10) || '—')}</td>
             </tr>
-        `;
+        `,
+        3,
+        '<tr><td colspan="3" style="text-align:center">No guard accounts created yet.</td></tr>'
+    );
 
     return shell(
         'Guard Management',
@@ -1267,26 +1333,22 @@ function cleaning() {
         member => member[4] === 'Active'
     );
 
-    const dutyRows = cleaningDuties.length
-        ? cleaningDuties.map(duty => {
+    const dutyRows = renderLimitedTableRows(
+        cleaningDuties,
+        'cleaning-assignments',
+        duty => {
             const date = String(duty.duty_date || '').slice(0, 10);
-
             const displayDate = date
-                ? new Date(`${date}T00:00:00`).toLocaleDateString(
-                    'en-GB',
-                    {
-                        weekday: 'short',
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric'
-                    }
-                )
+                ? new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', {
+                    weekday: 'short',
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric'
+                })
                 : '—';
-
             const student = activeMembers.find(
                 member => Number(member[5]) === Number(duty.membership_id)
             );
-
             return `
                 <tr>
                     <td>${esc(displayDate)}</td>
@@ -1295,14 +1357,10 @@ function cleaning() {
                     <td>${esc(student?.[1] || '—')}</td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="4" style="text-align:center;padding:20px">
-                    No cleaning duties assigned yet.
-                </td>
-            </tr>
-        `;
+        },
+        4,
+        '<tr><td colspan="4" style="text-align:center;padding:20px">No cleaning duties assigned yet.</td></tr>'
+    );
 
     const memberOptions = activeMembers.map(member => `
         <option value="${Number(member[5])}">
@@ -1482,72 +1540,41 @@ function entryExit() {
         }
     }
 
-    const recordRows = records.length
-        ? records.map(record => `
+    const recordRows = renderLimitedTableRows(
+        records,
+        'gate-entry-exit-records',
+        record => `
             <tr>
                 <td>${esc(formatGateTime(record.occurred_at))}</td>
-
-                <td>
-                    <strong>${esc(record.student_name || 'Unknown')}</strong>
-                </td>
-
-                <td>
-                    ${pill(
-                        record.event_type,
-                        record.event_type === 'ENTRY' ? 'green' : 'amber'
-                    )}
-                </td>
-
+                <td><strong>${esc(record.student_name || 'Unknown')}</strong></td>
+                <td>${pill(record.event_type, record.event_type === 'ENTRY' ? 'green' : 'amber')}</td>
                 <td>${esc(record.guard_name || 'Unknown guard')}</td>
-
-                <td>
-                    ${
-                        record.corrected_at
-                            ? pill('Corrected', 'amber')
-                            : pill('Original', 'green')
-                    }
-                </td>
-
+                <td>${record.corrected_at ? pill('Corrected', 'amber') : pill('Original', 'green')}</td>
             </tr>
-        `).join('')
-        : `
-            <tr>
-                <td colspan="5" style="text-align:center;padding:20px">
-                    No entry or exit records have been submitted yet.
-                </td>
-            </tr>
-        `;
+        `,
+        5,
+        '<tr><td colspan="5" style="text-align:center;padding:20px">No entry or exit records have been submitted yet.</td></tr>'
+    );
 
-    const auditRows = audits.length
-        ? audits.map(log => {
+    const auditRows = renderLimitedTableRows(
+        audits,
+        'gate-correction-audit',
+        log => {
             const oldValue = parseAuditValue(log.old_value);
             const newValue = parseAuditValue(log.new_value);
-
             return `
                 <tr>
                     <td>${esc(formatGateTime(log.created_at))}</td>
-
                     <td>${esc(log.student_name || 'Unknown')}</td>
-
-                    <td>
-                        ${esc(oldValue.event_type || '—')}
-                        →
-                        ${esc(newValue.event_type || '—')}
-                    </td>
-
+                    <td>${esc(oldValue.event_type || '—')} → ${esc(newValue.event_type || '—')}</td>
                     <td>${esc(log.actor_name || 'Unknown manager')}</td>
-
                     <td>${esc(log.reason || 'No reason recorded')}</td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="5" style="text-align:center;padding:20px">
-                    No corrections have been made yet.
-                </td>
-            </tr>
-        `;
+        },
+        5,
+        '<tr><td colspan="5" style="text-align:center;padding:20px">No corrections have been made yet.</td></tr>'
+    );
 
     const correctionForm = records.length
         ? `
@@ -1752,41 +1779,34 @@ function issues() {
         issue => String(issue[4]).toLowerCase() === 'open'
     ).length;
 
-    const rows = visibleIssues.length
-        ? visibleIssues.map(issue => {
+    const rows = renderLimitedTableRows(
+        visibleIssues,
+        'issue-reports',
+        issue => {
             const status = String(issue[4] || 'Open');
-
             return `
                 <tr>
                     <td>${escapeHtml(issue[0])}</td>
                     <td>${escapeHtml(issue[1])}</td>
                     <td>${escapeHtml(issue[2])}</td>
                     <td>${formatIssueDate(issue[3])}</td>
-                    <td>
-                        ${pill(
-                            escapeHtml(status),
-                            status.toLowerCase() === 'open'
-                                ? 'amber'
-                                : 'green'
-                        )}
-                    </td>
+                    <td>${pill(
+                        escapeHtml(status),
+                        status.toLowerCase() === 'open' ? 'amber' : 'green'
+                    )}</td>
                     <td>
                         ${button(
-                            Number(issue[5]) === Number(state.selectedIssueId)
-                                ? 'Selected'
-                                : 'View',
+                            Number(issue[5]) === Number(state.selectedIssueId) ? 'Selected' : 'View',
                             `select-issue-${Number(issue[5])}`,
                             'small outline'
                         )}
                     </td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="6">No student reports found.</td>
-            </tr>
-        `;
+        },
+        6,
+        '<tr><td colspan="6">No student reports found.</td></tr>'
+    );
 
     const detailPanel = selected
         ? `
@@ -1915,34 +1935,25 @@ function mealFeedbackSection() {
         ).toFixed(1)
         : '—';
 
-    const ratingRows = ratings.length
-        ? ratings.map(item => {
-            const score = Math.max(
-                1,
-                Math.min(5, Number(item.rating) || 0)
-            );
+    const ratingRows = renderLimitedTableRows(
+        ratings,
+        'student-meal-feedback',
+        item => {
+            const score = Math.max(1, Math.min(5, Number(item.rating) || 0));
             const mealName = String(item.meal_type || '');
-
             return `
                 <tr>
                     <td>${esc(String(item.meal_date || '').slice(0, 10))}</td>
                     <td>${esc(mealName.charAt(0).toUpperCase() + mealName.slice(1))}</td>
                     <td>${esc(item.student_name || 'Student')}</td>
-                    <td>
-                        <strong>${score}/5</strong>
-                        <span style="color:#d99b20">${'★'.repeat(score)}</span>
-                    </td>
+                    <td><strong>${score}/5</strong> <span style="color:#d99b20">${'★'.repeat(score)}</span></td>
                     <td>${esc(item.comment || 'No comment')}</td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="5" style="text-align:center">
-                    No student ratings submitted yet.
-                </td>
-            </tr>
-        `;
+        },
+        5,
+        '<tr><td colspan="5" style="text-align:center">No student ratings submitted yet.</td></tr>'
+    );
 
     return `
         <section class="card" style="margin-top:14px">
@@ -2054,11 +2065,11 @@ function reports() {
         : `${meanAbsoluteError.toFixed(1)} meals`;
 
     // Create historical comparison rows.
-    const historicalComparisonRows = completedForecasts.length
-        ? completedForecasts.slice(0, 30).map(item => {
-            const difference =
-                item.predicted_count - item.actual_count;
-
+    const historicalComparisonRows = renderLimitedTableRows(
+        completedForecasts,
+        'ai-prediction-performance-history',
+        item => {
+            const difference = item.predicted_count - item.actual_count;
             return `
                 <tr>
                     <td>${esc(item.meal_date)}</td>
@@ -2068,19 +2079,13 @@ function reports() {
                     )}</td>
                     <td>${item.predicted_count}</td>
                     <td>${item.actual_count}</td>
-                    <td>
-                        ${difference > 0 ? '+' : ''}${difference}
-                    </td>
+                    <td>${difference > 0 ? '+' : ''}${difference}</td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="5" style="text-align:center">
-                    No completed prediction comparisons yet.
-                </td>
-            </tr>
-        `;
+        },
+        5,
+        '<tr><td colspan="5" style="text-align:center">No completed prediction comparisons yet.</td></tr>'
+    );
 
     // Build the actual prediction comparison rows.
     const forecastRows = predictionsForDate.length
@@ -2676,7 +2681,7 @@ async function loadManagerData() {
         rejected: 'Rejected'
     };
 
-    state.members = (memberResult.members || [])
+    state.members = sortNewestFirst(memberResult.members || [], ['joined_at', 'created_at'])
         .filter(member =>
             !['pending', 'rejected'].includes(
                 String(member.status).toLowerCase()
@@ -2702,16 +2707,17 @@ async function loadManagerData() {
             : null;
     }
 
-    state.requests = (requestResult.requests || []).map(request => [
+    state.requests = sortNewestFirst(requestResult.requests || [], ['created_at']).map(request => [
         request.full_name,
         request.login_id,
-        Number(request.membership_id)
+        Number(request.membership_id),
+        request.created_at || ''
     ]);
 
     // Guard accounts assigned to this manager's mess.
-    staffMembers = staffResult.staff || [];
+    staffMembers = sortNewestFirst(staffResult.staff || [], ['created_at']);
 
-    state.payments = (paymentResult.payments || []).map(payment => {
+    state.payments = sortNewestFirst(paymentResult.payments || [], ['created_at', 'reviewed_at']).map(payment => {
         const status = String(payment.status).toLowerCase();
 
         return [
@@ -2721,11 +2727,12 @@ async function loadManagerData() {
             payment.method,
             payment.transaction_id,
             status.charAt(0).toUpperCase() + status.slice(1),
-            Number(payment.id)
+            Number(payment.id),
+            payment.created_at || ''
         ];
     });
 
-    state.expenses = (expenseResult.expenses || []).map(expense => [
+    state.expenses = sortNewestFirst(expenseResult.expenses || [], ['created_at', 'bill_month']).map(expense => [
         expense.expense_type,
         Number(expense.amount),
         expense.bill_month,
@@ -2735,8 +2742,9 @@ async function loadManagerData() {
     ]);
 
     // Shared bill payment records.
-    state.expensePayments = (
-        expensePaymentResult.payments || []
+    state.expensePayments = sortNewestFirst(
+        expensePaymentResult.payments || [],
+        ['created_at', 'reviewed_at']
     ).map(payment => {
         const status = String(payment.status).toLowerCase();
 
@@ -2748,36 +2756,37 @@ async function loadManagerData() {
             payment.method,
             payment.transaction_id,
             status.charAt(0).toUpperCase() + status.slice(1),
-            Number(payment.id)
+            Number(payment.id),
+            payment.created_at || ''
         ];
     });
 
     // Saved daily menus from the database.
-    savedMenus = menuResult.menus || [];
+    savedMenus = sortNewestFirst(menuResult.menus || [], ['menu_date', 'created_at']);
 
     // Student meal plans from the database.
     mealPlans = mealPlanResult.plans || [];
 
     // Student meal ratings and comments from the database.
-    mealRatings = reportResult.ratings || [];
+    mealRatings = sortNewestFirst(reportResult.ratings || [], ['created_at', 'meal_date']);
 
     // AI predictions from the database.
-    aiPredictions = predictionResult.predictions || [];
+    aiPredictions = sortNewestFirst(predictionResult.predictions || [], ['generated_at', 'created_at', 'target_date']);
 
     // Actual meals served.
     actualMealRecords = mealRecordResult.records || [];
 
     // Real gate entry and exit records.
-    gateRecords = gateEventResult.records || [];
+    gateRecords = sortNewestFirst(gateEventResult.records || [], ['occurred_at']);
 
     // Manager correction audit history.
-    gateAuditLogs = gateAuditResult.audit_logs || [];
+    gateAuditLogs = sortNewestFirst(gateAuditResult.audit_logs || [], ['created_at']);
 
     // Cleaning assignments from the database.
-    cleaningDuties = cleaningDutyResult.duties || [];
+    cleaningDuties = sortNewestFirst(cleaningDutyResult.duties || [], ['created_at', 'duty_date']);
 
     // Real student reports from the database.
-    state.issues = (issueResult.issues || []).map(issue => [
+    state.issues = sortNewestFirst(issueResult.issues || [], ['created_at']).map(issue => [
         issue.full_name || 'Student',
         issue.topic || 'Other',
         issue.message || '',
@@ -2880,8 +2889,7 @@ async function loadManagerData() {
     });
 
     recentActivities = activityItems
-        .sort((a, b) => b.date.getTime() - a.date.getTime())
-        .slice(0, 20);
+        .sort((a, b) => b.date.getTime() - a.date.getTime());
 
     // Keep the selected report, or select the first available report.
     if (
@@ -3067,6 +3075,14 @@ async function restoreManagerSession() {
 }
 
 app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;if(pages.includes(state.page)&&localStorage.getItem('smartmess_api_token')){localStorage.setItem('smartmess_manager_page',state.page);}render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
+const seeMoreAction = action.match(/^toggle-see-more-([a-z0-9-]+)$/);
+if (seeMoreAction) {
+    const listKey = seeMoreAction[1];
+    if (expandedDataLists.has(listKey)) expandedDataLists.delete(listKey);
+    else expandedDataLists.add(listKey);
+    render();
+    return;
+}
 if (action === 'retry-session') {
     await restoreManagerSession();
     return;

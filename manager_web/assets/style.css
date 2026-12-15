@@ -21,3 +21,8 @@
 .guard-management-grid .table-wrap td:nth-child(2){width:27%}
 .guard-management-grid .table-wrap th:nth-child(3),
 .guard-management-grid .table-wrap td:nth-child(3){width:35%}
+
+/* Shared styling for compact expandable lists and tables. */
+.see-more-control{display:flex;justify-content:center;align-items:center;margin:14px 0 2px}
+.see-more-table-row td{text-align:center!important;border-bottom:0;padding:10px 8px 4px}
+.see-more-table-row .see-more-control{margin:0}
