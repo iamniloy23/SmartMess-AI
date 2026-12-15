@@ -1185,7 +1185,8 @@ function guardManagement() {
     return shell(
         'Guard Management',
         `
-        <section class="card">
+        <div class="grid two guard-management-grid">
+            <section class="card">
                 <h2>Create Guard Account</h2>
 
                 <p class="subtle">
@@ -1235,12 +1236,11 @@ function guardManagement() {
                     so they can log in to the mobile app.
                 </p>
             </section>
-        </div>
 
-        <section class="card" style="margin-top:14px">
-            <div class="topline">
-                <h2>Created Guard Accounts</h2>
-            </div>
+            <section class="card">
+                <div class="topline">
+                    <h2>Created Guard Accounts</h2>
+                </div>
 
             <div class="table-wrap">
                 <table>
@@ -1256,7 +1256,8 @@ function guardManagement() {
                     </tbody>
                 </table>
             </div>
-        </section>
+            </section>
+        </div>
         `
     );
 }
