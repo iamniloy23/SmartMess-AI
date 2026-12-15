@@ -86,7 +86,157 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
     if (!location_column_exists($pdo, 'mess_blocks', 'floor_id')) {
         $pdo->exec('ALTER TABLE mess_blocks ADD COLUMN floor_id BIGINT UNSIGNED NULL AFTER mess_id');
     }
+    if (location_index_exists($pdo, 'mess_blocks', 'uniq_mess_block_name')) {
+        $pdo->exec('ALTER TABLE mess_blocks DROP INDEX uniq_mess_block_name');
+    }
+
+    // Convert the old hierarchy for other messes before removing its legacy column.
     if ($hasLegacyFloorParent) {
+        $pdo->exec('UPDATE expenses e
+            LEFT JOIN mess_blocks b ON b.id = e.block_id
+            LEFT JOIN mess_floors f ON f.id = e.floor_id
+            SET e.scope_label_snapshot = CASE
+                WHEN e.scope_type = "mess" THEN "Whole mess"
+                WHEN e.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, "previous block"))
+                WHEN e.scope_type = "floor" THEN CONCAT("Block ", COALESCE(b.name, "previous block"), " · Floor ", COALESCE(f.name, "previous floor"))
+                ELSE "Whole mess"
+            END
+            WHERE e.scope_label_snapshot IS NULL');
+        $pdo->exec('UPDATE cleaning_duties cd
+            LEFT JOIN mess_blocks b ON b.id = cd.block_id
+            LEFT JOIN mess_floors f ON f.id = cd.floor_id
+            SET cd.scope_label_snapshot = CASE
+                WHEN cd.scope_type = "mess" THEN "Whole mess"
+                WHEN cd.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, "previous block"))
+                WHEN cd.scope_type = "floor" THEN CONCAT("Block ", COALESCE(b.name, "previous block"), " · Floor ", COALESCE(f.name, "previous floor"))
+                ELSE "Whole mess"
+            END
+            WHERE cd.scope_label_snapshot IS NULL');
+
+        $pdo->beginTransaction();
+        try {
+            $floorRows = $pdo->query(
+                'SELECT f.id, f.mess_id, f.block_id, f.name, b.name AS old_block_name
+                 FROM mess_floors f
+                 LEFT JOIN mess_blocks b ON b.id = f.block_id
+                 ORDER BY f.id'
+            )->fetchAll(PDO::FETCH_ASSOC);
+
+            $canonicalFloors = [];
+            $floorMap = [];
+            foreach ($floorRows as $floor) {
+                $floorKey = (int)$floor['mess_id'] . ':' . mb_strtolower(trim((string)$floor['name']), 'UTF-8');
+                if (!isset($canonicalFloors[$floorKey])) {
+                    $canonicalFloors[$floorKey] = (int)$floor['id'];
+                }
+                $floorMap[(int)$floor['id']] = $canonicalFloors[$floorKey];
+            }
+
+            $pairMap = [];
+            $blockForCanonicalPair = [];
+            $oldBlockFloors = [];
+            $oldBlockReused = [];
+            foreach ($floorRows as $floor) {
+                $oldFloorId = (int)$floor['id'];
+                $oldBlockId = (int)($floor['block_id'] ?? 0);
+                $oldBlockName = trim((string)($floor['old_block_name'] ?? ''));
+                if ($oldBlockId < 1 || $oldBlockName === '') continue;
+
+                $newFloorId = $floorMap[$oldFloorId];
+                $canonicalPair = $oldBlockId . ':' . $newFloorId;
+                if (!isset($blockForCanonicalPair[$canonicalPair])) {
+                    if (empty($oldBlockReused[$oldBlockId])) {
+                        $newBlockId = $oldBlockId;
+                        $updateOldBlock = $pdo->prepare(
+                            'UPDATE mess_blocks SET floor_id = ? WHERE id = ? AND mess_id = ?'
+                        );
+                        $updateOldBlock->execute([$newFloorId, $oldBlockId, (int)$floor['mess_id']]);
+                        $oldBlockReused[$oldBlockId] = true;
+                    } else {
+                        $insertBlock = $pdo->prepare(
+                            'INSERT INTO mess_blocks (mess_id, floor_id, name) VALUES (?, ?, ?)'
+                        );
+                        $insertBlock->execute([(int)$floor['mess_id'], $newFloorId, $oldBlockName]);
+                        $newBlockId = (int)$pdo->lastInsertId();
+                    }
+                    $blockForCanonicalPair[$canonicalPair] = $newBlockId;
+                    $oldBlockFloors[$oldBlockId][$newFloorId] = $oldFloorId;
+                }
+                $pairMap[$oldBlockId . ':' . $oldFloorId] = [
+                    'block_id' => $blockForCanonicalPair[$canonicalPair],
+                    'floor_id' => $newFloorId
+                ];
+            }
+
+            $members = $pdo->query(
+                'SELECT id, mess_id, block_id, floor_id FROM memberships
+                 WHERE block_id IS NOT NULL OR floor_id IS NOT NULL'
+            )->fetchAll(PDO::FETCH_ASSOC);
+            $updateMember = $pdo->prepare(
+                'UPDATE memberships SET block_id = ?, floor_id = ? WHERE id = ?'
+            );
+            foreach ($members as $member) {
+                $oldBlockId = (int)($member['block_id'] ?? 0);
+                $oldFloorId = (int)($member['floor_id'] ?? 0);
+                $mapped = $pairMap[$oldBlockId . ':' . $oldFloorId] ?? null;
+                if (!$mapped && $oldBlockId > 0 && $oldFloorId === 0) {
+                    $choices = $oldBlockFloors[$oldBlockId] ?? [];
+                    if (count($choices) === 1) {
+                        $onlyOldFloorId = (int)reset($choices);
+                        $mapped = $pairMap[$oldBlockId . ':' . $onlyOldFloorId] ?? null;
+                    }
+                }
+                if ($mapped) {
+                    $updateMember->execute([$mapped['block_id'], $mapped['floor_id'], (int)$member['id']]);
+                } elseif ($oldBlockId === 0 && $oldFloorId > 0 && isset($floorMap[$oldFloorId])) {
+                    $updateMember->execute([null, $floorMap[$oldFloorId], (int)$member['id']]);
+                } else {
+                    $updateMember->execute([null, null, (int)$member['id']]);
+                }
+            }
+
+            foreach (['expenses', 'cleaning_duties'] as $table) {
+                $records = $pdo->query(
+                    "SELECT id, block_id, floor_id FROM {$table}
+                     WHERE scope_type = 'floor' AND block_id IS NOT NULL AND floor_id IS NOT NULL"
+                )->fetchAll(PDO::FETCH_ASSOC);
+                $updateAreaRecord = $pdo->prepare(
+                    "UPDATE {$table} SET scope_type = 'block', block_id = ?, floor_id = ? WHERE id = ?"
+                );
+                foreach ($records as $record) {
+                    $mapped = $pairMap[(int)$record['block_id'] . ':' . (int)$record['floor_id']] ?? null;
+                    if ($mapped) {
+                        $updateAreaRecord->execute([$mapped['block_id'], $mapped['floor_id'], (int)$record['id']]);
+                    } else {
+                        $clearRecord = $pdo->prepare("UPDATE {$table} SET block_id = NULL, floor_id = NULL WHERE id = ?");
+                        $clearRecord->execute([(int)$record['id']]);
+                    }
+                }
+                $pdo->exec("UPDATE {$table} SET block_id = NULL, floor_id = NULL WHERE scope_type = 'block'");
+            }
+
+            foreach ($floorMap as $oldFloorId => $newFloorId) {
+                if ($oldFloorId === $newFloorId) continue;
+                foreach (['memberships', 'expenses', 'cleaning_duties'] as $table) {
+                    $updateFloor = $pdo->prepare("UPDATE {$table} SET floor_id = ? WHERE floor_id = ?");
+                    $updateFloor->execute([$newFloorId, $oldFloorId]);
+                }
+                $deleteDuplicateFloor = $pdo->prepare('DELETE FROM mess_floors WHERE id = ?');
+                $deleteDuplicateFloor->execute([$oldFloorId]);
+            }
+
+            $pdo->exec('UPDATE memberships SET block_id = NULL WHERE block_id IN (SELECT id FROM mess_blocks WHERE floor_id IS NULL)');
+            foreach (['expenses', 'cleaning_duties'] as $table) {
+                $pdo->exec("UPDATE {$table} SET block_id = NULL, floor_id = NULL WHERE block_id IN (SELECT id FROM mess_blocks WHERE floor_id IS NULL)");
+            }
+            $pdo->exec('DELETE FROM mess_blocks WHERE floor_id IS NULL');
+            $pdo->exec('UPDATE mess_floors SET block_id = NULL');
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
         $legacyFloorFkStmt = $pdo->prepare(
             'SELECT DISTINCT CONSTRAINT_NAME
              FROM information_schema.KEY_COLUMN_USAGE
@@ -95,16 +245,15 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
         );
         $legacyFloorFkStmt->execute(['mess_floors', 'block_id', 'mess_blocks']);
         foreach ($legacyFloorFkStmt->fetchAll(PDO::FETCH_COLUMN) as $constraintName) {
-            $safeConstraintName = str_replace('`', '``', (string)$constraintName);
-            $pdo->exec("ALTER TABLE mess_floors DROP FOREIGN KEY `{$safeConstraintName}`");
+            $safeConstraintName = preg_replace('/[^A-Za-z0-9_]/', '', (string)$constraintName);
+            if ($safeConstraintName !== '') {
+                $pdo->exec("ALTER TABLE mess_floors DROP FOREIGN KEY {$safeConstraintName}");
+            }
         }
         if (location_index_exists($pdo, 'mess_floors', 'uniq_block_floor_name')) {
             $pdo->exec('ALTER TABLE mess_floors DROP INDEX uniq_block_floor_name');
         }
         $pdo->exec('ALTER TABLE mess_floors DROP COLUMN block_id');
-    }
-    if (location_index_exists($pdo, 'mess_blocks', 'uniq_mess_block_name')) {
-        $pdo->exec('ALTER TABLE mess_blocks DROP INDEX uniq_mess_block_name');
     }
 
     $pdo->exec('CREATE TABLE IF NOT EXISTS mess_location_migrations (
