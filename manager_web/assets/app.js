@@ -50,6 +50,9 @@ function parseApiTimestamp(value) {
 let menuDate = getLocalDateString();
 let reportMonth = getLocalDateString().slice(0, 7);
 let savedMenus = [];
+let weeklyMenuTemplates = [];
+let selectedTemplateDay = new Date().getDay();
+const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 let mealPlans = [];
 let staffMembers = [];
 let mealRatings = [];
@@ -1120,9 +1123,41 @@ ${billPaymentRows}
     );
 }
 
+function menuWeekday(dateValue) {
+    const date = new Date(`${dateValue}T12:00:00`);
+    return Number.isNaN(date.getTime()) ? new Date().getDay() : date.getDay();
+}
+
 function meals() {
-    const selectedMenu =
-        savedMenus.find(menu => menu.menu_date === menuDate) || {};
+    const dateMenu = savedMenus.find(menu => menu.menu_date === menuDate);
+    const selectedWeekday = menuWeekday(menuDate);
+    const selectedTemplate = weeklyMenuTemplates.find(
+        template => Number(template.weekday) === selectedWeekday
+    );
+    const selectedMenu = dateMenu || selectedTemplate || {};
+    const templateForEditor = weeklyMenuTemplates.find(
+        template => Number(template.weekday) === Number(selectedTemplateDay)
+    ) || {};
+
+    const dailyMenuNotice = dateMenu
+        ? '<p class="subtle" style="margin:0 0 12px">This date has its own menu. Saving changes here will affect only this date.</p>'
+        : selectedTemplate
+            ? `<div class="notice" style="margin-bottom:12px">Showing the regular ${WEEKDAY_LABELS[selectedWeekday]} menu. Edit it below and save to create a one-date change without modifying the weekly template.</div>`
+            : `<p class="subtle" style="margin:0 0 12px">No menu is saved for this date and no weekly template exists for ${WEEKDAY_LABELS[selectedWeekday]} yet.</p>`;
+
+    const weeklyRows = WEEKDAY_LABELS.map((day, weekday) => {
+        const template = weeklyMenuTemplates.find(
+            item => Number(item.weekday) === weekday
+        );
+        return `
+            <tr>
+                <td><strong>${day}</strong></td>
+                <td>${esc(template?.breakfast || '—')}</td>
+                <td>${esc(template?.lunch || '—')}</td>
+                <td>${esc(template?.dinner || '—')}</td>
+            </tr>
+        `;
+    }).join('');
 
     const historyRows = renderLimitedTableRows(
         savedMenus,
@@ -1136,101 +1171,101 @@ function meals() {
             </tr>
         `,
         4,
-        '<tr><td colspan="4">No menus saved yet.</td></tr>'
+        '<tr><td colspan="4">No date-specific menus saved yet.</td></tr>'
     );
 
     return shell('Meals & menu', `
         <div class="grid stats">
             <div class="card">
-                <div class="stat-label">Saved menus</div>
+                <div class="stat-label">Saved daily menus</div>
                 <div class="stat-value">${savedMenus.length}</div>
             </div>
-
+            <div class="card">
+                <div class="stat-label">Weekly templates</div>
+                <div class="stat-value">${weeklyMenuTemplates.length} / 7</div>
+            </div>
             <div class="card">
                 <div class="stat-label">Selected date</div>
-                <div class="stat-value" style="font-size:20px">
-                    ${esc(menuDate)}
-                </div>
+                <div class="stat-value" style="font-size:20px">${esc(menuDate)}</div>
             </div>
         </div>
 
         <div class="grid two">
             <section class="card">
                 <h2>Daily menu</h2>
-
                 <form id="menuForm">
                     <div class="field">
                         <label>Menu date</label>
-                        <input
-                            type="date"
-                            id="menuDate"
-                            name="menu_date"
-                            value="${esc(menuDate)}"
-                            required
-                        >
+                        <input type="date" id="menuDate" name="menu_date" value="${esc(menuDate)}" required>
                     </div>
-
+                    ${dailyMenuNotice}
                     <div class="field">
                         <label>Breakfast · 07:00 – 09:00</label>
-                        <textarea
-                            name="breakfast"
-                            rows="2"
-                            placeholder="Example: Paratha, Egg, Tea"
-                        >${esc(selectedMenu.breakfast || '')}</textarea>
+                        <textarea name="breakfast" rows="2" placeholder="Example: Paratha, Egg, Tea">${esc(selectedMenu.breakfast || '')}</textarea>
                     </div>
-
                     <div class="field">
                         <label>Lunch · 12:30 – 14:00</label>
-                        <textarea
-                            name="lunch"
-                            rows="2"
-                            placeholder="Example: Rice, Chicken Curry, Dal"
-                        >${esc(selectedMenu.lunch || '')}</textarea>
+                        <textarea name="lunch" rows="2" placeholder="Example: Rice, Chicken Curry, Dal">${esc(selectedMenu.lunch || '')}</textarea>
                     </div>
-
                     <div class="field">
                         <label>Dinner · 19:00 – 21:00</label>
-                        <textarea
-                            name="dinner"
-                            rows="2"
-                            placeholder="Example: Roti, Vegetable, Egg"
-                        >${esc(selectedMenu.dinner || '')}</textarea>
+                        <textarea name="dinner" rows="2" placeholder="Example: Roti, Vegetable, Egg">${esc(selectedMenu.dinner || '')}</textarea>
                     </div>
-
-                    <button class="btn" type="submit">
-                        Save menu
-                    </button>
+                    <button class="btn" type="submit">Save menu for this date</button>
+                    <p class="subtle" style="margin:10px 0 0">A date-specific menu overrides the weekly template for that date only.</p>
                 </form>
             </section>
 
             <section class="card">
-                <h2>Saved menu history</h2>
-
+                <h2>Saved daily menu history</h2>
                 <div class="table-wrap">
                     <table>
-                        <thead>
-                            <tr>
-                                <th>Date</th>
-                                <th>Breakfast</th>
-                                <th>Lunch</th>
-                                <th>Dinner</th>
-                            </tr>
-                        </thead>
-
-                        <tbody>
-                            ${historyRows}
-                        </tbody>
+                        <thead><tr><th>Date</th><th>Breakfast</th><th>Lunch</th><th>Dinner</th></tr></thead>
+                        <tbody>${historyRows}</tbody>
                     </table>
                 </div>
-
-                <p class="subtle">
-                    Menus saved for your mess will appear here.
-                </p>
+                <p class="subtle">This history shows date-specific menus. Weekly templates are listed separately below.</p>
             </section>
         </div>
+
+        <section class="card" style="margin-top:14px">
+            <h2>Weekly menu templates</h2>
+            <p class="subtle">Save a regular breakfast, lunch and dinner for each weekday. These meals appear automatically for dates without a separate daily menu.</p>
+            <div class="grid two" style="align-items:start">
+                <form id="weeklyMenuForm">
+                    <div class="field">
+                        <label>Weekday</label>
+                        <select id="weeklyTemplateDay" name="weekday">
+                            ${WEEKDAY_LABELS.map((day, weekday) => `<option value="${weekday}" ${weekday === Number(selectedTemplateDay) ? 'selected' : ''}>${day}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>Breakfast · 07:00 – 09:00</label>
+                        <textarea name="breakfast" rows="2" placeholder="Regular breakfast for this weekday">${esc(templateForEditor.breakfast || '')}</textarea>
+                    </div>
+                    <div class="field">
+                        <label>Lunch · 12:30 – 14:00</label>
+                        <textarea name="lunch" rows="2" placeholder="Regular lunch for this weekday">${esc(templateForEditor.lunch || '')}</textarea>
+                    </div>
+                    <div class="field">
+                        <label>Dinner · 19:00 – 21:00</label>
+                        <textarea name="dinner" rows="2" placeholder="Regular dinner for this weekday">${esc(templateForEditor.dinner || '')}</textarea>
+                    </div>
+                    <button class="btn" type="submit">Save weekly template</button>
+                </form>
+                <div>
+                    <h3 style="margin-top:0">Current weekly schedule</h3>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>Day</th><th>Breakfast</th><th>Lunch</th><th>Dinner</th></tr></thead>
+                            <tbody>${weeklyRows}</tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
     `);
 }
-
 function guardManagement() {
     const guards = staffMembers.filter(
         staff => staff.staff_role === 'guard'
@@ -3011,6 +3046,8 @@ async function loadManagerData() {
 
     // Saved daily menus from the database.
     savedMenus = sortNewestFirst(menuResult.menus || [], ['menu_date', 'created_at']);
+    weeklyMenuTemplates = [...(menuResult.weekly_templates || [])]
+        .sort((a, b) => Number(a.weekday) - Number(b.weekday));
 
     // Student meal plans from the database.
     mealPlans = mealPlanResult.plans || [];
@@ -4034,6 +4071,35 @@ app.addEventListener('submit', async e => {
     return;
   }
 
+  if (form.id === 'weeklyMenuForm') {
+    const weekday = Number(d.weekday);
+    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
+      notice('Please select a valid weekday.');
+      return;
+    }
+
+    try {
+      await window.smartMessApi.request('/menu-templates', {
+        method: 'POST',
+        body: {
+          weekday,
+          breakfast: String(d.breakfast || '').trim(),
+          lunch: String(d.lunch || '').trim(),
+          dinner: String(d.dinner || '').trim()
+        }
+      });
+
+      selectedTemplateDay = weekday;
+      await loadManagerData();
+      render();
+      notice(`${WEEKDAY_LABELS[weekday]} weekly menu saved successfully.`);
+    } catch (error) {
+      notice('Could not save weekly menu: ' + error.message);
+    }
+
+    return;
+  }
+
 
   if (form.id === 'roomForm') {
       const membershipId = Number(data.membership_id);
@@ -4201,6 +4267,11 @@ app.addEventListener('submit', async e => {
 });
 
 app.addEventListener('change', function(event) {
+    if (event.target && event.target.id === 'weeklyTemplateDay') {
+        selectedTemplateDay = Number(event.target.value);
+        render();
+    }
+
     if (event.target && event.target.id === 'menuDate') {
         menuDate = event.target.value || getLocalDateString();
         render();
