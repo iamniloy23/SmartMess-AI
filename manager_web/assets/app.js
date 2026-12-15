@@ -22,6 +22,8 @@ const state = {
         dinner: ''
     },
     selectedMemberId: null,
+    editingRentMemberId: null,
+    confirmRemoveMemberId: null,
     selectedIssueId: null,
     issueFilter: 'All'
 };
@@ -681,6 +683,31 @@ function members() {
                     <p class="subtle">Leave the field empty to remove the assigned room number.</p>
                 </form>
             ` : '<p class="subtle">Room assignment can be changed only for an active member.</p>'}
+            ${state.editingRentMemberId === Number(selected[5]) ? `
+                <hr style="border:0;border-top:1px solid #e4ebe7;margin:16px 0">
+                <h3>Update monthly rent</h3>
+                <form id="rentForm">
+                    <input type="hidden" name="membership_id" value="${Number(selected[5])}">
+                    <div class="field">
+                        <label>Monthly rent (৳)</label>
+                        <input name="monthly_rent" type="number" min="0" step="0.01"
+                            value="${Number(selected[3] || 0)}" required>
+                    </div>
+                    <div class="actions">
+                        <button class="btn" type="submit">Save rent</button>
+                        <button class="btn outline" type="button" data-action="cancel-edit-rent">Cancel</button>
+                    </div>
+                </form>
+            ` : ''}
+            ${state.confirmRemoveMemberId === Number(selected[5]) ? `
+                <div class="inline-confirm" role="group" aria-label="Confirm member removal">
+                    <p>Remove <strong>${esc(selected[0])}</strong> from this mess? Their history will be retained.</p>
+                    <div class="actions">
+                        <button class="btn danger" type="button" data-action="confirm-remove-member-${Number(selected[5])}">Confirm remove</button>
+                        <button class="btn outline" type="button" data-action="cancel-remove-member">Cancel</button>
+                    </div>
+                </div>
+            ` : ''}
         `
         : '<div class="empty">Select a student to view their details.</div>';
 
@@ -2649,7 +2676,35 @@ function kitchen() {
     `;
 }
 function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Staff Management':staffManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
-function notice(msg){alert(msg)}
+function notice(msg) {
+    const message = String(msg ?? '').trim();
+    if (!message) return;
+
+    const previous = app.querySelector('.inline-feedback');
+    if (previous) previous.remove();
+
+    const isError = /could not|failed|failure|error|invalid|not found|must\b|please\b|cannot|not loaded|unavailable|already been reviewed/i.test(message);
+    const feedback = document.createElement('div');
+    feedback.className = `inline-feedback ${isError ? 'error' : 'success'}`;
+    feedback.setAttribute('role', isError ? 'alert' : 'status');
+    feedback.setAttribute('aria-live', isError ? 'assertive' : 'polite');
+    feedback.textContent = message;
+
+    const main = app.querySelector('.main');
+    if (main) {
+        const header = main.querySelector(':scope > .topline');
+        if (header) header.insertAdjacentElement('afterend', feedback);
+        else main.prepend(feedback);
+        return;
+    }
+
+    const target = app.querySelector('.auth-card') ||
+        app.querySelector('.kitchen') ||
+        app;
+    const heading = target.querySelector('h1, h2');
+    if (heading) heading.insertAdjacentElement('afterend', feedback);
+    else target.prepend(feedback);
+}
 
 
 async function loadManagerData() {
@@ -3245,44 +3300,12 @@ m = action.match(/^edit-rent-(\d+)$/);
 if (m) {
     const index = Number(m[1]);
     const member = state.members[index];
-
     if (!member) return;
 
-    const value = prompt(
-        'Enter monthly rent (৳):',
-        member[3]
-    );
-
-    if (value === null) return;
-
-    const amount = Number(value);
-
-    if (!Number.isFinite(amount) || amount < 0) {
-        notice('Please enter a valid rent amount.');
-        return;
-    }
-
-    try {
-        await window.smartMessApi.request(
-            `/members/${member[5]}/rent`,
-            {
-                method: 'POST',
-                body: {
-                    monthly_rent: amount
-                }
-            }
-        );
-
-        await loadManagerData();
-
-        render();
-
-        notice('Student rent updated successfully!');
-
-    } catch (error) {
-        notice('Could not update rent: ' + error.message);
-    }
-
+    state.selectedMemberId = Number(member[5]);
+    state.editingRentMemberId = Number(member[5]);
+    state.confirmRemoveMemberId = null;
+    render();
     return;
 }
 
@@ -3343,29 +3366,49 @@ m = action.match(/^remove-member-(\d+)$/);
 if (m) {
     const index = Number(m[1]);
     const member = state.members[index];
-
     if (!member) return;
 
-    const confirmed = confirm(
-        `Remove ${member[0]} from this mess? Their history will be retained.`
-    );
+    state.selectedMemberId = Number(member[5]);
+    state.confirmRemoveMemberId = Number(member[5]);
+    state.editingRentMemberId = null;
+    render();
+    return;
+}
 
-    if (!confirmed) return;
+if (action === 'cancel-edit-rent') {
+    state.editingRentMemberId = null;
+    render();
+    return;
+}
+
+if (action === 'cancel-remove-member') {
+    state.confirmRemoveMemberId = null;
+    render();
+    return;
+}
+
+m = action.match(/^confirm-remove-member-(\d+)$/);
+
+if (m) {
+    const membershipId = Number(m[1]);
+    const member = state.members.find(item => Number(item[5]) === membershipId);
+    if (!member) {
+        notice('Member record not found.');
+        return;
+    }
 
     try {
         await window.smartMessApi.request(
-            `/members/${member[5]}/remove`,
-            {
-                method: 'POST'
-            }
+            `/members/${membershipId}/remove`,
+            { method: 'POST' }
         );
 
         await loadManagerData();
-
+        state.confirmRemoveMemberId = null;
+        state.editingRentMemberId = null;
+        state.selectedMemberId = null;
         render();
-
         notice('Student successfully removed from the mess.');
-
     } catch (error) {
         notice('Could not remove student: ' + error.message);
     }
@@ -3403,6 +3446,42 @@ app.addEventListener('submit', async e => {
   // Check that the API helper is loaded.
   if (!window.smartMessApi) {
     notice('API helper was not loaded. Please refresh the page.');
+    return;
+  }
+
+  // Save a member's monthly rent from the inline editor.
+  if (form.id === 'rentForm') {
+    const membershipId = Number(data.membership_id);
+    const amount = Number(data.monthly_rent);
+
+    if (!Number.isInteger(membershipId) || membershipId <= 0) {
+      notice('Please select a valid student.');
+      return;
+    }
+
+    if (!Number.isFinite(amount) || amount < 0) {
+      notice('Please enter a valid rent amount.');
+      return;
+    }
+
+    try {
+      await window.smartMessApi.request(
+        `/members/${membershipId}/rent`,
+        {
+          method: 'POST',
+          body: { monthly_rent: amount }
+        }
+      );
+
+      await loadManagerData();
+      state.selectedMemberId = membershipId;
+      state.editingRentMemberId = null;
+      render();
+      notice('Student rent updated successfully!');
+    } catch (error) {
+      notice('Could not update rent: ' + error.message);
+    }
+
     return;
   }
 
