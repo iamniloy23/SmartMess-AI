@@ -2943,7 +2943,8 @@ async function loadManagerData() {
             payment.transaction_id,
             status.charAt(0).toUpperCase() + status.slice(1),
             Number(payment.id),
-            payment.created_at || ''
+            payment.created_at || '',
+            payment.login_id || ''
         ];
     });
 
