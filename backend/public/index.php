@@ -29,30 +29,59 @@ function ensure_weekly_menu_templates_table(): void {
         ) ENGINE=InnoDB'
     );
 }
+function location_column_exists(PDO $pdo, string $table, string $column): bool {
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(*) FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
+    );
+    $stmt->execute([$table, $column]);
+    return (int)$stmt->fetchColumn() > 0;
+}
+
+function location_index_exists(PDO $pdo, string $table, string $index): bool {
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(*) FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?'
+    );
+    $stmt->execute([$table, $index]);
+    return (int)$stmt->fetchColumn() > 0;
+}
+
+function location_foreign_key_exists(PDO $pdo, string $table, string $column, string $referencedTable): bool {
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+           AND COLUMN_NAME = ? AND REFERENCED_TABLE_NAME = ?'
+    );
+    $stmt->execute([$table, $column, $referencedTable]);
+    return (int)$stmt->fetchColumn() > 0;
+}
+
 function ensure_mess_location_schema(): void {
     $pdo = db();
 
+    // Floors are parent areas; blocks are created inside a floor.
     $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS mess_blocks (
+        'CREATE TABLE IF NOT EXISTS mess_floors (
             id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             mess_id BIGINT UNSIGNED NOT NULL,
             name VARCHAR(60) NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE KEY uniq_mess_block_name (mess_id, name),
+            UNIQUE KEY uniq_mess_floor_name (mess_id, name),
             FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE
         ) ENGINE=InnoDB'
     );
 
     $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS mess_floors (
+        'CREATE TABLE IF NOT EXISTS mess_blocks (
             id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
             mess_id BIGINT UNSIGNED NOT NULL,
-            block_id BIGINT UNSIGNED NOT NULL,
+            floor_id BIGINT UNSIGNED NOT NULL,
             name VARCHAR(60) NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE KEY uniq_block_floor_name (block_id, name),
+            UNIQUE KEY uniq_floor_block_name (floor_id, name),
             FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
-            FOREIGN KEY (block_id) REFERENCES mess_blocks(id) ON DELETE CASCADE
+            FOREIGN KEY (floor_id) REFERENCES mess_floors(id) ON DELETE CASCADE
         ) ENGINE=InnoDB'
     );
 
@@ -73,18 +102,173 @@ function ensure_mess_location_schema(): void {
         ]
     ];
 
-    $check = $pdo->prepare(
-        'SELECT COUNT(*) FROM information_schema.COLUMNS
-         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
-    );
-
     foreach ($columns as $table => $tableColumns) {
         foreach ($tableColumns as $column => $definition) {
-            $check->execute([$table, $column]);
-            if ((int)$check->fetchColumn() === 0) {
+            if (!location_column_exists($pdo, $table, $column)) {
                 $pdo->exec("ALTER TABLE {$table} ADD COLUMN {$column} {$definition}");
             }
         }
+    }
+
+    // Upgrade the previously released Block -> Floor structure without
+    // deleting historical bill shares or cleaning records.
+    $hasLegacyFloorParent = location_column_exists($pdo, 'mess_floors', 'block_id');
+    if (!location_column_exists($pdo, 'mess_blocks', 'floor_id')) {
+        $pdo->exec('ALTER TABLE mess_blocks ADD COLUMN floor_id BIGINT UNSIGNED NULL AFTER mess_id');
+    }
+    if (location_index_exists($pdo, 'mess_blocks', 'uniq_mess_block_name')) {
+        $pdo->exec('ALTER TABLE mess_blocks DROP INDEX uniq_mess_block_name');
+    }
+
+    if ($hasLegacyFloorParent) {
+        $pdo->exec('ALTER TABLE mess_floors MODIFY block_id BIGINT UNSIGNED NULL');
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS mess_location_migrations (
+                version VARCHAR(80) PRIMARY KEY,
+                applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB'
+        );
+
+        $migrationCheck = $pdo->prepare(
+            'SELECT version FROM mess_location_migrations WHERE version = ? LIMIT 1'
+        );
+        $migrationCheck->execute(['floor-parent-block-child-v1']);
+
+        if (!$migrationCheck->fetchColumn()) {
+            $pdo->beginTransaction();
+            try {
+                $floorRows = $pdo->query(
+                    'SELECT f.id, f.mess_id, f.block_id, f.name, b.name AS old_block_name
+                     FROM mess_floors f
+                     LEFT JOIN mess_blocks b ON b.id = f.block_id
+                     ORDER BY f.id'
+                )->fetchAll(PDO::FETCH_ASSOC);
+
+                $canonicalFloors = [];
+                $floorMap = [];
+                foreach ($floorRows as $floor) {
+                    $key = (int)$floor['mess_id'] . ':' . mb_strtolower(trim((string)$floor['name']), 'UTF-8');
+                    if (!isset($canonicalFloors[$key])) {
+                        $canonicalFloors[$key] = (int)$floor['id'];
+                    }
+                    $floorMap[(int)$floor['id']] = $canonicalFloors[$key];
+                }
+
+                $pairMap = [];
+                $oldBlockFloors = [];
+                foreach ($floorRows as $floor) {
+                    if (empty($floor['block_id']) || empty($floor['old_block_name'])) {
+                        continue;
+                    }
+
+                    $oldBlockId = (int)$floor['block_id'];
+                    $oldFloorId = (int)$floor['id'];
+                    $newFloorId = $floorMap[$oldFloorId];
+                    $pairKey = $oldBlockId . ':' . $oldFloorId;
+
+                    $findBlock = $pdo->prepare(
+                        'SELECT id FROM mess_blocks
+                         WHERE mess_id = ? AND floor_id = ? AND LOWER(name) = LOWER(?) LIMIT 1'
+                    );
+                    $findBlock->execute([(int)$floor['mess_id'], $newFloorId, (string)$floor['old_block_name']]);
+                    $newBlockId = (int)($findBlock->fetchColumn() ?: 0);
+
+                    if ($newBlockId === 0) {
+                        $insertBlock = $pdo->prepare(
+                            'INSERT INTO mess_blocks (mess_id, floor_id, name) VALUES (?, ?, ?)'
+                        );
+                        $insertBlock->execute([(int)$floor['mess_id'], $newFloorId, (string)$floor['old_block_name']]);
+                        $newBlockId = (int)$pdo->lastInsertId();
+                    }
+
+                    $pairMap[$pairKey] = ['block_id' => $newBlockId, 'floor_id' => $newFloorId];
+                    $oldBlockFloors[$oldBlockId][$oldFloorId] = $newFloorId;
+                }
+
+                $members = $pdo->query(
+                    'SELECT id, block_id, floor_id FROM memberships
+                     WHERE block_id IS NOT NULL OR floor_id IS NOT NULL'
+                )->fetchAll(PDO::FETCH_ASSOC);
+                $updateMember = $pdo->prepare(
+                    'UPDATE memberships SET block_id = ?, floor_id = ? WHERE id = ?'
+                );
+                foreach ($members as $member) {
+                    $oldBlockId = (int)($member['block_id'] ?? 0);
+                    $oldFloorId = (int)($member['floor_id'] ?? 0);
+                    $mapped = $pairMap[$oldBlockId . ':' . $oldFloorId] ?? null;
+
+                    if (!$mapped && $oldBlockId > 0 && $oldFloorId === 0) {
+                        $choices = $oldBlockFloors[$oldBlockId] ?? [];
+                        if (count($choices) === 1) {
+                            $onlyOldFloor = (int)array_key_first($choices);
+                            $mapped = $pairMap[$oldBlockId . ':' . $onlyOldFloor] ?? null;
+                        }
+                    }
+
+                    if ($mapped) {
+                        $updateMember->execute([$mapped['block_id'], $mapped['floor_id'], (int)$member['id']]);
+                    } elseif ($oldFloorId > 0 && isset($floorMap[$oldFloorId])) {
+                        $updateMember->execute([null, $floorMap[$oldFloorId], (int)$member['id']]);
+                    } else {
+                        $updateMember->execute([null, null, (int)$member['id']]);
+                    }
+                }
+
+                foreach (['expenses', 'cleaning_duties'] as $table) {
+                    $records = $pdo->query(
+                        "SELECT id, block_id, floor_id FROM {$table}
+                         WHERE scope_type = 'floor' AND block_id IS NOT NULL AND floor_id IS NOT NULL"
+                    )->fetchAll(PDO::FETCH_ASSOC);
+                    $updateRecord = $pdo->prepare(
+                        "UPDATE {$table} SET scope_type = 'block', block_id = ?, floor_id = ? WHERE id = ?"
+                    );
+                    $fallbackRecord = $pdo->prepare(
+                        "UPDATE {$table} SET scope_type = 'floor', block_id = NULL, floor_id = ? WHERE id = ?"
+                    );
+                    foreach ($records as $record) {
+                        $mapped = $pairMap[(int)$record['block_id'] . ':' . (int)$record['floor_id']] ?? null;
+                        if ($mapped) {
+                            $updateRecord->execute([$mapped['block_id'], $mapped['floor_id'], (int)$record['id']]);
+                        } elseif (isset($floorMap[(int)$record['floor_id']])) {
+                            $fallbackRecord->execute([$floorMap[(int)$record['floor_id']], (int)$record['id']]);
+                        }
+                    }
+                }
+
+                foreach ($floorMap as $oldFloorId => $newFloorId) {
+                    if ($oldFloorId === $newFloorId) continue;
+                    foreach (['memberships', 'expenses', 'cleaning_duties'] as $table) {
+                        $stmt = $pdo->prepare("UPDATE {$table} SET floor_id = ? WHERE floor_id = ?");
+                        $stmt->execute([$newFloorId, $oldFloorId]);
+                    }
+                    $deleteFloor = $pdo->prepare('DELETE FROM mess_floors WHERE id = ?');
+                    $deleteFloor->execute([$oldFloorId]);
+                }
+
+                $pdo->exec('UPDATE mess_floors SET block_id = NULL');
+                $pdo->prepare(
+                    'INSERT INTO mess_location_migrations (version) VALUES (?)'
+                )->execute(['floor-parent-block-child-v1']);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                throw $e;
+            }
+        }
+    }
+
+    if (!location_index_exists($pdo, 'mess_blocks', 'uniq_floor_block_name')) {
+        $pdo->exec('ALTER TABLE mess_blocks ADD UNIQUE KEY uniq_floor_block_name (floor_id, name)');
+    }
+    if (!location_index_exists($pdo, 'mess_floors', 'uniq_mess_floor_name')) {
+        $pdo->exec('ALTER TABLE mess_floors ADD UNIQUE KEY uniq_mess_floor_name (mess_id, name)');
+    }
+    if (!location_foreign_key_exists($pdo, 'mess_blocks', 'floor_id', 'mess_floors')) {
+        $pdo->exec(
+            'ALTER TABLE mess_blocks
+             ADD CONSTRAINT fk_mess_blocks_floor
+             FOREIGN KEY (floor_id) REFERENCES mess_floors(id) ON DELETE CASCADE'
+        );
     }
 }
 
@@ -371,16 +555,16 @@ try {
         ensure_mess_location_schema();
 
         $blockStmt = db()->prepare(
-            'SELECT id, name FROM mess_blocks WHERE mess_id = ? ORDER BY name'
+            'SELECT b.id, b.name, b.floor_id, f.name AS floor_name
+             FROM mess_blocks b
+             JOIN mess_floors f ON f.id = b.floor_id
+             WHERE b.mess_id = ?
+             ORDER BY f.name, b.name'
         );
         $blockStmt->execute([$mess['id']]);
 
         $floorStmt = db()->prepare(
-            'SELECT f.id, f.block_id, f.name, b.name AS block_name
-             FROM mess_floors f
-             JOIN mess_blocks b ON b.id = f.block_id
-             WHERE f.mess_id = ?
-             ORDER BY b.name, f.name'
+            'SELECT id, name FROM mess_floors WHERE mess_id = ? ORDER BY name'
         );
         $floorStmt->execute([$mess['id']]);
 
@@ -391,20 +575,28 @@ try {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
         ensure_mess_location_schema();
+        $floorId = filter_var($data['floor_id'] ?? null, FILTER_VALIDATE_INT);
         $name = trim((string)($data['name'] ?? ''));
 
+        if ($floorId === false || $floorId < 1) {
+            json_response(['error' => 'Please select a valid floor.'], 422);
+        }
         if ($name === '' || mb_strlen($name) > 60) {
             json_response(['error' => 'Block name must contain 1 to 60 characters.'], 422);
         }
 
-        $exists = db()->prepare(
-            'SELECT id FROM mess_blocks WHERE mess_id = ? AND LOWER(name) = LOWER(?) LIMIT 1'
-        );
-        $exists->execute([$mess['id'], $name]);
-        if ($exists->fetch()) json_response(['error' => 'This block already exists.'], 409);
+        $floorStmt = db()->prepare('SELECT id FROM mess_floors WHERE id = ? AND mess_id = ? LIMIT 1');
+        $floorStmt->execute([$floorId, $mess['id']]);
+        if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor was not found in your mess.'], 404);
 
-        $stmt = db()->prepare('INSERT INTO mess_blocks (mess_id, name) VALUES (?, ?)');
-        $stmt->execute([$mess['id'], $name]);
+        $exists = db()->prepare(
+            'SELECT id FROM mess_blocks WHERE floor_id = ? AND LOWER(name) = LOWER(?) LIMIT 1'
+        );
+        $exists->execute([$floorId, $name]);
+        if ($exists->fetch()) json_response(['error' => 'This block already exists on the selected floor.'], 409);
+
+        $stmt = db()->prepare('INSERT INTO mess_blocks (mess_id, floor_id, name) VALUES (?, ?, ?)');
+        $stmt->execute([$mess['id'], $floorId, $name]);
         json_response(['ok' => true, 'id' => (int)db()->lastInsertId()], 201);
     }
 
@@ -412,28 +604,20 @@ try {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
         ensure_mess_location_schema();
-        $blockId = filter_var($data['block_id'] ?? null, FILTER_VALIDATE_INT);
         $name = trim((string)($data['name'] ?? ''));
 
-        if ($blockId === false || $blockId < 1) {
-            json_response(['error' => 'Please select a valid block.'], 422);
-        }
         if ($name === '' || mb_strlen($name) > 60) {
             json_response(['error' => 'Floor name must contain 1 to 60 characters.'], 422);
         }
 
-        $blockStmt = db()->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? LIMIT 1');
-        $blockStmt->execute([$blockId, $mess['id']]);
-        if (!$blockStmt->fetch()) json_response(['error' => 'Selected block was not found in your mess.'], 404);
-
         $exists = db()->prepare(
-            'SELECT id FROM mess_floors WHERE block_id = ? AND LOWER(name) = LOWER(?) LIMIT 1'
+            'SELECT id FROM mess_floors WHERE mess_id = ? AND LOWER(name) = LOWER(?) LIMIT 1'
         );
-        $exists->execute([$blockId, $name]);
-        if ($exists->fetch()) json_response(['error' => 'This floor already exists in the selected block.'], 409);
+        $exists->execute([$mess['id'], $name]);
+        if ($exists->fetch()) json_response(['error' => 'This floor already exists in your mess.'], 409);
 
-        $stmt = db()->prepare('INSERT INTO mess_floors (mess_id, block_id, name) VALUES (?, ?, ?)');
-        $stmt->execute([$mess['id'], $blockId, $name]);
+        $stmt = db()->prepare('INSERT INTO mess_floors (mess_id, name) VALUES (?, ?)');
+        $stmt->execute([$mess['id'], $name]);
         json_response(['ok' => true, 'id' => (int)db()->lastInsertId()], 201);
     }
 
@@ -582,8 +766,11 @@ try {
         if ($blockId === false || $floorId === false) {
             json_response(['error' => 'Invalid block or floor selection.'], 422);
         }
-        if ($floorId !== null && ($blockId === null || $blockId < 1 || $floorId < 1)) {
-            json_response(['error' => 'Select a block before selecting a floor.'], 422);
+        if ($floorId !== null && $floorId < 1) {
+            json_response(['error' => 'Select a valid floor.'], 422);
+        }
+        if ($blockId !== null && ($blockId < 1 || $floorId === null)) {
+            json_response(['error' => 'Select a floor before selecting a block.'], 422);
         }
 
         $memberStmt = db()->prepare(
@@ -594,17 +781,17 @@ try {
         if (!$memberStmt->fetch()) json_response(['error' => 'Active student not found in your mess.'], 404);
 
         if ($blockId !== null) {
-            $blockStmt = db()->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? LIMIT 1');
-            $blockStmt->execute([$blockId, $mess['id']]);
-            if (!$blockStmt->fetch()) json_response(['error' => 'Selected block was not found in your mess.'], 404);
+            $blockStmt = db()->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? AND floor_id = ? LIMIT 1');
+            $blockStmt->execute([$blockId, $mess['id'], $floorId]);
+            if (!$blockStmt->fetch()) json_response(['error' => 'Selected block does not belong to the selected floor.'], 422);
         }
 
         if ($floorId !== null) {
             $floorStmt = db()->prepare(
-                'SELECT id FROM mess_floors WHERE id = ? AND block_id = ? AND mess_id = ? LIMIT 1'
+                'SELECT id FROM mess_floors WHERE id = ? AND mess_id = ? LIMIT 1'
             );
-            $floorStmt->execute([$floorId, $blockId, $mess['id']]);
-            if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor does not belong to the selected block.'], 422);
+            $floorStmt->execute([$floorId, $mess['id']]);
+            if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor was not found in your mess.'], 422);
         }
 
         db()->prepare('UPDATE memberships SET block_id = ?, floor_id = ? WHERE id = ?')
@@ -714,23 +901,25 @@ try {
             $blockId = null;
             $floorId = null;
         } else {
-            if ($blockId === null || $blockId < 1) {
-                json_response(['error' => 'Select a block for this bill.'], 422);
+            if ($floorId === null || $floorId < 1) {
+                json_response(['error' => 'Select a floor for this bill.'], 422);
             }
-            $blockStmt = db()->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? LIMIT 1');
-            $blockStmt->execute([$blockId, $mess['id']]);
-            if (!$blockStmt->fetch()) json_response(['error' => 'Selected block was not found in your mess.'], 404);
-        }
+            $floorStmt = db()->prepare('SELECT id FROM mess_floors WHERE id = ? AND mess_id = ? LIMIT 1');
+            $floorStmt->execute([$floorId, $mess['id']]);
+            if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor was not found in your mess.'], 404);
 
-        if ($scopeType === 'block') {
-            $floorId = null;
-        } elseif ($scopeType === 'floor') {
-            if ($floorId === null || $floorId < 1) json_response(['error' => 'Select a floor for this bill.'], 422);
-            $floorStmt = db()->prepare(
-                'SELECT id FROM mess_floors WHERE id = ? AND block_id = ? AND mess_id = ? LIMIT 1'
-            );
-            $floorStmt->execute([$floorId, $blockId, $mess['id']]);
-            if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor does not belong to the selected block.'], 422);
+            if ($scopeType === 'floor') {
+                $blockId = null;
+            } else {
+                if ($blockId === null || $blockId < 1) {
+                    json_response(['error' => 'Select a block for this bill.'], 422);
+                }
+                $blockStmt = db()->prepare(
+                    'SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? AND floor_id = ? LIMIT 1'
+                );
+                $blockStmt->execute([$blockId, $mess['id'], $floorId]);
+                if (!$blockStmt->fetch()) json_response(['error' => 'Selected block does not belong to the selected floor.'], 422);
+            }
         }
 
         $pdo = db();
@@ -739,11 +928,11 @@ try {
             $memberSql = 'SELECT id FROM memberships WHERE mess_id = ? AND status = "active"';
             $memberParams = [$mess['id']];
             if ($scopeType === 'block') {
-                $memberSql .= ' AND block_id = ?';
-                $memberParams[] = $blockId;
-            } elseif ($scopeType === 'floor') {
                 $memberSql .= ' AND block_id = ? AND floor_id = ?';
                 $memberParams[] = $blockId;
+                $memberParams[] = $floorId;
+            } elseif ($scopeType === 'floor') {
+                $memberSql .= ' AND floor_id = ?';
                 $memberParams[] = $floorId;
             }
             $memberSql .= ' ORDER BY id';
@@ -784,19 +973,19 @@ try {
             $pdo->commit();
 
             $scopeLabel = 'Whole mess';
-            if ($scopeType === 'block') {
-                $scopeStmt = $pdo->prepare('SELECT name FROM mess_blocks WHERE id = ?');
-                $scopeStmt->execute([$blockId]);
-                $scopeLabel = 'Block ' . (string)$scopeStmt->fetchColumn();
-            } elseif ($scopeType === 'floor') {
+            if ($scopeType === 'floor') {
+                $scopeStmt = $pdo->prepare('SELECT name FROM mess_floors WHERE id = ?');
+                $scopeStmt->execute([$floorId]);
+                $scopeLabel = 'Floor ' . (string)$scopeStmt->fetchColumn();
+            } elseif ($scopeType === 'block') {
                 $scopeStmt = $pdo->prepare(
                     'SELECT b.name AS block_name, f.name AS floor_name
-                     FROM mess_floors f JOIN mess_blocks b ON b.id = f.block_id
-                     WHERE f.id = ?'
+                     FROM mess_blocks b JOIN mess_floors f ON f.id = b.floor_id
+                     WHERE b.id = ?'
                 );
-                $scopeStmt->execute([$floorId]);
+                $scopeStmt->execute([$blockId]);
                 $area = $scopeStmt->fetch() ?: [];
-                $scopeLabel = 'Block ' . ($area['block_name'] ?? '') . ' · Floor ' . ($area['floor_name'] ?? '');
+                $scopeLabel = 'Floor ' . ($area['floor_name'] ?? '') . ' · Block ' . ($area['block_name'] ?? '');
             }
 
             json_response([
@@ -824,8 +1013,9 @@ try {
                         e.scope_type, e.block_id, e.floor_id,
                         CASE
                             WHEN e.scope_type = "mess" THEN "Whole mess"
-                            WHEN e.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, ""))
-                            ELSE CONCAT("Block ", COALESCE(b.name, ""), " · Floor ", COALESCE(f.name, ""))
+                            WHEN e.scope_type = "floor" THEN CONCAT("Floor ", COALESCE(f.name, ""))
+                            WHEN f.id IS NULL THEN CONCAT("Block ", COALESCE(b.name, ""))
+                            ELSE CONCAT("Floor ", COALESCE(f.name, ""), " · Block ", COALESCE(b.name, ""))
                         END AS scope_label,
                         COUNT(es.id) AS member_count,
                         COALESCE(SUM(es.share_amount), 0) AS allocated_total
@@ -845,8 +1035,9 @@ try {
                         e.expense_type, e.bill_month, e.scope_type,
                         CASE
                             WHEN e.scope_type = "mess" THEN "Whole mess"
-                            WHEN e.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, ""))
-                            ELSE CONCAT("Block ", COALESCE(b.name, ""), " · Floor ", COALESCE(f.name, ""))
+                            WHEN e.scope_type = "floor" THEN CONCAT("Floor ", COALESCE(f.name, ""))
+                            WHEN f.id IS NULL THEN CONCAT("Block ", COALESCE(b.name, ""))
+                            ELSE CONCAT("Floor ", COALESCE(f.name, ""), " · Block ", COALESCE(b.name, ""))
                         END AS scope_label,
                         u.full_name, u.login_id, mm.status AS membership_status
                  FROM expense_shares es
@@ -1292,9 +1483,10 @@ try {
         $stmt = db()->prepare(
             'SELECT cd.*, u.full_name,
                     CASE
-                        WHEN cd.scope_type = "block" THEN CONCAT("Block ", COALESCE(b.name, ""))
-                        WHEN cd.scope_type = "floor" THEN CONCAT("Block ", COALESCE(b.name, ""), " · Floor ", COALESCE(f.name, ""))
-                        ELSE "Whole mess"
+                        WHEN cd.scope_type = "mess" THEN "Whole mess"
+                        WHEN cd.scope_type = "floor" THEN CONCAT("Floor ", COALESCE(f.name, ""))
+                        WHEN f.id IS NULL THEN CONCAT("Block ", COALESCE(b.name, ""))
+                        ELSE CONCAT("Floor ", COALESCE(f.name, ""), " · Block ", COALESCE(b.name, ""))
                     END AS scope_label
              FROM cleaning_duties cd
              LEFT JOIN memberships mm ON mm.id = cd.membership_id
@@ -1878,23 +2070,25 @@ if (
             $blockId = null;
             $floorId = null;
         } else {
-            if ($blockId === null || $blockId < 1) {
-                json_response(['error' => 'Select a block for this cleaning duty.'], 422);
+            if ($floorId === null || $floorId < 1) {
+                json_response(['error' => 'Select a floor for this cleaning duty.'], 422);
             }
-            $blockStmt = db()->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? LIMIT 1');
-            $blockStmt->execute([$blockId, $mess['id']]);
-            if (!$blockStmt->fetch()) json_response(['error' => 'Selected block was not found in your mess.'], 404);
-        }
+            $floorStmt = db()->prepare('SELECT id FROM mess_floors WHERE id = ? AND mess_id = ? LIMIT 1');
+            $floorStmt->execute([$floorId, $mess['id']]);
+            if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor was not found in your mess.'], 404);
 
-        if ($scopeType === 'block') {
-            $floorId = null;
-        } elseif ($scopeType === 'floor') {
-            if ($floorId === null || $floorId < 1) json_response(['error' => 'Select a floor for this cleaning duty.'], 422);
-            $floorStmt = db()->prepare(
-                'SELECT id FROM mess_floors WHERE id = ? AND block_id = ? AND mess_id = ? LIMIT 1'
-            );
-            $floorStmt->execute([$floorId, $blockId, $mess['id']]);
-            if (!$floorStmt->fetch()) json_response(['error' => 'Selected floor does not belong to the selected block.'], 422);
+            if ($scopeType === 'floor') {
+                $blockId = null;
+            } else {
+                if ($blockId === null || $blockId < 1) {
+                    json_response(['error' => 'Select a block for this cleaning duty.'], 422);
+                }
+                $blockStmt = db()->prepare(
+                    'SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ? AND floor_id = ? LIMIT 1'
+                );
+                $blockStmt->execute([$blockId, $mess['id'], $floorId]);
+                if (!$blockStmt->fetch()) json_response(['error' => 'Selected block does not belong to the selected floor.'], 422);
+            }
         }
 
         $memberStmt = db()->prepare(
@@ -1907,11 +2101,11 @@ if (
         if (!$member) {
             json_response(['error' => 'Selected student is not an active member of your mess.'], 404);
         }
-        if ($scopeType === 'block' && (int)$member['block_id'] !== (int)$blockId) {
-            json_response(['error' => 'The selected student is not assigned to this block.'], 422);
-        }
-        if ($scopeType === 'floor' &&
+        if ($scopeType === 'block' &&
             ((int)$member['block_id'] !== (int)$blockId || (int)$member['floor_id'] !== (int)$floorId)) {
+            json_response(['error' => 'The selected student is not assigned to this block on the selected floor.'], 422);
+        }
+        if ($scopeType === 'floor' && (int)$member['floor_id'] !== (int)$floorId) {
             json_response(['error' => 'The selected student is not assigned to this floor.'], 422);
         }
 
@@ -1924,19 +2118,19 @@ if (
         $dutyId = (int)db()->lastInsertId();
 
         $scopeLabel = 'Whole mess';
-        if ($scopeType === 'block') {
-            $scopeStmt = db()->prepare('SELECT name FROM mess_blocks WHERE id = ?');
-            $scopeStmt->execute([$blockId]);
-            $scopeLabel = 'Block ' . (string)$scopeStmt->fetchColumn();
-        } elseif ($scopeType === 'floor') {
+        if ($scopeType === 'floor') {
+            $scopeStmt = db()->prepare('SELECT name FROM mess_floors WHERE id = ?');
+            $scopeStmt->execute([$floorId]);
+            $scopeLabel = 'Floor ' . (string)$scopeStmt->fetchColumn();
+        } elseif ($scopeType === 'block') {
             $scopeStmt = db()->prepare(
                 'SELECT b.name AS block_name, f.name AS floor_name
-                 FROM mess_floors f JOIN mess_blocks b ON b.id = f.block_id
-                 WHERE f.id = ?'
+                 FROM mess_blocks b JOIN mess_floors f ON f.id = b.floor_id
+                 WHERE b.id = ?'
             );
-            $scopeStmt->execute([$floorId]);
+            $scopeStmt->execute([$blockId]);
             $area = $scopeStmt->fetch() ?: [];
-            $scopeLabel = 'Block ' . ($area['block_name'] ?? '') . ' · Floor ' . ($area['floor_name'] ?? '');
+            $scopeLabel = 'Floor ' . ($area['floor_name'] ?? '') . ' · Block ' . ($area['block_name'] ?? '');
         }
 
         notify_user(
