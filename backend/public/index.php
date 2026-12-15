@@ -329,14 +329,18 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
         }
     }
 
-    if (!location_index_exists($pdo, 'mess_blocks', 'uniq_floor_block_name')) {
-        $pdo->exec('ALTER TABLE mess_blocks ADD UNIQUE KEY uniq_floor_block_name (floor_id, name)');
-    }
-    if (!location_index_exists($pdo, 'mess_floors', 'uniq_mess_floor_name')) {
-        $pdo->exec('ALTER TABLE mess_floors ADD UNIQUE KEY uniq_mess_floor_name (mess_id, name)');
-    }
-    if (!location_foreign_key_exists($pdo, 'mess_blocks', 'floor_id', 'mess_floors')) {
-        $pdo->exec('ALTER TABLE mess_blocks ADD CONSTRAINT fk_mess_blocks_floor FOREIGN KEY (floor_id) REFERENCES mess_floors(id) ON DELETE CASCADE');
+    // Add the new hierarchy constraints only after the legacy floor-side
+    // parent column has been removed; this avoids a temporary circular FK.
+    if (!location_column_exists($pdo, 'mess_floors', 'block_id')) {
+        if (!location_index_exists($pdo, 'mess_blocks', 'uniq_floor_block_name')) {
+            $pdo->exec('ALTER TABLE mess_blocks ADD UNIQUE KEY uniq_floor_block_name (floor_id, name)');
+        }
+        if (!location_index_exists($pdo, 'mess_floors', 'uniq_mess_floor_name')) {
+            $pdo->exec('ALTER TABLE mess_floors ADD UNIQUE KEY uniq_mess_floor_name (mess_id, name)');
+        }
+        if (!location_foreign_key_exists($pdo, 'mess_blocks', 'floor_id', 'mess_floors')) {
+            $pdo->exec('ALTER TABLE mess_blocks ADD CONSTRAINT fk_mess_blocks_floor FOREIGN KEY (floor_id) REFERENCES mess_floors(id) ON DELETE CASCADE');
+        }
     }
 }
 
