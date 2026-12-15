@@ -59,6 +59,7 @@ let gateRecords = [];
 let gateAuditLogs = [];
 let cleaningDuties = [];
 let recentActivities = [];
+let expenseShares = [];
 
 let forecastDate = getLocalDateString(
     new Date(Date.now() + 86400000)
@@ -2029,14 +2030,29 @@ function downloadMonthlyReport(reportType, month) {
     if (reportType === 'rent') {
         fileLabel = 'rent';
         headers = [
-            'Report month', 'Student', 'Login ID', 'Membership status',
+            'Report month', 'Student', 'Login ID', 'Current membership status',
             'Current rent setting (reference)', 'Approved payments',
             'Pending payments', 'Rejected payments',
             'Balance vs current rent setting', 'Payment status', 'Payment details'
         ];
 
         const payments = (state.payments || []).filter(payment => payment[1] === month);
-        (state.members || []).forEach(member => {
+        const monthStart = month + '-01';
+        const [yearNumber, monthNumber] = month.split('-').map(Number);
+        const nextMonthDate = new Date(yearNumber, monthNumber, 1);
+        const nextMonthStart = [
+            nextMonthDate.getFullYear(),
+            String(nextMonthDate.getMonth() + 1).padStart(2, '0'),
+            '01'
+        ].join('-');
+        const membersInMonth = (state.members || []).filter(member => {
+            const joinedDate = String(member[8] || '').slice(0, 10);
+            const leftDate = String(member[9] || '').slice(0, 10);
+            return (!joinedDate || joinedDate < nextMonthStart) &&
+                (!leftDate || leftDate >= monthStart);
+        });
+
+        membersInMonth.forEach(member => {
             const memberPayments = payments.filter(payment => {
                 if (payment[8] && member[1]) {
                     return String(payment[8]).toLowerCase() === String(member[1]).toLowerCase();
@@ -2079,24 +2095,33 @@ function downloadMonthlyReport(reportType, month) {
     if (reportType === 'expense') {
         fileLabel = 'expense';
         headers = [
-            'Record type', 'Report month', 'Student', 'Login ID', 'Expense category',
-            'Amount', 'Allocated total', 'Member count', 'Payment method',
+            'Record type', 'Report month', 'Student', 'Login ID',
+            'Current membership status', 'Expense category', 'Amount',
+            'Allocated total', 'Member count', 'Payment method',
             'Transaction reference', 'Status', 'Recorded at'
         ];
 
         (state.expenses || [])
             .filter(expense => reportMonthKey(expense[2]) === month)
             .forEach(expense => rows.push([
-                'Shared expense', month, '', '', expense[0] || '',
+                'Shared expense', month, '', '', '', expense[0] || '',
                 Number(expense[1] || 0), Number(expense[3] || 0),
-                Number(expense[4] || 0), '', '', '', ''
+                Number(expense[4] || 0), '', '', '', expense[6] || ''
+            ]));
+
+        (expenseShares || [])
+            .filter(share => reportMonthKey(share.bill_month) === month)
+            .forEach(share => rows.push([
+                'Member share', month, share.full_name || '', share.login_id || '',
+                share.membership_status || '', share.expense_type || '',
+                Number(share.share_amount || 0), '', '', '', '', '', ''
             ]));
 
         (state.expensePayments || [])
             .filter(payment => reportMonthKey(payment[2]) === month)
             .forEach(payment => rows.push([
                 'Member bill payment', month, payment[0] || '', payment[1] || '',
-                '', Number(payment[3] || 0), '', '', payment[4] || '',
+                '', '', Number(payment[3] || 0), '', '', payment[4] || '',
                 payment[5] || '', payment[6] || '', payment[8] || ''
             ]));
     }
@@ -2912,7 +2937,8 @@ async function loadManagerData() {
             Number(member.id),
             member.email || '',
             member.phone || '',
-            member.joined_at || member.created_at || ''
+            member.joined_at || member.created_at || '',
+            member.left_at || ''
         ]);
 
     if (!state.members.some(
@@ -2956,8 +2982,12 @@ async function loadManagerData() {
         expense.bill_month,
         Number(expense.allocated_total),
         Number(expense.member_count),
-        Number(expense.id)
+        Number(expense.id),
+        expense.created_at || ''
     ]);
+
+    // Per-member shares for monthly expense exports.
+    expenseShares = expenseResult.shares || [];
 
     // Shared bill payment records.
     state.expensePayments = sortNewestFirst(
@@ -3165,6 +3195,7 @@ async function loadManagerMess() {
         state.requests = [];
         state.payments = [];
         state.expenses = [];
+        expenseShares = [];
         state.expensePayments = [];
         state.issues = [];
         state.duties = [];
