@@ -1635,6 +1635,152 @@ if (
         $pdo->beginTransaction();$pdo->prepare('UPDATE entry_exit_records SET event_type=?,corrected_at=NOW() WHERE id=?')->execute([$data['event_type'],$old['id']]);$pdo->prepare('INSERT INTO audit_logs (actor_id,entity_type,entity_id,action,old_value,new_value,reason) VALUES (?,?,?,?,?,?,?)')->execute([$u['id'],'entry_exit_record',$old['id'],'correct',json_encode($old),json_encode(['event_type'=>$data['event_type']]),$data['reason']]);$pdo->commit();json_response(['ok'=>true]);
     }
 
+    // Return complete database records for one selected month for manager CSV exports.
+    if ($method === 'GET' && $path === '/reports/monthly') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+
+        $month = trim((string)($_GET['month'] ?? ''));
+        if (!preg_match('/^\\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+            json_response(['error' => 'Invalid report month. Use YYYY-MM.'], 422);
+        }
+
+        $monthDate = DateTimeImmutable::createFromFormat('!Y-m', $month);
+        if (!$monthDate || $monthDate->format('Y-m') !== $month) {
+            json_response(['error' => 'Invalid report month. Use YYYY-MM.'], 422);
+        }
+
+        $startDate = $monthDate->format('Y-m-01');
+        $endDate = $monthDate->modify('+1 month')->format('Y-m-01');
+        $pdo = db();
+        $messId = (int)$mess['id'];
+
+        $stmt = $pdo->prepare(
+            'SELECT mm.id, mm.monthly_rent, mm.status, mm.room_label,
+                    mm.joined_at, mm.left_at, u.full_name, u.login_id
+             FROM memberships mm
+             JOIN users u ON u.id = mm.user_id
+             WHERE mm.mess_id = ?
+             ORDER BY u.full_name'
+        );
+        $stmt->execute([$messId]);
+        $members = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare(
+            'SELECT rp.*, u.full_name, u.login_id,
+                    mm.monthly_rent, mm.status AS membership_status
+             FROM rent_payments rp
+             JOIN memberships mm ON mm.id = rp.membership_id
+             JOIN users u ON u.id = mm.user_id
+             WHERE mm.mess_id = ? AND rp.bill_month = ?
+             ORDER BY u.full_name, rp.created_at'
+        );
+        $stmt->execute([$messId, $month]);
+        $rentPayments = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare(
+            'SELECT e.id, e.expense_type, e.amount, e.bill_month, e.created_at,
+                    COUNT(es.id) AS member_count,
+                    COALESCE(SUM(es.share_amount), 0) AS allocated_total
+             FROM expenses e
+             LEFT JOIN expense_shares es ON es.expense_id = e.id
+             WHERE e.mess_id = ? AND e.bill_month = ?
+             GROUP BY e.id, e.expense_type, e.amount, e.bill_month, e.created_at
+             ORDER BY e.id'
+        );
+        $stmt->execute([$messId, $month]);
+        $expenses = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare(
+            'SELECT ep.*, u.full_name, u.login_id
+             FROM expense_payments ep
+             JOIN memberships mm ON mm.id = ep.membership_id
+             JOIN users u ON u.id = mm.user_id
+             WHERE mm.mess_id = ? AND ep.bill_month = ?
+             ORDER BY u.full_name, ep.created_at'
+        );
+        $stmt->execute([$messId, $month]);
+        $expensePayments = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare(
+            'SELECT mp.*, u.full_name, u.login_id
+             FROM meal_plans mp
+             JOIN memberships mm ON mm.id = mp.membership_id
+             JOIN users u ON u.id = mm.user_id
+             WHERE mm.mess_id = ?
+               AND mp.plan_date >= ? AND mp.plan_date < ?
+             ORDER BY mp.plan_date, u.full_name'
+        );
+        $stmt->execute([$messId, $startDate, $endDate]);
+        $mealPlans = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare(
+            'SELECT *
+             FROM predictions
+             WHERE mess_id = ?
+               AND target_date >= ? AND target_date < ?
+             ORDER BY target_date, meal_type'
+        );
+        $stmt->execute([$messId, $startDate, $endDate]);
+        $predictions = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare(
+            'SELECT *
+             FROM meal_records
+             WHERE mess_id = ?
+               AND meal_date >= ? AND meal_date < ?
+             ORDER BY meal_date, meal_type'
+        );
+        $stmt->execute([$messId, $startDate, $endDate]);
+        $mealRecords = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare(
+            'SELECT er.*, u.full_name AS student_name,
+                    gu.full_name AS guard_name
+             FROM entry_exit_records er
+             JOIN memberships mm ON mm.id = er.membership_id
+             JOIN users u ON u.id = mm.user_id
+             JOIN users gu ON gu.id = er.recorded_by
+             WHERE er.mess_id = ?
+               AND er.occurred_at >= ? AND er.occurred_at < ?
+             ORDER BY er.occurred_at'
+        );
+        $stmt->execute([$messId, $startDate, $endDate]);
+        $gateEvents = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare(
+            'SELECT al.id, al.entity_id AS record_id, al.old_value, al.new_value,
+                    al.reason, al.created_at,
+                    actor.full_name AS actor_name,
+                    student.full_name AS student_name
+             FROM audit_logs al
+             JOIN entry_exit_records er ON er.id = al.entity_id
+             JOIN users actor ON actor.id = al.actor_id
+             JOIN memberships mm ON mm.id = er.membership_id
+             JOIN users student ON student.id = mm.user_id
+             WHERE er.mess_id = ?
+               AND al.entity_type = "entry_exit_record"
+               AND al.action = "correct"
+               AND al.created_at >= ? AND al.created_at < ?
+             ORDER BY al.created_at'
+        );
+        $stmt->execute([$messId, $startDate, $endDate]);
+        $gateAuditLogs = $stmt->fetchAll();
+
+        json_response([
+            'month' => $month,
+            'members' => $members,
+            'rent_payments' => $rentPayments,
+            'expenses' => $expenses,
+            'expense_payments' => $expensePayments,
+            'meal_plans' => $mealPlans,
+            'predictions' => $predictions,
+            'meal_records' => $mealRecords,
+            'gate_events' => $gateEvents,
+            'gate_audit_logs' => $gateAuditLogs
+        ]);
+    }
+
     if ($method === 'GET' && $path === '/reports') {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
