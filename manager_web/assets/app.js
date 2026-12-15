@@ -1523,72 +1523,41 @@ function entryExit() {
         }
     }
 
-    const recordRows = records.length
-        ? records.map(record => `
+    const recordRows = renderLimitedTableRows(
+        records,
+        'gate-entry-exit-records',
+        record => `
             <tr>
                 <td>${esc(formatGateTime(record.occurred_at))}</td>
-
-                <td>
-                    <strong>${esc(record.student_name || 'Unknown')}</strong>
-                </td>
-
-                <td>
-                    ${pill(
-                        record.event_type,
-                        record.event_type === 'ENTRY' ? 'green' : 'amber'
-                    )}
-                </td>
-
+                <td><strong>${esc(record.student_name || 'Unknown')}</strong></td>
+                <td>${pill(record.event_type, record.event_type === 'ENTRY' ? 'green' : 'amber')}</td>
                 <td>${esc(record.guard_name || 'Unknown guard')}</td>
-
-                <td>
-                    ${
-                        record.corrected_at
-                            ? pill('Corrected', 'amber')
-                            : pill('Original', 'green')
-                    }
-                </td>
-
+                <td>${record.corrected_at ? pill('Corrected', 'amber') : pill('Original', 'green')}</td>
             </tr>
-        `).join('')
-        : `
-            <tr>
-                <td colspan="5" style="text-align:center;padding:20px">
-                    No entry or exit records have been submitted yet.
-                </td>
-            </tr>
-        `;
+        `,
+        5,
+        '<tr><td colspan="5" style="text-align:center;padding:20px">No entry or exit records have been submitted yet.</td></tr>'
+    );
 
-    const auditRows = audits.length
-        ? audits.map(log => {
+    const auditRows = renderLimitedTableRows(
+        audits,
+        'gate-correction-audit',
+        log => {
             const oldValue = parseAuditValue(log.old_value);
             const newValue = parseAuditValue(log.new_value);
-
             return `
                 <tr>
                     <td>${esc(formatGateTime(log.created_at))}</td>
-
                     <td>${esc(log.student_name || 'Unknown')}</td>
-
-                    <td>
-                        ${esc(oldValue.event_type || '—')}
-                        →
-                        ${esc(newValue.event_type || '—')}
-                    </td>
-
+                    <td>${esc(oldValue.event_type || '—')} → ${esc(newValue.event_type || '—')}</td>
                     <td>${esc(log.actor_name || 'Unknown manager')}</td>
-
                     <td>${esc(log.reason || 'No reason recorded')}</td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="5" style="text-align:center;padding:20px">
-                    No corrections have been made yet.
-                </td>
-            </tr>
-        `;
+        },
+        5,
+        '<tr><td colspan="5" style="text-align:center;padding:20px">No corrections have been made yet.</td></tr>'
+    );
 
     const correctionForm = records.length
         ? `
@@ -1793,41 +1762,34 @@ function issues() {
         issue => String(issue[4]).toLowerCase() === 'open'
     ).length;
 
-    const rows = visibleIssues.length
-        ? visibleIssues.map(issue => {
+    const rows = renderLimitedTableRows(
+        visibleIssues,
+        'issue-reports',
+        issue => {
             const status = String(issue[4] || 'Open');
-
             return `
                 <tr>
                     <td>${escapeHtml(issue[0])}</td>
                     <td>${escapeHtml(issue[1])}</td>
                     <td>${escapeHtml(issue[2])}</td>
                     <td>${formatIssueDate(issue[3])}</td>
-                    <td>
-                        ${pill(
-                            escapeHtml(status),
-                            status.toLowerCase() === 'open'
-                                ? 'amber'
-                                : 'green'
-                        )}
-                    </td>
+                    <td>${pill(
+                        escapeHtml(status),
+                        status.toLowerCase() === 'open' ? 'amber' : 'green'
+                    )}</td>
                     <td>
                         ${button(
-                            Number(issue[5]) === Number(state.selectedIssueId)
-                                ? 'Selected'
-                                : 'View',
+                            Number(issue[5]) === Number(state.selectedIssueId) ? 'Selected' : 'View',
                             `select-issue-${Number(issue[5])}`,
                             'small outline'
                         )}
                     </td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="6">No student reports found.</td>
-            </tr>
-        `;
+        },
+        6,
+        '<tr><td colspan="6">No student reports found.</td></tr>'
+    );
 
     const detailPanel = selected
         ? `
@@ -1956,34 +1918,25 @@ function mealFeedbackSection() {
         ).toFixed(1)
         : '—';
 
-    const ratingRows = ratings.length
-        ? ratings.map(item => {
-            const score = Math.max(
-                1,
-                Math.min(5, Number(item.rating) || 0)
-            );
+    const ratingRows = renderLimitedTableRows(
+        ratings,
+        'student-meal-feedback',
+        item => {
+            const score = Math.max(1, Math.min(5, Number(item.rating) || 0));
             const mealName = String(item.meal_type || '');
-
             return `
                 <tr>
                     <td>${esc(String(item.meal_date || '').slice(0, 10))}</td>
                     <td>${esc(mealName.charAt(0).toUpperCase() + mealName.slice(1))}</td>
                     <td>${esc(item.student_name || 'Student')}</td>
-                    <td>
-                        <strong>${score}/5</strong>
-                        <span style="color:#d99b20">${'★'.repeat(score)}</span>
-                    </td>
+                    <td><strong>${score}/5</strong> <span style="color:#d99b20">${'★'.repeat(score)}</span></td>
                     <td>${esc(item.comment || 'No comment')}</td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="5" style="text-align:center">
-                    No student ratings submitted yet.
-                </td>
-            </tr>
-        `;
+        },
+        5,
+        '<tr><td colspan="5" style="text-align:center">No student ratings submitted yet.</td></tr>'
+    );
 
     return `
         <section class="card" style="margin-top:14px">
@@ -2095,11 +2048,11 @@ function reports() {
         : `${meanAbsoluteError.toFixed(1)} meals`;
 
     // Create historical comparison rows.
-    const historicalComparisonRows = completedForecasts.length
-        ? completedForecasts.slice(0, 30).map(item => {
-            const difference =
-                item.predicted_count - item.actual_count;
-
+    const historicalComparisonRows = renderLimitedTableRows(
+        completedForecasts,
+        'ai-prediction-performance-history',
+        item => {
+            const difference = item.predicted_count - item.actual_count;
             return `
                 <tr>
                     <td>${esc(item.meal_date)}</td>
@@ -2109,19 +2062,13 @@ function reports() {
                     )}</td>
                     <td>${item.predicted_count}</td>
                     <td>${item.actual_count}</td>
-                    <td>
-                        ${difference > 0 ? '+' : ''}${difference}
-                    </td>
+                    <td>${difference > 0 ? '+' : ''}${difference}</td>
                 </tr>
             `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="5" style="text-align:center">
-                    No completed prediction comparisons yet.
-                </td>
-            </tr>
-        `;
+        },
+        5,
+        '<tr><td colspan="5" style="text-align:center">No completed prediction comparisons yet.</td></tr>'
+    );
 
     // Build the actual prediction comparison rows.
     const forecastRows = predictionsForDate.length
