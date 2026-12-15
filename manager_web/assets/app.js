@@ -1186,14 +1186,12 @@ function guardManagement() {
     return shell(
         'Guard Management',
         `
-        <div class="card">
-            <div class="stat-label">Total security guards</div>
+        <div class="grid two">
+            <div class="card">
+                <div class="stat-label">Total security guards</div>
                 <div class="stat-value">${guards.length}</div>
             </div>
 
-        </div>
-
-        <div class="grid two" style="margin-top:14px">
             <section class="card">
                 <h2>Create Guard Account</h2>
 
@@ -1244,7 +1242,6 @@ function guardManagement() {
                     so they can log in to the mobile app.
                 </p>
             </section>
-
         </div>
 
         <section class="card" style="margin-top:14px">
