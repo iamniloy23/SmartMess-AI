@@ -87,7 +87,21 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
         $pdo->exec('ALTER TABLE mess_blocks ADD COLUMN floor_id BIGINT UNSIGNED NULL AFTER mess_id');
     }
     if ($hasLegacyFloorParent) {
-        $pdo->exec('ALTER TABLE mess_floors MODIFY block_id BIGINT UNSIGNED NULL');
+        $legacyFloorFkStmt = $pdo->prepare(
+            'SELECT DISTINCT CONSTRAINT_NAME
+             FROM information_schema.KEY_COLUMN_USAGE
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+               AND COLUMN_NAME = ? AND REFERENCED_TABLE_NAME = ?'
+        );
+        $legacyFloorFkStmt->execute(['mess_floors', 'block_id', 'mess_blocks']);
+        foreach ($legacyFloorFkStmt->fetchAll(PDO::FETCH_COLUMN) as $constraintName) {
+            $safeConstraintName = str_replace('`', '``', (string)$constraintName);
+            $pdo->exec("ALTER TABLE mess_floors DROP FOREIGN KEY `{$safeConstraintName}`");
+        }
+        if (location_index_exists($pdo, 'mess_floors', 'uniq_block_floor_name')) {
+            $pdo->exec('ALTER TABLE mess_floors DROP INDEX uniq_block_floor_name');
+        }
+        $pdo->exec('ALTER TABLE mess_floors DROP COLUMN block_id');
     }
     if (location_index_exists($pdo, 'mess_blocks', 'uniq_mess_block_name')) {
         $pdo->exec('ALTER TABLE mess_blocks DROP INDEX uniq_mess_block_name');
