@@ -2887,8 +2887,7 @@ async function loadManagerData() {
     });
 
     recentActivities = activityItems
-        .sort((a, b) => b.date.getTime() - a.date.getTime())
-        .slice(0, 20);
+        .sort((a, b) => b.date.getTime() - a.date.getTime());
 
     // Keep the selected report, or select the first available report.
     if (
