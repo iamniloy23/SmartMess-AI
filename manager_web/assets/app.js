@@ -3061,15 +3061,13 @@ async function restoreManagerSession() {
         return;
     }
 
+    // Keep the transition silent; validate the saved session in the background.
     app.innerHTML = `
-        <div class="auth-shell">
-            <section class="auth-form-area">
-                <div class="auth-card">
-                    <h2>Restoring your session...</h2>
-                    <p class="subtle">Checking your manager account.</p>
-                </div>
-            </section>
+        <div role="status" aria-label="Loading manager portal"
+             style="min-height:100vh;display:grid;place-items:center">
+            <span style="width:28px;height:28px;border:3px solid #e6ece9;border-top-color:#0d352b;border-radius:50%;animation:smartMessSessionSpin .8s linear infinite"></span>
         </div>
+        <style>@keyframes smartMessSessionSpin { to { transform: rotate(360deg); } }</style>
     `;
 
     try {
@@ -3087,7 +3085,17 @@ async function restoreManagerSession() {
         state.manager = user.full_name || '';
 
         const hasMess = await loadManagerMess();
-        state.page = hasMess ? 'Dashboard' : 'Manage mess';
+        const savedPage = localStorage.getItem('smartmess_manager_page');
+        state.page = hasMess && pages.includes(savedPage)
+            ? savedPage
+            : (hasMess ? 'Dashboard' : 'Manage mess');
+
+        if (hasMess) {
+            localStorage.setItem('smartmess_manager_page', state.page);
+        } else {
+            localStorage.setItem('smartmess_manager_page', 'Manage mess');
+        }
+
         render();
 
     } catch (error) {
@@ -3095,6 +3103,7 @@ async function restoreManagerSession() {
             // Clear only a token that the API has confirmed is invalid or not a manager session.
             window.smartMessApi.setToken(null);
             localStorage.removeItem('smartmess_user');
+            localStorage.removeItem('smartmess_manager_page');
             state.page = 'login';
             render();
             return;
@@ -3105,7 +3114,7 @@ async function restoreManagerSession() {
     }
 }
 
-app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
+app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;if(pages.includes(state.page)&&localStorage.getItem('smartmess_api_token')){localStorage.setItem('smartmess_manager_page',state.page);}render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
 if (action === 'retry-session') {
     await restoreManagerSession();
     return;
@@ -3113,15 +3122,12 @@ if (action === 'retry-session') {
 if (action === 'switch-account') {
     window.smartMessApi.setToken(null);
     localStorage.removeItem('smartmess_user');
+    localStorage.removeItem('smartmess_manager_page');
     state.page = 'login';
     render();
     return;
 }
 if (action === 'logout') {
-    if (!window.confirm('Are you sure you want to log out?')) {
-        return;
-    }
-
     try {
         // Invalidate this token on the server before clearing the browser session.
         await window.smartMessApi.request(
@@ -3134,6 +3140,7 @@ if (action === 'logout') {
     } finally {
         window.smartMessApi.setToken(null);
         localStorage.removeItem('smartmess_user');
+        localStorage.removeItem('smartmess_manager_page');
         window.location.reload();
     }
 
@@ -3573,6 +3580,7 @@ app.addEventListener('submit', async e => {
       const hasMess = await loadManagerMess();
 
       state.page = hasMess ? 'Dashboard' : 'Manage mess';
+      localStorage.setItem('smartmess_manager_page', state.page);
 
       render();
 
@@ -3613,6 +3621,7 @@ app.addEventListener('submit', async e => {
       const hasMess = await loadManagerMess();
 
       state.page = hasMess ? 'Dashboard' : 'Manage mess';
+      localStorage.setItem('smartmess_manager_page', state.page);
 
       render();
 
