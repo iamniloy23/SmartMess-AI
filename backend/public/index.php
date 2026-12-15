@@ -994,7 +994,7 @@ try {
     }
     if ($method === 'GET' && $path === '/rent-payments') {
         $u=auth_user();
-        if($u['role']==='manager'){$mess=manager_mess((int)$u['id']);$sql='SELECT rp.*,u.full_name FROM rent_payments rp JOIN memberships mm ON mm.id=rp.membership_id JOIN users u ON u.id=mm.user_id WHERE mm.mess_id=? ORDER BY rp.created_at DESC';$params=[$mess['id']];}
+        if($u['role']==='manager'){$mess=manager_mess((int)$u['id']);$sql='SELECT rp.*,u.full_name,u.login_id FROM rent_payments rp JOIN memberships mm ON mm.id=rp.membership_id JOIN users u ON u.id=mm.user_id WHERE mm.mess_id=? ORDER BY rp.created_at DESC';$params=[$mess['id']];}
         else {$mm=active_membership((int)$u['id']);if(!$mm)json_response(['payments'=>[]]);$sql='SELECT * FROM rent_payments WHERE membership_id=? ORDER BY created_at DESC';$params=[$mm['id']];}
         $stmt=db()->prepare($sql);$stmt->execute($params);json_response(['payments'=>$stmt->fetchAll()]);
     }
