@@ -70,7 +70,7 @@ const pages=[
     'Dashboard',
     'Manage mess',
     'Members',
-    'Staff Management',
+    'Guard Management',
     'Rent & payments',
     'Shared bills',
     'Meals & menu',
@@ -479,7 +479,7 @@ function dashboard() {
             </section>
         </div>
 
-        <div class="grid two" style="margin-top:14px">
+        <div style="margin-top:14px">
             <section class="card">
                 <div class="topline">
                     <h2>Recent activity</h2>
@@ -945,8 +945,7 @@ function bills() {
                         </tbody>
                     </table>
                 </div>
-            </section>
-        </div>
+        </section>
 
         <section class="card" style="margin-top:14px">
             <h2>All expense history</h2>
@@ -1160,103 +1159,60 @@ function meals() {
     `);
 }
 
-function staffManagement() {
+function guardManagement() {
     const guards = staffMembers.filter(
         staff => staff.staff_role === 'guard'
     );
 
-    const kitchenStaff = staffMembers.filter(
-        staff => staff.staff_role === 'kitchen'
-    );
-
-    const staffRows = staffMembers.length
-        ? staffMembers.map(staff => {
-            const role = staff.staff_role === 'guard'
-                ? 'Security Guard'
-                : 'Kitchen Staff';
-
+    const guardRows = guards.length
+        ? guards.map(guard => {
             return `
                 <tr>
-                    <td>
-                        <strong>${esc(staff.full_name)}</strong>
-                    </td>
-                    <td>${esc(staff.staff_code)}</td>
-                    <td>${pill(
-                        role,
-                        staff.staff_role === 'guard' ? 'green' : 'blue'
-                    )}</td>
-                    <td>${esc(String(staff.created_at || '').slice(0, 10) || '—')}</td>
+                    <td><strong>${esc(guard.full_name)}</strong></td>
+                    <td>${esc(guard.staff_code)}</td>
+                    <td>${esc(String(guard.created_at || '').slice(0, 10) || '—')}</td>
                 </tr>
             `;
         }).join('')
         : `
             <tr>
-                <td colspan="4" style="text-align:center">
-                    No staff accounts created yet.
+                <td colspan="3" style="text-align:center">
+                    No guard accounts created yet.
                 </td>
             </tr>
         `;
 
     return shell(
-        'Staff Management',
+        'Guard Management',
         `
-        <div class="grid three">
-
-            <div class="card">
-                <div class="stat-label">Total staff</div>
-                <div class="stat-value">${staffMembers.length}</div>
-            </div>
-
-            <div class="card">
-                <div class="stat-label">Security guards</div>
-                <div class="stat-value">${guards.length}</div>
-            </div>
-
-            <div class="card">
-                <div class="stat-label">Kitchen staff</div>
-                <div class="stat-value">${kitchenStaff.length}</div>
-            </div>
-
-        </div>
-
-        <div class="grid two" style="margin-top:14px">
-
+        <div class="grid two guard-management-grid">
             <section class="card">
-                <h2>Create Staff Account</h2>
+                <h2>Create Guard Account</h2>
 
                 <p class="subtle">
-                    Create a login account and assign the staff member
+                    Create a login account for a security guard assigned
                     to ${esc(state.mess)}.
                 </p>
 
-                <form id="staffForm">
-
+                <form id="guardForm">
                     <div class="field">
                         <label>Full name</label>
                         <input
                             type="text"
                             name="full_name"
-                            placeholder="Enter full name"
+                            placeholder="Enter guard's full name"
                             required
                         >
                     </div>
 
                     <div class="field">
-                        <label>Staff ID / Login ID</label>
+                        <label>Guard ID / Login ID</label>
                         <input
                             type="text"
                             name="staff_code"
-                            placeholder="Example: G0001 or K0001"
+                            placeholder="Example: G0001"
                             required
                         >
-                    </div>
-
-                    <div class="field">
-                        <label>Staff role</label>
-                        <select name="staff_role" required>
-                            <option value="guard">Security Guard</option>
-                            <option value="kitchen">Kitchen Staff</option>
-                        </select>
                     </div>
 
                     <div class="field">
@@ -1271,77 +1227,37 @@ function staffManagement() {
                     </div>
 
                     <button class="btn" type="submit">
-                        Create Staff Account
+                        Create Guard Account
                     </button>
-
                 </form>
 
                 <p class="subtle">
-                    Give the Staff ID and initial password to the
-                    employee. They can use these credentials to log in.
+                    Give the Guard ID and initial password to the guard
+                    so they can log in to the mobile app.
                 </p>
             </section>
 
             <section class="card">
-
-                <h2>Staff Account Information</h2>
-
-                <div class="rowline">
-                    <strong>Security Guard</strong>
-                    ${pill(`${guards.length} accounts`)}
+                <div class="topline">
+                    <h2>Created Guard Accounts</h2>
                 </div>
-
-                <p class="subtle">
-                    Can record student entry and exit events using
-                    the Flutter Guard interface.
-                </p>
-
-                <div class="rowline">
-                    <strong>Kitchen Staff</strong>
-                    ${pill(`${kitchenStaff.length} accounts`, 'blue')}
-                </div>
-
-                <p class="subtle">
-                    Kitchen staff accounts are assigned to this mess.
-                    A dedicated kitchen login interface will be added
-                    separately.
-                </p>
-
-                <div class="notice" style="margin-top:16px">
-                    Staff IDs must be unique. Passwords are securely
-                    hashed by the backend.
-                </div>
-
-            </section>
-
-        </div>
-
-        <section class="card" style="margin-top:14px">
-
-            <div class="topline">
-                <h2>All Assigned Staff</h2>
-
-
-            </div>
 
             <div class="table-wrap">
                 <table>
                     <thead>
                         <tr>
                             <th>Full name</th>
-                            <th>Staff ID</th>
-                            <th>Role</th>
+                            <th>Guard ID</th>
                             <th>Created date</th>
                         </tr>
                     </thead>
-
                     <tbody>
-                        ${staffRows}
+                        ${guardRows}
                     </tbody>
                 </table>
             </div>
-
-        </section>
+            </section>
+        </div>
         `
     );
 }
@@ -2662,7 +2578,7 @@ function kitchen() {
         </main>
     `;
 }
-function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Staff Management':staffManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
@@ -2792,7 +2708,7 @@ async function loadManagerData() {
         Number(request.membership_id)
     ]);
 
-    // Staff assigned to this manager's mess.
+    // Guard accounts assigned to this manager's mess.
     staffMembers = staffResult.staff || [];
 
     state.payments = (paymentResult.payments || []).map(payment => {
@@ -3119,8 +3035,11 @@ async function restoreManagerSession() {
 
         const hasMess = await loadManagerMess();
         const savedPage = localStorage.getItem('smartmess_manager_page');
-        state.page = hasMess && pages.includes(savedPage)
-            ? savedPage
+        const migratedPage = savedPage === 'Staff Management'
+            ? 'Guard Management'
+            : savedPage;
+        state.page = hasMess && pages.includes(migratedPage)
+            ? migratedPage
             : (hasMess ? 'Dashboard' : 'Manage mess');
 
         if (hasMess) {
@@ -3472,15 +3391,14 @@ app.addEventListener('submit', async e => {
     return;
   }
 
-  // Create a Guard or Kitchen Staff account.
-  if (form.id === 'staffForm') {
+  // Create a security guard account only.
+  if (form.id === 'guardForm') {
       const fullName = data.full_name.trim();
-      const staffCode = data.staff_code.trim();
+      const guardCode = data.staff_code.trim();
       const password = data.password;
-      const staffRole = data.staff_role;
 
-      if (!fullName || !staffCode || !password) {
-          notice('Please complete all staff account fields.');
+      if (!fullName || !guardCode || !password) {
+          notice('Please complete all guard account fields.');
           return;
       }
 
@@ -3496,8 +3414,7 @@ app.addEventListener('submit', async e => {
                   method: 'POST',
                   body: {
                       full_name: fullName,
-                      staff_code: staffCode,
-                      staff_role: staffRole,
+                      staff_code: guardCode,
                       password: password
                   }
               }
@@ -3507,12 +3424,12 @@ app.addEventListener('submit', async e => {
           render();
 
           notice(
-              `${staffRole === 'guard' ? 'Security Guard' : 'Kitchen Staff'} account created successfully! Staff ID: ${result.staff_code}`
+              `Security Guard account created successfully! Guard ID: ${result.staff_code}`
           );
 
       } catch (error) {
           notice(
-              'Could not create staff account: ' + error.message
+              'Could not create guard account: ' + error.message
           );
       }
 

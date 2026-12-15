@@ -7,3 +7,17 @@
 .inline-feedback.error{border-color:#f0d7b8;background:#fff8ed;color:#80551d}
 .inline-confirm{margin-top:16px;padding:14px;border:1px solid #efd6ae;border-radius:12px;background:#fff9ef}
 .inline-confirm p{margin:0 0 12px;color:#77551d;font-size:14px}
+
+/* Keep Guard Management's form and account list side by side on desktop. */
+@media(min-width:901px){
+  .guard-management-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
+}
+.guard-management-grid .table-wrap table{min-width:0;table-layout:fixed}
+.guard-management-grid .table-wrap th,
+.guard-management-grid .table-wrap td{padding:9px 5px;font-size:12px;overflow-wrap:anywhere}
+.guard-management-grid .table-wrap th:nth-child(1),
+.guard-management-grid .table-wrap td:nth-child(1){width:38%}
+.guard-management-grid .table-wrap th:nth-child(2),
+.guard-management-grid .table-wrap td:nth-child(2){width:27%}
+.guard-management-grid .table-wrap th:nth-child(3),
+.guard-management-grid .table-wrap td:nth-child(3){width:35%}
