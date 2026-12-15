@@ -15,6 +15,11 @@ function db(): PDO {
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
+
+    // Keep API timestamps consistent: database-generated times are UTC.
+    // The frontend converts these UTC values to the manager's local timezone.
+    $pdo->exec("SET time_zone = '+00:00'");
+
     return $pdo;
 }
 
