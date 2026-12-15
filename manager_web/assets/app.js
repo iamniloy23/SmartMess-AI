@@ -40,7 +40,7 @@ function parseApiTimestamp(value) {
     if (!raw) return new Date(Number.NaN);
 
     const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T');
-    const hasTimezone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(normalized);
+    const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
 
     return new Date(hasTimezone ? normalized : `${normalized}Z`);
 }
