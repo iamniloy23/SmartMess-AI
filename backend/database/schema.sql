@@ -179,6 +179,28 @@ CREATE TABLE meal_wallet_transactions (
   FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+CREATE TABLE meal_wallet_topup_requests (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mess_id BIGINT UNSIGNED NOT NULL,
+  membership_id BIGINT UNSIGNED NOT NULL,
+  wallet_id BIGINT UNSIGNED NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  payment_method ENUM('cash','bkash','nagad','other') NOT NULL,
+  transaction_id VARCHAR(100) NULL,
+  student_note VARCHAR(255) NULL,
+  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  review_note VARCHAR(255) NULL,
+  reviewed_by BIGINT UNSIGNED NULL,
+  reviewed_at TIMESTAMP NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_meal_wallet_topups_mess_status (mess_id,status,created_at),
+  INDEX idx_meal_wallet_topups_membership (membership_id,created_at),
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+  FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE,
+  FOREIGN KEY (wallet_id) REFERENCES meal_wallets(id) ON DELETE CASCADE,
+  FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
 CREATE TABLE meal_reservations (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   mess_id BIGINT UNSIGNED NOT NULL,
