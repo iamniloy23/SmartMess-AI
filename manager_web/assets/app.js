@@ -355,13 +355,16 @@ function dashboard() {
     const pendingBillPayments = (state.expensePayments || [])
         .filter(payment => payment[6] === 'Submitted');
 
-    const approvedRent = (state.payments || [])
-        .filter(payment => payment[5] === 'Approved')
-        .reduce((sum, payment) => sum + Number(payment[2] || 0), 0);
-
     const now = new Date();
     const currentMonth =
         `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    const approvedRent = (state.payments || [])
+        .filter(payment =>
+            payment[5] === 'Approved' &&
+            String(payment[1] || '').slice(0, 7) === currentMonth
+        )
+        .reduce((sum, payment) => sum + Number(payment[2] || 0), 0);
 
     const currentBills = (state.expenses || [])
         .filter(expense => expense[2] === currentMonth)
@@ -554,7 +557,7 @@ function dashboard() {
                 <div class="stat-value">${pendingRequests.length}</div>
             </div>
             <div class="card">
-                <div class="stat-label">Rent collected · Approved</div>
+                <div class="stat-label">Rent collected this month</div>
                 <div class="stat-value">${money(approvedRent)}</div>
             </div>
             <div class="card">
