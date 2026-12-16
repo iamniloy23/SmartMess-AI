@@ -411,6 +411,43 @@ function dashboard() {
         </div>
     `).join('');
 
+
+    // Show today's confirmed meal servings separately from tomorrow's student plans.
+    const todayDate = new Date();
+    const today = getLocalDateString(todayDate);
+    const todayLabel = todayDate.toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short'
+    });
+    const todayMealRecords = (actualMealRecords || []).filter(record =>
+        String(record.meal_date || '').slice(0, 10) === today
+    );
+    const actualMealStats = mealTypes.map(meal => {
+        const record = todayMealRecords.find(item =>
+            String(item.meal_type || '').toLowerCase() === meal.key
+        );
+        const actual = record && record.actual_count !== null && record.actual_count !== undefined
+            ? Math.max(0, Number(record.actual_count) || 0)
+            : null;
+        const actualBarWidth = actual !== null && activeMemberCount > 0
+            ? Math.max(0, Math.min(100, Math.round((actual / activeMemberCount) * 100)))
+            : 0;
+        return { ...meal, actual, actualBarWidth };
+    });
+    const totalMealsServedToday = actualMealStats.reduce(
+        (sum, meal) => sum + (meal.actual ?? 0),
+        0
+    );
+    const recordedMealTypes = actualMealStats.filter(meal => meal.actual !== null).length;
+    const actualMealChart = actualMealStats.map(meal => `
+        <div class="chart-col">
+            <div class="chart-bar" style="height:${meal.actualBarWidth}%"></div>
+            <strong>${meal.actual === null ? '—' : meal.actual}</strong>
+            <small>${meal.label}</small>
+        </div>
+    `).join('');
+
     // Join request approvals.
     const approvalItems = [
         ...pendingRequests.map((request, index) => ({
@@ -539,16 +576,8 @@ function dashboard() {
         <div class="grid two" style="margin-top:14px">
             <section class="card">
                 <div class="topline">
-                    <h2>Recent activity</h2>
-    
-                </div>
-                ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
-            </section>
-
-            <section class="card">
-                <div class="topline">
                     <h2>Meal planning overview</h2>
-                    ${pill(`Tomorrow · ${tomorrowLabel}`)}
+                    ${pill('Tomorrow · ' + tomorrowLabel)}
                 </div>
                 <p class="subtle">
                     Number of active students who selected each meal for tomorrow.
@@ -560,7 +589,35 @@ function dashboard() {
                     ${tomorrowPlans.length} active student meal plans loaded · ${activeMemberCount} active members.
                 </p>
             </section>
+
+            <section class="card">
+                <div class="topline">
+                    <h2>Today's total meals</h2>
+                    ${pill('Today · ' + todayLabel)}
+                </div>
+                <p class="subtle">
+                    Actual student meals served and confirmed today.
+                </p>
+                <div class="rowline">
+                    <span class="subtle">Total meals served</span>
+                    <strong style="font-size:20px">${totalMealsServedToday}</strong>
+                </div>
+                <div class="chart">
+                    ${actualMealChart}
+                </div>
+                <p class="subtle">
+                    ${recordedMealTypes} of 3 meals recorded · ${activeMemberCount} active members.
+                    ${recordedMealTypes === 0 ? ' Confirm meal servings from Meals & menu to update this total.' : ''}
+                </p>
+            </section>
         </div>
+
+        <section class="card" style="margin-top:14px">
+            <div class="topline">
+                <h2>Recent activity</h2>
+            </div>
+            ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
+        </section>
         `
     );
 }
