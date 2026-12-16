@@ -12,6 +12,36 @@ $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/';
 $path = preg_replace('#^/api#', '', rtrim($path, '/')) ?: '/';
 $data = request_data();
 
+
+/**
+ * Private manager-only spending tracker. Records are scoped to manager_id,
+ * not mess_id, so they never enter student shared-bill calculations.
+ */
+function ensure_manager_personal_finance_schema(): void {
+    $pdo = db();
+    $pdo->exec('CREATE TABLE IF NOT EXISTS manager_personal_budgets (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        manager_id BIGINT UNSIGNED NOT NULL,
+        budget_month CHAR(7) NOT NULL,
+        budget_limit DECIMAL(12,2) NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_manager_personal_budget_month (manager_id, budget_month),
+        FOREIGN KEY (manager_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS manager_personal_expenses (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        manager_id BIGINT UNSIGNED NOT NULL,
+        spent_on DATE NOT NULL,
+        category VARCHAR(60) NOT NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        description VARCHAR(255) NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_manager_personal_expenses_date (manager_id, spent_on, id),
+        FOREIGN KEY (manager_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB');
+}
+
 function ensure_weekly_menu_templates_table(): void {
     db()->exec(
         'CREATE TABLE IF NOT EXISTS weekly_menu_templates (
@@ -1050,6 +1080,232 @@ try {
         $stmt=db()->prepare('UPDATE rent_payments rp JOIN memberships mm ON mm.id=rp.membership_id JOIN messes me ON me.id=mm.mess_id SET rp.status=?,rp.reviewed_by=?,rp.reviewed_at=NOW() WHERE rp.id=? AND me.manager_id=?');$stmt->execute([$data['decision'],$u['id'],(int)$m[1],$u['id']]);if(!$stmt->rowCount())json_response(['error'=>'Payment not found'],404);json_response(['ok'=>true,'status'=>$data['decision']]);
     }
     
+
+    // Manager-only private personal finance. These records are not shared mess bills.
+    if ($method === 'GET' && $path === '/manager-personal-finance') {
+        $u = auth_user(['manager']);
+        ensure_manager_personal_finance_schema();
+
+        $month = trim((string)($_GET['month'] ?? date('Y-m')));
+        if (!preg_match('/^\\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+            json_response(['error' => 'Invalid month. Use YYYY-MM.'], 422);
+        }
+
+        $monthStart = new DateTimeImmutable($month . '-01');
+        $nextMonthStart = $monthStart->modify('+1 month');
+        $previousMonthStart = $monthStart->modify('-1 month');
+        $startDate = $monthStart->format('Y-m-d');
+        $endDate = $nextMonthStart->format('Y-m-d');
+        $previousStart = $previousMonthStart->format('Y-m-d');
+
+        $pdo = db();
+        $budgetStmt = $pdo->prepare(
+            'SELECT budget_limit FROM manager_personal_budgets
+             WHERE manager_id = ? AND budget_month = ? LIMIT 1'
+        );
+        $budgetStmt->execute([(int)$u['id'], $month]);
+        $budgetLimit = (float)($budgetStmt->fetchColumn() ?: 0);
+
+        $expenseStmt = $pdo->prepare(
+            'SELECT id, spent_on, category, amount, description, created_at
+             FROM manager_personal_expenses
+             WHERE manager_id = ? AND spent_on >= ? AND spent_on < ?
+             ORDER BY spent_on DESC, id DESC'
+        );
+        $expenseStmt->execute([(int)$u['id'], $startDate, $endDate]);
+        $expenses = $expenseStmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($expenses as &$expense) {
+            $expense['id'] = (int)$expense['id'];
+            $expense['amount'] = (float)$expense['amount'];
+        }
+        unset($expense);
+
+        $totalStmt = $pdo->prepare(
+            'SELECT COALESCE(SUM(amount), 0)
+             FROM manager_personal_expenses
+             WHERE manager_id = ? AND spent_on >= ? AND spent_on < ?'
+        );
+        $totalStmt->execute([(int)$u['id'], $startDate, $endDate]);
+        $totalSpent = (float)$totalStmt->fetchColumn();
+
+        $previousStmt = $pdo->prepare(
+            'SELECT COALESCE(SUM(amount), 0)
+             FROM manager_personal_expenses
+             WHERE manager_id = ? AND spent_on >= ? AND spent_on < ?'
+        );
+        $previousStmt->execute([
+            (int)$u['id'],
+            $previousStart,
+            $startDate
+        ]);
+        $previousTotal = (float)$previousStmt->fetchColumn();
+
+        $categoryStmt = $pdo->prepare(
+            'SELECT category, COALESCE(SUM(amount), 0) AS total
+             FROM manager_personal_expenses
+             WHERE manager_id = ? AND spent_on >= ? AND spent_on < ?
+             GROUP BY category
+             ORDER BY total DESC, category ASC'
+        );
+        $categoryStmt->execute([(int)$u['id'], $startDate, $endDate]);
+        $categoryTotals = array_map(static function (array $row): array {
+            return [
+                'category' => (string)$row['category'],
+                'total' => (float)$row['total']
+            ];
+        }, $categoryStmt->fetchAll(PDO::FETCH_ASSOC));
+
+        json_response([
+            'month' => $month,
+            'previous_month' => $previousMonthStart->format('Y-m'),
+            'budget_limit' => $budgetLimit,
+            'total_spent' => $totalSpent,
+            'remaining' => $budgetLimit > 0 ? round($budgetLimit - $totalSpent, 2) : null,
+            'previous_month_total' => $previousTotal,
+            'expenses' => $expenses,
+            'category_totals' => $categoryTotals
+        ]);
+    }
+
+    if ($method === 'PUT' && $path === '/manager-personal-budget') {
+        $u = auth_user(['manager']);
+        ensure_manager_personal_finance_schema();
+        require_fields($data, ['budget_month', 'budget_limit']);
+
+        $month = trim((string)$data['budget_month']);
+        $amountInput = $data['budget_limit'];
+        if (!preg_match('/^\\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+            json_response(['error' => 'Invalid budget month. Use YYYY-MM.'], 422);
+        }
+        if (!is_numeric($amountInput) || (float)$amountInput < 0 || (float)$amountInput > 9999999999.99) {
+            json_response(['error' => 'Budget limit must be zero or a valid positive amount.'], 422);
+        }
+        $amount = round((float)$amountInput, 2);
+        db()->prepare(
+            'INSERT INTO manager_personal_budgets (manager_id, budget_month, budget_limit)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE budget_limit = VALUES(budget_limit), updated_at = CURRENT_TIMESTAMP'
+        )->execute([(int)$u['id'], $month, $amount]);
+
+        json_response([
+            'ok' => true,
+            'budget_month' => $month,
+            'budget_limit' => $amount
+        ]);
+    }
+
+    if ($method === 'POST' && $path === '/manager-personal-expenses') {
+        $u = auth_user(['manager']);
+        ensure_manager_personal_finance_schema();
+        require_fields($data, ['spent_on', 'category', 'amount']);
+
+        $spentOn = trim((string)$data['spent_on']);
+        $category = trim((string)$data['category']);
+        $amountInput = $data['amount'];
+        $description = trim((string)($data['description'] ?? ''));
+
+        $date = preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', $spentOn)
+            ? DateTimeImmutable::createFromFormat('!Y-m-d', $spentOn)
+            : false;
+        if (!$date || $date->format('Y-m-d') !== $spentOn) {
+            json_response(['error' => 'Please enter a valid expense date.'], 422);
+        }
+        if ($category === '' || mb_strlen($category, 'UTF-8') > 60) {
+            json_response(['error' => 'Category must contain 1 to 60 characters.'], 422);
+        }
+        if (!is_numeric($amountInput) || (float)$amountInput <= 0 || (float)$amountInput > 9999999999.99) {
+            json_response(['error' => 'Amount must be greater than zero and within the supported limit.'], 422);
+        }
+        if (mb_strlen($description, 'UTF-8') > 255) {
+            json_response(['error' => 'Description cannot exceed 255 characters.'], 422);
+        }
+
+        $amount = round((float)$amountInput, 2);
+        $pdo = db();
+        $pdo->prepare(
+            'INSERT INTO manager_personal_expenses (manager_id, spent_on, category, amount, description)
+             VALUES (?, ?, ?, ?, ?)'
+        )->execute([
+            (int)$u['id'],
+            $spentOn,
+            $category,
+            $amount,
+            $description !== '' ? $description : null
+        ]);
+
+        json_response([
+            'id' => (int)$pdo->lastInsertId(),
+            'spent_on' => $spentOn,
+            'category' => $category,
+            'amount' => $amount
+        ], 201);
+    }
+
+    if ($method === 'PUT' && preg_match('#^/manager-personal-expenses/(\\d+)$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        ensure_manager_personal_finance_schema();
+        require_fields($data, ['spent_on', 'category', 'amount']);
+
+        $expenseId = (int)$m[1];
+        $spentOn = trim((string)$data['spent_on']);
+        $category = trim((string)$data['category']);
+        $amountInput = $data['amount'];
+        $description = trim((string)($data['description'] ?? ''));
+
+        $date = preg_match('/^\\d{4}-\\d{2}-\\d{2}$/', $spentOn)
+            ? DateTimeImmutable::createFromFormat('!Y-m-d', $spentOn)
+            : false;
+        if (!$date || $date->format('Y-m-d') !== $spentOn) {
+            json_response(['error' => 'Please enter a valid expense date.'], 422);
+        }
+        if ($category === '' || mb_strlen($category, 'UTF-8') > 60) {
+            json_response(['error' => 'Category must contain 1 to 60 characters.'], 422);
+        }
+        if (!is_numeric($amountInput) || (float)$amountInput <= 0 || (float)$amountInput > 9999999999.99) {
+            json_response(['error' => 'Amount must be greater than zero and within the supported limit.'], 422);
+        }
+        if (mb_strlen($description, 'UTF-8') > 255) {
+            json_response(['error' => 'Description cannot exceed 255 characters.'], 422);
+        }
+
+        $existing = db()->prepare(
+            'SELECT id FROM manager_personal_expenses WHERE id = ? AND manager_id = ? LIMIT 1'
+        );
+        $existing->execute([$expenseId, (int)$u['id']]);
+        if (!$existing->fetchColumn()) {
+            json_response(['error' => 'Personal expense not found.'], 404);
+        }
+
+        $amount = round((float)$amountInput, 2);
+        db()->prepare(
+            'UPDATE manager_personal_expenses
+             SET spent_on = ?, category = ?, amount = ?, description = ?
+             WHERE id = ? AND manager_id = ?'
+        )->execute([
+            $spentOn,
+            $category,
+            $amount,
+            $description !== '' ? $description : null,
+            $expenseId,
+            (int)$u['id']
+        ]);
+
+        json_response(['ok' => true, 'id' => $expenseId]);
+    }
+
+    if ($method === 'DELETE' && preg_match('#^/manager-personal-expenses/(\\d+)$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        ensure_manager_personal_finance_schema();
+        $stmt = db()->prepare(
+            'DELETE FROM manager_personal_expenses WHERE id = ? AND manager_id = ?'
+        );
+        $stmt->execute([(int)$m[1], (int)$u['id']]);
+        if (!$stmt->rowCount()) {
+            json_response(['error' => 'Personal expense not found.'], 404);
+        }
+        json_response(['ok' => true]);
+    }
+
     if ($method === 'POST' && $path === '/expenses') {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
