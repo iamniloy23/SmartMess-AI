@@ -1600,7 +1600,7 @@ try {
             $walletStmt->execute([$membershipId]);
             $wallet = $walletStmt->fetch();
             if (!$wallet) {
-                throw new RuntimeException('Could not create the student's meal wallet.');
+                throw new RuntimeException("Could not create the student's meal wallet.");
             }
 
             $newBalanceCents = (int)round((float)$wallet['balance'] * 100) + $amountCents;
