@@ -156,6 +156,22 @@ function ensure_meal_finance_schema(int $messId, int $managerId): void {
         FOREIGN KEY (confirmed_by) REFERENCES users(id)
     ) ENGINE=InnoDB');
 
+    $pdo->exec('CREATE TABLE IF NOT EXISTS meal_food_expenses (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        mess_id BIGINT UNSIGNED NOT NULL,
+        purchase_date DATE NOT NULL,
+        merchant VARCHAR(180) NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        items_text TEXT NULL,
+        ocr_text MEDIUMTEXT NULL,
+        receipt_filename VARCHAR(180) NULL,
+        created_by BIGINT UNSIGNED NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_meal_food_expenses_mess_date (mess_id, purchase_date, id),
+        FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+        FOREIGN KEY (created_by) REFERENCES users(id)
+    ) ENGINE=InnoDB');
+
     // Seed the suggested starting prices only for meals that do not have a price yet.
     $seed = $pdo->prepare(
         'INSERT IGNORE INTO mess_meal_prices (mess_id, meal_type, price, updated_by)
@@ -1905,6 +1921,24 @@ try {
         );
         $mealStmt->execute([$messId, $firstDate, $nextDate]);
 
+        $mealFoodStmt = $pdo->prepare(
+            'SELECT DATE_FORMAT(purchase_date, "%Y-%m") AS month,
+                    COALESCE(SUM(amount), 0) AS total,
+                    COUNT(*) AS receipt_count
+             FROM meal_food_expenses
+             WHERE mess_id = ? AND purchase_date >= ? AND purchase_date < ?
+             GROUP BY DATE_FORMAT(purchase_date, "%Y-%m")'
+        );
+        $mealFoodStmt->execute([$messId, $firstDate, $nextDate]);
+
+        $mealFoodByMonth = [];
+        foreach ($mealFoodStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $mealFoodByMonth[(string)$row['month']] = [
+                'total' => (float)$row['total'],
+                'receipt_count' => (int)$row['receipt_count']
+            ];
+        }
+
         $rentByMonth = [];
         foreach ($rentStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $rentByMonth[(string)$row['month']] = (float)$row['total'];
@@ -1932,13 +1966,16 @@ try {
         for ($offset = 5; $offset >= 0; $offset--) {
             $historyMonth = $selectedMonthStart->modify('-' . $offset . ' months')->format('Y-m');
             $mealSummary = $mealsByMonth[$historyMonth] ?? ['total' => 0.0, 'served_meals' => 0];
+            $mealFoodSummary = $mealFoodByMonth[$historyMonth] ?? ['total' => 0.0, 'receipt_count' => 0];
             $history[] = [
                 'month' => $historyMonth,
                 'rent_collected' => $rentByMonth[$historyMonth] ?? 0.0,
                 'shared_bills_total' => $sharedBillsByMonth[$historyMonth] ?? 0.0,
                 'shared_bills_collected' => $sharedCollectionsByMonth[$historyMonth] ?? 0.0,
                 'meal_charges_collected' => $mealSummary['total'],
-                'served_meals' => $mealSummary['served_meals']
+                'served_meals' => $mealSummary['served_meals'],
+                'meal_food_costs' => $mealFoodSummary['total'],
+                'meal_food_receipts' => $mealFoodSummary['receipt_count']
             ];
         }
 
@@ -1946,6 +1983,155 @@ try {
             'month' => $month,
             'history' => $history
         ]);
+    }
+
+    // AI receipt scanning is manager-only and uses the existing Python AI service.
+    if ($method === 'POST' && $path === '/receipt-scan') {
+        $u = auth_user(['manager']);
+        manager_mess((int)$u['id']);
+        require_fields($data, ['image_base64', 'mime_type']);
+
+        $mimeType = strtolower(trim((string)$data['mime_type']));
+        if (!in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            json_response(['error' => 'Upload a JPG, PNG or WEBP receipt image.'], 415);
+        }
+
+        $imageBase64 = (string)$data['image_base64'];
+        if (strlen($imageBase64) > 7000000) {
+            json_response(['error' => 'Receipt image must be smaller than 5 MB.'], 413);
+        }
+        $imageBytes = base64_decode($imageBase64, true);
+        if ($imageBytes === false || strlen($imageBytes) < 16 || strlen($imageBytes) > 5 * 1024 * 1024) {
+            json_response(['error' => 'Receipt image data is invalid or larger than 5 MB.'], 422);
+        }
+
+        $aiServiceToken = trim((string)(getenv('AI_SERVICE_TOKEN') ?: ''));
+        if ($aiServiceToken === '') {
+            json_response(['error' => 'Receipt scanner connection is not configured. Set AI_SERVICE_TOKEN on both Railway services.'], 503);
+        }
+
+        $aiBaseUrl = rtrim(
+            getenv('AI_SERVICE_URL') ?: 'http://127.0.0.1:8001',
+            '/'
+        );
+        $ch = curl_init($aiBaseUrl . '/scan-receipt');
+        if ($ch === false) {
+            json_response(['error' => 'Could not start the receipt scanner connection.'], 503);
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode([
+                'image_base64' => $imageBase64,
+                'mime_type' => $mimeType
+            ]),
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json',
+                'Accept: application/json',
+                'Authorization: Bearer ' . $aiServiceToken
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => 60
+        ]);
+        $response = curl_exec($ch);
+        $curlError = curl_error($ch);
+        $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($response === false) {
+            error_log('[SmartMess receipt scanner] AI service connection failed: ' . $curlError);
+            json_response(['error' => 'Could not connect to the AI receipt scanner. Check the AI service deployment.'], 503);
+        }
+
+        $scanResult = json_decode($response, true);
+        if ($httpStatus < 200 || $httpStatus >= 300 || !is_array($scanResult)) {
+            $detail = is_array($scanResult) ? (string)($scanResult['detail'] ?? $scanResult['error'] ?? '') : '';
+            json_response([
+                'error' => $detail !== '' ? $detail : 'The AI receipt scanner could not read this image.'
+            ], $httpStatus >= 400 && $httpStatus < 500 ? $httpStatus : 502);
+        }
+
+        json_response($scanResult);
+    }
+
+    if ($method === 'GET' && $path === '/meal-food-expenses') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+
+        $stmt = db()->prepare(
+            'SELECT id, purchase_date, merchant, amount, items_text,
+                    receipt_filename, created_at
+             FROM meal_food_expenses
+             WHERE mess_id = ?
+             ORDER BY purchase_date DESC, id DESC
+             LIMIT 100'
+        );
+        $stmt->execute([(int)$mess['id']]);
+        json_response(['expenses' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    }
+
+    if ($method === 'POST' && $path === '/meal-food-expenses') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+        require_fields($data, ['purchase_date', 'amount']);
+
+        $purchaseDate = trim((string)$data['purchase_date']);
+        $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $purchaseDate);
+        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $purchaseDate) {
+            json_response(['error' => 'Please enter a valid purchase date.'], 422);
+        }
+
+        $amountInput = $data['amount'];
+        if (!is_numeric($amountInput) || !is_finite((float)$amountInput) ||
+            (float)$amountInput <= 0 || (float)$amountInput > 100000000) {
+            json_response(['error' => 'Enter a valid food purchase amount greater than zero.'], 422);
+        }
+
+        $merchant = trim((string)($data['merchant'] ?? ''));
+        $itemsText = trim((string)($data['items_text'] ?? ''));
+        $ocrText = trim((string)($data['ocr_text'] ?? ''));
+        $receiptFilename = trim((string)($data['receipt_filename'] ?? ''));
+
+        if (mb_strlen($merchant, 'UTF-8') > 180) {
+            json_response(['error' => 'Shop name cannot exceed 180 characters.'], 422);
+        }
+        if (mb_strlen($itemsText, 'UTF-8') > 8000) {
+            json_response(['error' => 'Item details cannot exceed 8,000 characters.'], 422);
+        }
+        if (mb_strlen($ocrText, 'UTF-8') > 20000) {
+            json_response(['error' => 'OCR text cannot exceed 20,000 characters.'], 422);
+        }
+        if (mb_strlen($receiptFilename, 'UTF-8') > 180) {
+            json_response(['error' => 'Receipt filename cannot exceed 180 characters.'], 422);
+        }
+
+        $amount = round((float)$amountInput, 2);
+        $stmt = db()->prepare(
+            'INSERT INTO meal_food_expenses
+                (mess_id, purchase_date, merchant, amount, items_text,
+                 ocr_text, receipt_filename, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            (int)$mess['id'],
+            $purchaseDate,
+            $merchant !== '' ? $merchant : null,
+            $amount,
+            $itemsText !== '' ? $itemsText : null,
+            $ocrText !== '' ? $ocrText : null,
+            $receiptFilename !== '' ? $receiptFilename : null,
+            (int)$u['id']
+        ]);
+
+        json_response([
+            'ok' => true,
+            'id' => (int)db()->lastInsertId(),
+            'purchase_date' => $purchaseDate,
+            'merchant' => $merchant,
+            'amount' => $amount
+        ], 201);
     }
 
     if ($method === 'GET' && $path === '/meal-wallets') {

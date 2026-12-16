@@ -405,3 +405,20 @@ CREATE TABLE weekly_menu_templates (
   FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
   FOREIGN KEY (updated_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
+
+
+CREATE TABLE meal_food_expenses (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mess_id BIGINT UNSIGNED NOT NULL,
+  purchase_date DATE NOT NULL,
+  merchant VARCHAR(180) NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  items_text TEXT NULL,
+  ocr_text MEDIUMTEXT NULL,
+  receipt_filename VARCHAR(180) NULL,
+  created_by BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_meal_food_expenses_mess_date (mess_id,purchase_date,id),
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+  FOREIGN KEY (created_by) REFERENCES users(id)
+) ENGINE=InnoDB;
