@@ -58,6 +58,7 @@ let mealPrices = { breakfast: 30, lunch: 50, dinner: 40 };
 let mealWallets = [];
 let mealWalletTopupRequests = [];
 let messFinanceMonth = getLocalDateString().slice(0, 7);
+let messFinanceData = { month: messFinanceMonth, history: [] };
 let mealServingDate = getLocalDateString();
 let mealServingType = 'breakfast';
 let mealServingRoster = [];
@@ -1047,99 +1048,48 @@ function bills() {
 }
 
 function messFinance() {
-    const selectedMonth = messFinanceMonth;
-    const foodKeywords = ['food', 'grocery', 'grocer', 'meal', 'kitchen', 'bazar', 'bazaar'];
-
-    const monthKey = (year, monthIndex) => {
-        const date = new Date(year, monthIndex, 1);
-        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    const history = Array.isArray(messFinanceData.history)
+        ? messFinanceData.history
+        : [];
+    const current = history.find(item => item.month === messFinanceMonth) || {
+        month: messFinanceMonth,
+        rent_collected: 0,
+        shared_bills_total: 0,
+        shared_bills_collected: 0,
+        meal_charges_collected: 0,
+        served_meals: 0
     };
-    const shiftMonth = (month, offset) => {
-        const [year, monthNumber] = month.split('-').map(Number);
-        return monthKey(year, monthNumber - 1 + offset);
-    };
+    const [year, monthNumber] = messFinanceMonth.split('-').map(Number);
+    const previousMonth = new Date(year, monthNumber - 2, 1);
+    const previousKey = `${previousMonth.getFullYear()}-${String(previousMonth.getMonth() + 1).padStart(2, '0')}`;
     const labelMonth = month => {
-        const [year, monthNumber] = month.split('-').map(Number);
-        return new Date(year, monthNumber - 1, 1).toLocaleDateString('en-GB', {
+        const [y, m] = month.split('-').map(Number);
+        return new Date(y, m - 1, 1).toLocaleDateString('en-GB', {
             month: 'long',
             year: 'numeric'
         });
     };
-    const isFoodExpense = expenseType => {
-        const value = String(expenseType || '').toLowerCase();
-        return foodKeywords.some(keyword => value.includes(keyword));
-    };
-    const summarizeMonth = month => {
-        const rentCollected = state.payments
-            .filter(payment =>
-                String(payment[1] || '') === month &&
-                String(payment[5] || '').toLowerCase() === 'approved'
-            )
-            .reduce((total, payment) => total + Number(payment[2] || 0), 0);
-
-        const expenses = state.expenses.filter(expense => String(expense[2] || '') === month);
-        const foodCosts = expenses
-            .filter(expense => isFoodExpense(expense[0]))
-            .reduce((total, expense) => total + Number(expense[1] || 0), 0);
-        const totalExpenses = expenses.reduce(
-            (total, expense) => total + Number(expense[1] || 0),
-            0
-        );
-        const otherBills = totalExpenses - foodCosts;
-
-        return {
-            month,
-            rentCollected,
-            foodCosts,
-            otherBills,
-            totalExpenses,
-            balance: rentCollected - totalExpenses,
-            expenseCount: expenses.length
-        };
-    };
-
-    const current = summarizeMonth(selectedMonth);
-    const previous = summarizeMonth(shiftMonth(selectedMonth, -1));
-    const history = Array.from({ length: 6 }, (_, index) =>
-        summarizeMonth(shiftMonth(selectedMonth, -index))
-    );
-
-    const changeLabel = (currentValue, previousValue) => {
-        const difference = currentValue - previousValue;
-        if (difference > 0) return `${money(difference)} more`;
-        if (difference < 0) return `${money(Math.abs(difference))} less`;
+    const changeLabel = (value, previousValue) => {
+        const difference = Number(value || 0) - Number(previousValue || 0);
+        if (difference > 0) return `${money(difference)} higher`;
+        if (difference < 0) return `${money(Math.abs(difference))} lower`;
         return 'No change';
     };
-
-    const selectedExpenses = state.expenses.filter(
-        expense => String(expense[2] || '') === selectedMonth
-    );
-    const expenseGroups = new Map();
-    selectedExpenses.forEach(expense => {
-        const type = String(expense[0] || 'Other');
-        const currentTotal = expenseGroups.get(type) || { total: 0, count: 0 };
-        currentTotal.total += Number(expense[1] || 0);
-        currentTotal.count += 1;
-        expenseGroups.set(type, currentTotal);
-    });
-    const expenseRows = [...expenseGroups.entries()]
-        .sort((a, b) => b[1].total - a[1].total)
-        .map(([type, values]) => `
-            <tr>
-                <td>${esc(type)}</td>
-                <td>${values.count}</td>
-                <td>${money(values.total)}</td>
-            </tr>
-        `).join('');
+    const previous = history.find(item => item.month === previousKey) || {
+        rent_collected: 0,
+        shared_bills_total: 0,
+        shared_bills_collected: 0,
+        meal_charges_collected: 0
+    };
 
     const historyRows = history.map(item => `
         <tr>
             <td><strong>${esc(labelMonth(item.month))}</strong></td>
-            <td>${money(item.rentCollected)}</td>
-            <td>${money(item.foodCosts)}</td>
-            <td>${money(item.otherBills)}</td>
-            <td>${money(item.totalExpenses)}</td>
-            <td>${money(item.balance)}</td>
+            <td>${money(item.rent_collected)}</td>
+            <td>${money(item.shared_bills_total)}</td>
+            <td>${money(item.shared_bills_collected)}</td>
+            <td>${money(item.meal_charges_collected)}</td>
+            <td>${Number(item.served_meals || 0)}</td>
         </tr>
     `).join('');
 
@@ -1147,15 +1097,15 @@ function messFinance() {
         <section class="card">
             <div class="topline" style="margin-bottom:10px">
                 <div>
-                    <h2 style="margin:0">Monthly mess finances</h2>
+                    <h2 style="margin:0">Monthly mess finance overview</h2>
                     <p class="subtle" style="margin:5px 0 0">
-                        Rent collection and recorded mess expenses for ${esc(labelMonth(selectedMonth))}.
+                        Separate monthly records for rent, shared bills and meal finance.
                     </p>
                 </div>
                 <form id="messFinanceMonthForm" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
                     <div class="field" style="margin:0">
                         <label for="messFinanceMonth">Choose month</label>
-                        <input id="messFinanceMonth" name="month" type="month" value="${esc(selectedMonth)}" required>
+                        <input id="messFinanceMonth" name="month" type="month" value="${esc(messFinanceMonth)}" required>
                     </div>
                     <button class="btn outline" type="submit">View month</button>
                 </form>
@@ -1164,77 +1114,74 @@ function messFinance() {
 
         <div class="grid stats" style="margin-top:14px">
             <div class="card">
-                <div class="stat-label">Rent collected</div>
-                <div class="stat-value">${money(current.rentCollected)}</div>
+                <div class="stat-label">Rent collected · Manager account</div>
+                <div class="stat-value">${money(current.rent_collected)}</div>
                 <div class="subtle">Approved rent payments only</div>
             </div>
             <div class="card">
-                <div class="stat-label">Food costs</div>
-                <div class="stat-value">${money(current.foodCosts)}</div>
-                <div class="subtle">Food, grocery, meal and bazar expenses</div>
+                <div class="stat-label">Shared bills · Recorded</div>
+                <div class="stat-value">${money(current.shared_bills_total)}</div>
+                <div class="subtle">Bills posted in Shared Bills</div>
             </div>
             <div class="card">
-                <div class="stat-label">Other bills</div>
-                <div class="stat-value">${money(current.otherBills)}</div>
-                <div class="subtle">Electricity, gas, Wi-Fi and other recorded bills</div>
+                <div class="stat-label">Shared bills · Collected</div>
+                <div class="stat-value">${money(current.shared_bills_collected)}</div>
+                <div class="subtle">Approved student bill payments</div>
             </div>
             <div class="card">
-                <div class="stat-label">Total expenses</div>
-                <div class="stat-value">${money(current.totalExpenses)}</div>
-                <div class="subtle">${current.expenseCount} recorded expense(s)</div>
-            </div>
-            <div class="card">
-                <div class="stat-label">Collection after expenses</div>
-                <div class="stat-value">${money(current.balance)}</div>
-                <div class="subtle">Rent collected minus recorded expenses</div>
+                <div class="stat-label">Meal Finance · Meal charges</div>
+                <div class="stat-value">${money(current.meal_charges_collected)}</div>
+                <div class="subtle">${Number(current.served_meals || 0)} confirmed meals charged to student wallets</div>
             </div>
         </div>
 
         <section class="card" style="margin-top:14px">
-            <div class="topline">
-                <h2 style="margin:0">Compared with ${esc(labelMonth(previous.month))}</h2>
+            <h2>Compared with ${esc(labelMonth(previousKey))}</h2>
+            <div class="grid two" style="margin-top:10px">
+                <div>
+                    <div class="stat-label">Rent collected</div>
+                    <strong>${changeLabel(current.rent_collected, previous.rent_collected)}</strong>
+                </div>
+                <div>
+                    <div class="stat-label">Shared bills recorded</div>
+                    <strong>${changeLabel(current.shared_bills_total, previous.shared_bills_total)}</strong>
+                </div>
+                <div>
+                    <div class="stat-label">Shared bill payments collected</div>
+                    <strong>${changeLabel(current.shared_bills_collected, previous.shared_bills_collected)}</strong>
+                </div>
+                <div>
+                    <div class="stat-label">Meal charges collected</div>
+                    <strong>${changeLabel(current.meal_charges_collected, previous.meal_charges_collected)}</strong>
+                </div>
             </div>
-            <div class="grid three" style="margin-top:10px">
-                <div>
-                    <div class="stat-label">Rent collection</div>
-                    <strong>${changeLabel(current.rentCollected, previous.rentCollected)}</strong>
-                </div>
-                <div>
-                    <div class="stat-label">Total expenses</div>
-                    <strong>${changeLabel(current.totalExpenses, previous.totalExpenses)}</strong>
-                </div>
-                <div>
-                    <div class="stat-label">Collection after expenses</div>
-                    <strong>${changeLabel(current.balance, previous.balance)}</strong>
-                </div>
-            </div>
-        </section>
-
-        <section class="card" style="margin-top:14px">
-            <h2>Expense breakdown · ${esc(labelMonth(selectedMonth))}</h2>
-            <div class="table-wrap"><table>
-                <thead><tr><th>Expense type</th><th>Records</th><th>Amount</th></tr></thead>
-                <tbody>${expenseRows || '<tr><td colspan="3">No expenses recorded for this month.</td></tr>'}</tbody>
-            </table></div>
         </section>
 
         <section class="card" style="margin-top:14px">
             <h2>Monthly comparison · Last 6 months</h2>
             <div class="table-wrap"><table>
                 <thead>
-                    <tr><th>Month</th><th>Rent collected</th><th>Food costs</th><th>Other bills</th><th>Total expenses</th><th>Balance</th></tr>
+                    <tr>
+                        <th>Month</th>
+                        <th>Rent collected</th>
+                        <th>Shared bills recorded</th>
+                        <th>Shared bills collected</th>
+                        <th>Meal charges</th>
+                        <th>Meals served</th>
+                    </tr>
                 </thead>
-                <tbody>${historyRows}</tbody>
+                <tbody>${historyRows || '<tr><td colspan="6">No monthly finance records found.</td></tr>'}</tbody>
             </table></div>
         </section>
 
         <p class="subtle" style="margin-top:10px">
-            This overview uses approved rent payments and existing shared expense records for this mess.
-            Food costs are identified from expense types containing Food, Grocery, Meal, Kitchen or Bazar.
+            Rent is shown separately as money collected for the manager's account.
+            Shared bill totals and collections come from Shared Bills.
+            Meal charges include only confirmed served reservations charged through Meal Finance;
+            wallet top-ups are not counted as meal collections.
         </p>
     `);
 }
-
 function menuWeekday(dateValue) {
     const date = new Date(`${dateValue}T12:00:00`);
     return Number.isNaN(date.getTime()) ? new Date().getDay() : date.getDay();
@@ -3141,7 +3088,8 @@ async function loadManagerData() {
         issueResult,
         mealPriceResult,
         mealWalletResult,
-        mealWalletTopupRequestResult
+        mealWalletTopupRequestResult,
+        messFinanceResult
 
     ] = await Promise.all([
         window.smartMessApi.request(
@@ -3199,6 +3147,12 @@ async function loadManagerData() {
             throw error;
         }),
 
+        window.smartMessApi.request(
+            `/mess-finance?month=${encodeURIComponent(messFinanceMonth)}`
+        ).catch(error => {
+            if (error.status === 404) return { month: messFinanceMonth, history: [] };
+            throw error;
+        })
 
     ]);
 
@@ -3261,6 +3215,10 @@ async function loadManagerData() {
     };
     mealWallets = mealWalletResult.wallets || [];
     mealWalletTopupRequests = mealWalletTopupRequestResult.requests || [];
+    messFinanceData = {
+        month: messFinanceResult.month || messFinanceMonth,
+        history: Array.isArray(messFinanceResult.history) ? messFinanceResult.history : []
+    };
     // Guard accounts assigned to this manager's mess.
     staffMembers = sortNewestFirst(staffResult.staff || [], ['created_at']);
 
@@ -3983,8 +3941,19 @@ app.addEventListener('submit', async e => {
       notice('Please choose a valid month.');
       return;
     }
-    messFinanceMonth = month;
-    render();
+    try {
+      const result = await window.smartMessApi.request(
+        `/mess-finance?month=${encodeURIComponent(month)}`
+      );
+      messFinanceMonth = month;
+      messFinanceData = {
+        month: result.month || month,
+        history: Array.isArray(result.history) ? result.history : []
+      };
+      render();
+    } catch (error) {
+      notice('Could not load mess finance summary: ' + error.message);
+    }
     return;
   }
 
