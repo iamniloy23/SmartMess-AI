@@ -194,3 +194,7 @@ The original PDF's 30 pages map to the code as follows:
 | 28 | Guard gate interface / Phase 2 | `mobile/lib/guard_page.dart` |
 | 29 | Manager gate audit and correction / Phase 2 | `gateAuditPreview()` |
 | 30 | Kitchen read-only monitor / Phase 2 | `kitchen()` |
+
+## AI receipt scanner setup
+
+The receipt scan endpoint is called by the authenticated PHP API and protected by a shared service token. In Railway, set the same `AI_SERVICE_TOKEN` value on both the PHP backend service and the Python AI service. Keep it private and do not commit it to this repository. The Python AI Docker image installs Tesseract OCR with English and Bengali language data. The existing `AI_SERVICE_URL` variable should point from the backend to the AI service URL.
