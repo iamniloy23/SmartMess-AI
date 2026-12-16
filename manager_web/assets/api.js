@@ -8,18 +8,43 @@
   let token = localStorage.getItem('smartmess_api_token') || null;
 
   async function request(path, options = {}) {
+    const method = options.method || 'GET';
     const response = await fetch(`${baseUrl}${path}`, {
-      method: options.method || 'GET',
+      method,
       headers: {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(options.headers || {}),
       },
-      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     });
 
-    const payload = response.status === 204 ? {} : await response.json();
+    let payload = {};
+    if (response.status !== 204) {
+      const responseText = await response.text();
+      if (responseText.trim()) {
+        try {
+          payload = JSON.parse(responseText);
+        } catch (_) {
+          const preview = responseText
+            .replace(/<br\s*\/?\s*>/gi, ' ')
+            .replace(/<\/?[^>]+>/g, ' ')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#039;|&#39;/gi, "'")
+            .replace(/&amp;/gi, '&')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 350);
+          const error = new Error(
+            `${method} ${path} returned non-JSON (HTTP ${response.status}). ${preview || 'Empty response body.'}`
+          );
+          error.status = response.status;
+          throw error;
+        }
+      }
+    }
+
     if (!response.ok) {
       const error = new Error(payload.error || `HTTP ${response.status}`);
       error.status = response.status;
