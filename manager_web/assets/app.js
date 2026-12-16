@@ -56,6 +56,7 @@ const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 
 let mealPlans = [];
 let mealPrices = { breakfast: 30, lunch: 50, dinner: 40 };
 let mealWallets = [];
+let mealWalletTopupRequests = [];
 let mealServingDate = getLocalDateString();
 let mealServingType = 'breakfast';
 let mealServingRoster = [];
@@ -1363,6 +1364,35 @@ function mealFinance() {
     const memberOptions = activeMembers.map(member =>
         `<option value="${Number(member[5])}">${esc(member[0])} · ${esc(member[1])}</option>`
     ).join('');
+    const topupRequestRows = mealWalletTopupRequests.length
+        ? mealWalletTopupRequests.map(request => {
+            const status = String(request.status || 'pending').toLowerCase();
+            const actionButtons = status === 'pending'
+                ? `<button class="btn small" type="button" data-action="approve-meal-topup-${Number(request.id)}">Approve</button>
+                   <button class="btn small secondary" type="button" data-action="reject-meal-topup-${Number(request.id)}">Reject</button>`
+                : '<span class="subtle">Reviewed</span>';
+            const reference = request.transaction_id
+                ? esc(request.transaction_id)
+                : '—';
+            const note = request.review_note || request.student_note
+                ? `<div class="subtle">${esc(request.review_note || request.student_note)}</div>`
+                : '';
+            const submitted = String(request.created_at || '').slice(0, 16);
+            return `
+                <tr>
+                    <td><strong>${esc(request.full_name)}</strong><div class="subtle">${esc(request.login_id || '')}</div></td>
+                    <td>${esc(request.room_label || '—')}</td>
+                    <td><strong>${money(request.amount)}</strong></td>
+                    <td>${esc(String(request.payment_method || '').toUpperCase())}</td>
+                    <td>${reference}</td>
+                    <td>${esc(submitted)}</td>
+                    <td><strong>${esc(status.charAt(0).toUpperCase() + status.slice(1))}</strong>${note}</td>
+                    <td><div class="actions">${actionButtons}</div></td>
+                </tr>
+            `;
+        }).join('')
+        : '<tr><td colspan="8" class="empty">No top-up requests yet.</td></tr>';
+
     const walletRows = mealWallets.length
         ? mealWallets.map(wallet => `
             <tr>
@@ -1418,7 +1448,7 @@ function mealFinance() {
 
             <section class="card">
                 <h2>Add money to a student wallet</h2>
-                <p class="subtle">Use this when a student gives you cash for meals. This creates a wallet top-up record. Online payment verification will be added in a later phase.</p>
+                <p class="subtle">Use this for cash received directly or for manual balance corrections. Student-submitted requests appear below and must be verified before their balance changes.</p>
                 <form id="mealTopupForm">
                     <div class="field">
                         <label>Student</label>
@@ -1441,8 +1471,21 @@ function mealFinance() {
         </div>
 
         <section class="card" style="margin-top:14px">
+            <h2>Student top-up requests</h2>
+            <p class="subtle">Review the student's payment details. Approving a request adds the money to their wallet; rejecting it leaves the balance unchanged.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Student</th><th>Room</th><th>Amount</th><th>Method</th><th>Transaction ID</th><th>Submitted</th><th>Status</th><th>Action</th></tr>
+                    </thead>
+                    <tbody>${topupRequestRows}</tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card" style="margin-top:14px">
             <h2>Student meal wallets</h2>
-            <p class="subtle">Available balance is the total wallet balance minus any reserved amount. Reservations and meal deductions will be connected in the next phase.</p>
+            <p class="subtle">Available balance is total wallet funds minus the amount reserved for upcoming meals. Confirmed meals are charged from the wallet.</p>
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -2905,7 +2948,8 @@ async function loadManagerData() {
         cleaningDutyResult,
         issueResult,
         mealPriceResult,
-        mealWalletResult
+        mealWalletResult,
+        mealWalletTopupRequestResult
 
     ] = await Promise.all([
         window.smartMessApi.request(
@@ -2955,6 +2999,11 @@ async function loadManagerData() {
 
         window.smartMessApi.request('/meal-wallets').catch(error => {
             if (error.status === 404) return { wallets: [] };
+            throw error;
+        }),
+
+        window.smartMessApi.request('/meal-wallet-topup-requests').catch(error => {
+            if (error.status === 404) return { requests: [] };
             throw error;
         })
     ]);
@@ -3017,6 +3066,7 @@ async function loadManagerData() {
         ])))
     };
     mealWallets = mealWalletResult.wallets || [];
+    mealWalletTopupRequests = mealWalletTopupRequestResult.requests || [];
 
     // Guard accounts assigned to this manager's mess.
     staffMembers = sortNewestFirst(staffResult.staff || [], ['created_at']);
@@ -3608,6 +3658,41 @@ if (m) {
     return;
 }
 
+
+m = action.match(/^(approve|reject)-meal-topup-(\d+)$/);
+
+if (m) {
+    const decision = m[1] === 'approve' ? 'approved' : 'rejected';
+    const requestId = Number(m[2]);
+    const topupRequest = mealWalletTopupRequests.find(
+        item => Number(item.id) === requestId
+    );
+
+    if (!topupRequest || topupRequest.status !== 'pending') {
+        notice('This top-up request is no longer pending.');
+        return;
+    }
+
+    try {
+        const result = await window.smartMessApi.request(
+            `/meal-wallet-topup-requests/${requestId}/review`,
+            {
+                method: 'POST',
+                body: { decision }
+            }
+        );
+        await loadManagerData();
+        render();
+        notice(
+            decision === 'approved'
+                ? `Top-up approved. New student balance: ${money(result.new_balance)}.`
+                : 'Top-up request rejected. The student wallet was not changed.'
+        );
+    } catch (error) {
+        notice('Could not review top-up request: ' + error.message);
+    }
+    return;
+}
 
 m = action.match(/^remove-member-(\d+)$/);
 
