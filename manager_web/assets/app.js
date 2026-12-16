@@ -546,28 +546,16 @@ function dashboard() {
     return shell(
         'Dashboard',
         `
-        <div class="grid stats">
+        <div class="grid dashboard-member-summary">
             <div class="card">
                 <div class="stat-label">Members</div>
                 <div class="stat-value">${state.activeMembers || 0}</div>
             </div>
-            <div class="card">
-                <div class="stat-label">Pending requests</div>
-                <div class="stat-value">${pendingRequests.length}</div>
-            </div>
-            <div class="card">
-                <div class="stat-label">Rent collected this month</div>
-                <div class="stat-value">${money(approvedRent)}</div>
-            </div>
-            <div class="card">
-                <div class="stat-label">Shared bills this month</div>
-                <div class="stat-value">${money(currentBills)}</div>
-            </div>
         </div>
 
-        ${dashboardFinanceOverview()}
+        ${dashboardFinanceOverview('summary')}
 
-        <div class="grid two" style="margin-top:14px">
+        <div class="grid dashboard-operations-grid">
             <section class="card">
                 <div class="topline">
                     <h2>Meal planning overview</h2>
@@ -606,7 +594,7 @@ function dashboard() {
             </section>
         </div>
 
-        <div class="grid two" style="margin-top:14px">
+        <div class="grid dashboard-operations-grid">
             <section class="card">
                 <div class="topline">
                     <h2>Needs your approval</h2>
@@ -624,6 +612,9 @@ function dashboard() {
                 ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
             </section>
         </div>
+
+
+        ${dashboardFinanceOverview('comparisons')}
         `
     );
 }
@@ -1133,7 +1124,7 @@ function receiptScanner() {
     `);
 }
 
-function dashboardFinanceOverview() {
+function dashboardFinanceOverview(section = 'all') {
     const currentMonth = getLocalDateString().slice(0, 7);
     const history = Array.isArray(messFinanceData.history)
         ? messFinanceData.history
@@ -1184,18 +1175,8 @@ function dashboardFinanceOverview() {
         </tr>
     `).join('');
 
-    return `
-        <section class="card" style="margin-top:14px">
-            <div class="topline" style="margin-bottom:5px">
-                <h2 style="margin:0">Mess finance overview</h2>
-                ${pill(labelMonth(currentMonth))}
-            </div>
-            <p class="subtle" style="margin:0">
-                Current-month financial summary, compared with the previous month.
-            </p>
-        </section>
-
-        <div class="grid stats" style="margin-top:14px">
+    const summary = `        <div class="subtle dashboard-finance-period">Current-month finance · ${esc(labelMonth(currentMonth))}</div>
+        <div class="grid dashboard-finance-stats" style="margin-top:14px">
             <div class="card">
                 <div class="stat-label">Rent collected · Manager account</div>
                 <div class="stat-value">${money(current.rent_collected)}</div>
@@ -1223,7 +1204,8 @@ function dashboardFinanceOverview() {
             </div>
         </div>
 
-        <section class="card" style="margin-top:14px">
+`;
+    const comparisons = `        <section class="card" style="margin-top:14px">
             <h2>Compared with ${esc(labelMonth(previousKey))}</h2>
             <div class="grid two" style="margin-top:10px">
                 <div>
@@ -1272,10 +1254,11 @@ function dashboardFinanceOverview() {
             Shared bill totals and collections come from Shared Bills.
             Meal charges include only confirmed served reservations charged through Meal Finance;
             wallet top-ups are not counted as meal collections.
-        </p>
-    `;
+        </p>`;
+    if (section === 'summary') return summary;
+    if (section === 'comparisons') return comparisons;
+    return summary + comparisons;
 }
-
 
 function menuWeekday(dateValue) {
     const date = new Date(`${dateValue}T12:00:00`);
