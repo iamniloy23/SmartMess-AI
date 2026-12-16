@@ -8,11 +8,13 @@ const Color smMuted = Color(0xFF687771);
 class StudentShell extends StatefulWidget {
   final Map<String, dynamic> user;
   final Map<String, dynamic>? membership;
+  final Future<void> Function(BuildContext context) onLogout;
 
   const StudentShell({
     super.key,
     required this.user,
     this.membership,
+    required this.onLogout,
   });
 
   @override
@@ -186,16 +188,7 @@ class _StudentShellState extends State<StudentShell> {
               ListTile(
                 leading: const Icon(Icons.logout),
                 title: const Text('Log out'),
-                onTap: () {
-                  smartMessApi.clearToken();
-
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                          'Session cleared. Restart the app to log in again.'),
-                    ),
-                  );
-                },
+                onTap: () => widget.onLogout(context),
               ),
             ],
           ),
