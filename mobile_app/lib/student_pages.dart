@@ -3661,6 +3661,13 @@ class _BillsPageState extends State<BillsPage> {
     return '${now.year}-${now.month.toString().padLeft(2, '0')}';
   }
 
+  String get previousMonth {
+    final now = DateTime.now();
+    final previous = DateTime(now.year, now.month - 1);
+
+    return '${previous.year}-${previous.month.toString().padLeft(2, '0')}';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -3855,6 +3862,105 @@ class _BillsPageState extends State<BillsPage> {
     }
   }
 
+  String _formatPaymentDate(dynamic value) {
+    final raw = value?.toString() ?? '';
+    if (raw.isEmpty) return 'Date unavailable';
+
+    final parsed = DateTime.tryParse(raw.replaceFirst(' ', 'T'));
+    if (parsed == null) return raw;
+
+    return '${parsed.day} ${_month(parsed.month)} ${parsed.year}';
+  }
+
+  Widget _paymentHistoryCard({
+    required String month,
+    required String heading,
+  }) {
+    final monthDate = DateTime.tryParse('$month-01');
+    final monthLabel = monthDate == null
+        ? month
+        : '${_month(monthDate.month)} ${monthDate.year}';
+    final monthPayments =
+        payments.where((payment) => payment['bill_month'] == month).toList();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: InfoCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$heading · $monthLabel',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (monthPayments.isEmpty)
+              const Text(
+                'No payment history for this month.',
+                style: TextStyle(color: smMuted),
+              )
+            else
+              ...List.generate(monthPayments.length, (index) {
+                final payment = monthPayments[index];
+                final paymentStatus =
+                    payment['status']?.toString() ?? 'submitted';
+
+                return Column(
+                  children: [
+                    if (index > 0) const Divider(height: 18),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _money(payment['amount']),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${_formatPaymentDate(payment['created_at'])} · '
+                                '${payment['method']?.toString() ?? '—'}',
+                                style: const TextStyle(
+                                  color: smMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Reference: ${payment['transaction_id']?.toString() ?? '—'}',
+                                style: const TextStyle(
+                                  color: smMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        StatusPill(
+                          _statusLabel(paymentStatus),
+                          color: _statusColor(paymentStatus),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.membership == null) {
@@ -3914,38 +4020,63 @@ class _BillsPageState extends State<BillsPage> {
                 child: Text('No shared expenses for this month yet.'),
               )
             else ...[
-              ...monthExpenses.map((expense) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 9),
-                  child: InfoCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          expense['expense_type']?.toString() ?? 'Other',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        MenuLine(
-                          'Total bill',
-                          _money(expense['amount']),
-                        ),
-                        MenuLine(
-                          'Sharing area',
-                          expense['scope_label']?.toString() ?? 'Whole mess',
-                        ),
-                        MenuLine(
-                          'Your share',
-                          _money(expense['my_share']),
-                        ),
-                      ],
+              InfoCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Current month shared bills · $currentMonth',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
                     ),
-                  ),
-                );
-              }),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: DataTable(
+                        columnSpacing: 22,
+                        horizontalMargin: 8,
+                        columns: const [
+                          DataColumn(label: Text('Bill')),
+                          DataColumn(label: Text('Total bill')),
+                          DataColumn(label: Text('Sharing area')),
+                          DataColumn(label: Text('Your share')),
+                        ],
+                        rows: monthExpenses.map((expense) {
+                          return DataRow(
+                            cells: [
+                              DataCell(
+                                SizedBox(
+                                  width: 100,
+                                  child: Text(
+                                    expense['expense_type']?.toString() ?? 'Other',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              DataCell(Text(_money(expense['amount']))),
+                              DataCell(
+                                SizedBox(
+                                  width: 130,
+                                  child: Text(
+                                    expense['scope_label']?.toString() ?? 'Whole mess',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              DataCell(Text(_money(expense['my_share']))),
+                            ],
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
               InfoCard(
                 color: const Color(0xFF0D352B),
                 child: Column(
@@ -4117,56 +4248,15 @@ class _BillsPageState extends State<BillsPage> {
               ),
             ),
             const SizedBox(height: 10),
-            if (payments.isEmpty)
-              const InfoCard(
-                child: Text('No shared bill payments submitted yet.'),
-              )
-            else
-              ...payments.map((payment) {
-                final paymentStatus =
-                    payment['status']?.toString() ?? 'submitted';
+            _paymentHistoryCard(
+              month: previousMonth,
+              heading: 'Last month',
+            ),
+            _paymentHistoryCard(
+              month: currentMonth,
+              heading: 'Current month',
+            ),
 
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 9),
-                  child: InfoCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                payment['bill_month']?.toString() ?? '',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            StatusPill(
-                              _statusLabel(paymentStatus),
-                              color: _statusColor(paymentStatus),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        MenuLine(
-                          'Amount',
-                          _money(payment['amount']),
-                        ),
-                        MenuLine(
-                          'Method',
-                          payment['method']?.toString() ?? '—',
-                        ),
-                        MenuLine(
-                          'Reference',
-                          payment['transaction_id']?.toString() ?? '—',
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-          ],
         ],
       ),
     );
