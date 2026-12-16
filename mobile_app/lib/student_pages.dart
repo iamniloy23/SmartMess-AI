@@ -4256,7 +4256,7 @@ class _BillsPageState extends State<BillsPage> {
               month: currentMonth,
               heading: 'Current month',
             ),
-
+          ],
         ],
       ),
     );
