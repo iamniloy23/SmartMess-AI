@@ -195,6 +195,7 @@ CREATE TABLE meal_wallet_topup_requests (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_meal_wallet_topups_mess_status (mess_id,status,created_at),
   INDEX idx_meal_wallet_topups_membership (membership_id,created_at),
+  UNIQUE KEY uniq_meal_wallet_topup_transaction (mess_id,transaction_id),
   FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
   FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE,
   FOREIGN KEY (wallet_id) REFERENCES meal_wallets(id) ON DELETE CASCADE,
