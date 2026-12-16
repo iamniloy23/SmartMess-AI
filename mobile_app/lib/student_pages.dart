@@ -1816,7 +1816,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
-                        value: paymentMethod,
+                        initialValue: paymentMethod,
                         decoration: const InputDecoration(
                           labelText: 'Payment method',
                           border: OutlineInputBorder(),
@@ -1924,7 +1924,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
                                 'student_note': noteController.text.trim(),
                               },
                             );
-                            if (!mounted) return;
+                            if (!mounted || !dialogContext.mounted) return;
                             Navigator.of(dialogContext).pop();
                             await _loadPlans(showLoading: false);
                             if (mounted) {
