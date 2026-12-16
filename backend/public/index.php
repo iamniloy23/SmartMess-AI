@@ -1031,6 +1031,33 @@ try {
         json_response(['ok' => true]);
     }
 
+    if ($method === 'GET' && $path === '/rent-payments') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+
+        $stmt = db()->prepare(
+            'SELECT
+                rp.id,
+                rp.bill_month,
+                rp.amount,
+                rp.method,
+                rp.transaction_id,
+                rp.status,
+                rp.created_at,
+                rp.reviewed_at,
+                student.full_name,
+                student.login_id
+             FROM rent_payments rp
+             JOIN memberships mm ON mm.id = rp.membership_id
+             JOIN users student ON student.id = mm.user_id
+             WHERE mm.mess_id = ?
+             ORDER BY rp.created_at DESC, rp.id DESC'
+        );
+        $stmt->execute([(int)$mess['id']]);
+
+        json_response(['payments' => $stmt->fetchAll()]);
+    }
+
     if ($method === 'POST' && $path === '/rent-payments') {
 
         $u = auth_user(['student']);
@@ -3289,6 +3316,38 @@ try {
             $dutyName . ' · ' . $dutyDate . ' · ' . $scopeLabel
         );
         json_response(['id' => $dutyId, 'scope_label' => $scopeLabel, 'ok' => true], 201);
+    }
+
+    if ($method === 'GET' && $path === '/issues') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+
+        $stmt = db()->prepare(
+            'SELECT
+                i.id,
+                i.topic,
+                i.message,
+                i.status,
+                i.created_at,
+                student.full_name,
+                student.login_id,
+                (
+                    SELECT ir.reply
+                    FROM issue_replies ir
+                    WHERE ir.issue_id = i.id
+                    ORDER BY ir.created_at DESC, ir.id DESC
+                    LIMIT 1
+                ) AS manager_reply
+             FROM issues i
+             JOIN memberships mm ON mm.id = i.membership_id
+             JOIN users student ON student.id = mm.user_id
+             WHERE i.mess_id = ?
+               AND mm.mess_id = ?
+             ORDER BY i.created_at DESC, i.id DESC'
+        );
+        $stmt->execute([(int)$mess['id'], (int)$mess['id']]);
+
+        json_response(['issues' => $stmt->fetchAll()]);
     }
 
     if ($method === 'POST' && $path === '/issues') {
