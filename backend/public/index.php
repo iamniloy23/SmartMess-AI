@@ -2609,7 +2609,9 @@ try {
     if ($method === 'POST' && $path === '/meal-reservations/confirm') {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
-        require_fields($data, ['meal_date', 'meal_type', 'served_members']);
+        // served_members is a JSON array. Do not pass it through require_fields(),
+        // which casts values to strings and triggers PHP's array-to-string warning.
+        require_fields($data, ['meal_date', 'meal_type']);
 
         $mealDate = trim((string)$data['meal_date']);
         $mealType = trim((string)$data['meal_type']);
@@ -2638,7 +2640,7 @@ try {
                     $servingEndTimes[$mealType]['label'] . ' Bangladesh time.'
             ], 409);
         }
-        if (!is_array($data['served_members'])) {
+        if (!array_key_exists('served_members', $data) || !is_array($data['served_members'])) {
             json_response(['error' => 'Served students must be submitted as a list.'], 422);
         }
 
