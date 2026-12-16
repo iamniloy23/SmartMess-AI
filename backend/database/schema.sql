@@ -129,6 +129,30 @@ CREATE TABLE expense_shares (
   FOREIGN KEY (membership_id) REFERENCES memberships(id)
 ) ENGINE=InnoDB;
 
+-- Private manager-only personal spending and monthly budget records.
+CREATE TABLE manager_personal_budgets (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  manager_id BIGINT UNSIGNED NOT NULL,
+  budget_month CHAR(7) NOT NULL,
+  budget_limit DECIMAL(12,2) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_manager_personal_budget_month (manager_id, budget_month),
+  FOREIGN KEY (manager_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE manager_personal_expenses (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  manager_id BIGINT UNSIGNED NOT NULL,
+  spent_on DATE NOT NULL,
+  category VARCHAR(60) NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  description VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_manager_personal_expenses_date (manager_id, spent_on, id),
+  FOREIGN KEY (manager_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE meal_plans (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   membership_id BIGINT UNSIGNED NOT NULL,
