@@ -56,14 +56,29 @@ def test_receipt_parser_normalizes_bengali_digits_and_total():
     assert result["purchase_date"] == "2026-12-16"
 
 
-def test_receipt_scan_rejects_invalid_base64():
+def test_receipt_scan_requires_internal_token(monkeypatch):
     from fastapi import HTTPException
     from app import ReceiptScanRequest, scan_receipt
 
+    monkeypatch.setenv("AI_SERVICE_TOKEN", "unit-test-token")
+    payload = ReceiptScanRequest(
+        image_base64="a" * 40,
+        mime_type="image/jpeg",
+    )
+    with pytest.raises(HTTPException) as error:
+        scan_receipt(payload, authorization="Bearer wrong-token")
+    assert error.value.status_code == 403
+
+
+def test_receipt_scan_rejects_invalid_base64(monkeypatch):
+    from fastapi import HTTPException
+    from app import ReceiptScanRequest, scan_receipt
+
+    monkeypatch.setenv("AI_SERVICE_TOKEN", "unit-test-token")
     payload = ReceiptScanRequest(
         image_base64="not-valid-base64-data" * 4,
         mime_type="image/jpeg",
     )
     with pytest.raises(HTTPException) as error:
-        scan_receipt(payload)
+        scan_receipt(payload, authorization="Bearer unit-test-token")
     assert error.value.status_code == 422
