@@ -5,6 +5,191 @@ const Color smGreen = Color(0xFF08765B);
 const Color smInk = Color(0xFF162721);
 const Color smMuted = Color(0xFF687771);
 
+
+Future<bool> _showMealRatingDialog(
+  BuildContext context, {
+  required DateTime mealDate,
+  required String mealType,
+  int? existingRating,
+  String? existingComment,
+}) async {
+  final commentController = TextEditingController(
+    text: existingComment ?? '',
+  );
+
+  var selectedRating = existingRating ?? 0;
+  var submittingRating = false;
+  var dialogError = '';
+
+  String mealLabel;
+  switch (mealType) {
+    case 'breakfast':
+      mealLabel = 'Breakfast';
+      break;
+    case 'lunch':
+      mealLabel = 'Lunch';
+      break;
+    case 'dinner':
+      mealLabel = 'Dinner';
+      break;
+    default:
+      mealLabel = 'Meal';
+  }
+
+  final dateLabel =
+      '${_weekday(mealDate.weekday)}, ${mealDate.day} ${_month(mealDate.month)} ${mealDate.year}';
+
+  final submitted = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        title: Text(
+          existingRating == null
+              ? 'Rate $mealLabel'
+              : 'Update $mealLabel rating',
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                dateLabel,
+                style: const TextStyle(
+                  color: smMuted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'How was this meal?',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: List.generate(
+                  5,
+                  (index) {
+                    final value = index + 1;
+                    return Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: selectedRating == value
+                                ? smGreen
+                                : Colors.white,
+                            foregroundColor: selectedRating == value
+                                ? Colors.white
+                                : smInk,
+                            padding: EdgeInsets.zero,
+                          ),
+                          onPressed: submittingRating
+                              ? null
+                              : () {
+                                  setDialogState(() {
+                                    selectedRating = value;
+                                    dialogError = '';
+                                  });
+                                },
+                          child: Text('$value'),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                '1 = Very Bad     5 = Excellent',
+                style: TextStyle(color: smMuted, fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: commentController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Comment (optional)',
+                  hintText: 'Share your feedback about this meal...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (dialogError.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  dialogError,
+                  style: const TextStyle(color: Colors.red),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: submittingRating
+                ? null
+                : () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: submittingRating
+                ? null
+                : () async {
+                    if (selectedRating == 0) {
+                      setDialogState(() {
+                        dialogError = 'Please select a rating from 1 to 5.';
+                      });
+                      return;
+                    }
+
+                    setDialogState(() {
+                      submittingRating = true;
+                      dialogError = '';
+                    });
+
+                    try {
+                      final dateKey =
+                          '${mealDate.year}-${mealDate.month.toString().padLeft(2, '0')}-${mealDate.day.toString().padLeft(2, '0')}';
+
+                      await smartMessApi.post('/ratings', {
+                        'meal_date': dateKey,
+                        'meal_type': mealType,
+                        'rating': selectedRating,
+                        'comment': commentController.text.trim().isEmpty
+                            ? null
+                            : commentController.text.trim(),
+                      });
+
+                      if (!dialogContext.mounted) return;
+                      Navigator.of(dialogContext).pop(true);
+                    } catch (error) {
+                      if (!dialogContext.mounted) return;
+                      setDialogState(() {
+                        submittingRating = false;
+                        dialogError = error.toString();
+                      });
+                    }
+                  },
+            child: submittingRating
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(existingRating == null ? 'Submit rating' : 'Update rating'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  commentController.dispose();
+  return submitted == true;
+}
+
 class StudentShell extends StatefulWidget {
   final Map<String, dynamic> user;
   final Map<String, dynamic>? membership;
@@ -293,6 +478,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
   List<Map<String, dynamic>> expensePayments = [];
   List<Map<String, dynamic>> rentPayments = [];
   List<Map<String, dynamic>> cleaningDuties = [];
+  List<Map<String, dynamic>> mealPlans = [];
 
   final Map<String, String> _requestErrors = {};
 
@@ -347,6 +533,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
           expensePayments = [];
           rentPayments = [];
           cleaningDuties = [];
+          mealPlans = [];
           _requestErrors.clear();
         });
       }
@@ -364,6 +551,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
       _safeGet('/expense-payments'),
       _safeGet('/rent-payments'),
       _safeGet('/cleaning-duties'),
+      _safeGet('/meal-plans'),
     ]);
 
     if (!mounted) return;
@@ -379,6 +567,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
       expensePayments = _records(responses[2], 'payments');
       rentPayments = _records(responses[3], 'payments');
       cleaningDuties = _records(responses[4], 'duties');
+      mealPlans = _records(responses[5], 'plans');
       loading = false;
     });
   }
@@ -465,6 +654,198 @@ class _StudentHomePageState extends State<StudentHomePage> {
   String _dateKey(dynamic value) {
     final raw = value?.toString() ?? '';
     return raw.length >= 10 ? raw.substring(0, 10) : '';
+  }
+
+
+  Map<String, dynamic>? get _todayMealPlan {
+    final today = _dateKey(DateTime.now().toIso8601String());
+    for (final plan in mealPlans) {
+      if (_dateKey(plan['plan_date']) == today) return plan;
+    }
+    return null;
+  }
+
+  bool _mealIsOn(Map<String, dynamic>? plan, String mealType) {
+    final value = plan?['$mealType'];
+    return value == true ||
+        value?.toString() == '1' ||
+        value?.toString().toLowerCase() == 'true';
+  }
+
+  String get _todayMealSummary {
+    if (_requestErrors.containsKey('/meal-plans')) return 'Unavailable';
+    final plan = _todayMealPlan;
+    if (plan == null) return 'No plan saved';
+
+    return [
+      'Breakfast: ${_mealIsOn(plan, 'breakfast') ? 'ON' : 'OFF'}',
+      'Lunch: ${_mealIsOn(plan, 'lunch') ? 'ON' : 'OFF'}',
+      'Dinner: ${_mealIsOn(plan, 'dinner') ? 'ON' : 'OFF'}',
+    ].join(' · ');
+  }
+
+  Future<void> _rateTodayMeal(String mealType) async {
+    final plan = _todayMealPlan;
+    if (plan == null || !_mealIsOn(plan, mealType)) return;
+
+    final existingRating = int.tryParse(
+      plan['${mealType}_rating']?.toString() ?? '',
+    );
+    final submitted = await _showMealRatingDialog(
+      context,
+      mealDate: DateTime.now(),
+      mealType: mealType,
+      existingRating: existingRating,
+      existingComment: plan['${mealType}_rating_comment']?.toString(),
+    );
+
+    if (submitted && mounted) {
+      await _loadDashboard();
+      if (!mounted) return;
+      _snack(
+        context,
+        existingRating == null
+            ? 'Thanks for rating this meal.'
+            : 'Your rating has been updated.',
+      );
+    }
+  }
+
+  Future<void> _showTodayMealDetails() async {
+    if (_requestErrors.containsKey('/meal-plans')) {
+      _snack(context, 'Could not load today’s meal plan. Pull down to retry.');
+      return;
+    }
+
+    final plan = _todayMealPlan;
+    final now = DateTime.now();
+
+    final mealToRate = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final mealTypes = ['breakfast', 'lunch', 'dinner'];
+
+        return AlertDialog(
+          title: const Text("Today's meals"),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (plan == null) ...[
+                  const Text(
+                    "You haven't saved a meal plan for today yet.",
+                    style: TextStyle(color: smMuted),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () =>
+                        Navigator.of(dialogContext).pop('open_plan_meals'),
+                    child: const Text('Open Plan Meals'),
+                  ),
+                ] else ...[
+                  for (var index = 0; index < mealTypes.length; index++) ...[
+                    Builder(
+                      builder: (context) {
+                        final mealType = mealTypes[index];
+                        final isOn = _mealIsOn(plan, mealType);
+                        final reservationStatus =
+                            plan['${mealType}_reservation_status']
+                                ?.toString();
+                        final rating = int.tryParse(
+                          plan['${mealType}_rating']?.toString() ?? '',
+                        );
+                        final wasServed = reservationStatus == 'charged';
+
+                        String detail;
+                        if (!isOn) {
+                          detail = 'You turned this meal OFF.';
+                        } else if (wasServed) {
+                          detail = rating == null
+                              ? 'Confirmed as served.'
+                              : 'Confirmed as served · Your rating: $rating/5';
+                        } else if (reservationStatus == 'released') {
+                          detail = 'The manager marked this meal as not served.';
+                        } else {
+                          detail = 'Selected · Waiting for serving confirmation.';
+                        }
+
+                        final mealLabel = mealType[0].toUpperCase() +
+                            mealType.substring(1);
+
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            mealLabel,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                        StatusPill(
+                                          isOn ? 'ON' : 'OFF',
+                                          color: isOn ? _paidColor : _neutralColor,
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      detail,
+                                      style: const TextStyle(
+                                        color: smMuted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (isOn && wasServed) ...[
+                                const SizedBox(width: 8),
+                                OutlinedButton(
+                                  onPressed: () =>
+                                      Navigator.of(dialogContext).pop(mealType),
+                                  child: Text(
+                                    rating == null ? 'Rate' : 'Edit rating',
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    if (index < mealTypes.length - 1)
+                      const Divider(height: 1),
+                  ],
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted) return;
+    if (mealToRate == 'open_plan_meals') {
+      widget.onNavigate('Plan meals');
+    } else if (mealToRate != null) {
+      await _rateTodayMeal(mealToRate);
+    }
   }
 
   Map<String, dynamic>? get _nextCleaningDuty {
@@ -628,6 +1009,35 @@ class _StudentHomePageState extends State<StudentHomePage> {
           ),
           const SizedBox(height: 14),
           if (hasMess) ...[
+            _DashboardActionCard(
+              icon: Icons.restaurant_menu_outlined,
+              title: "Today's meal plan",
+              value: loading ? 'Loading...' : _todayMealSummary,
+              description: _requestErrors.containsKey('/meal-plans')
+                  ? 'Could not load today’s plan. Pull down to retry.'
+                  : _todayMealPlan == null
+                      ? 'No meal plan has been saved for today.'
+                      : 'Tap to view meal status. You can rate meals after they are confirmed as served.',
+              status: loading
+                  ? 'Loading'
+                  : _requestErrors.containsKey('/meal-plans')
+                      ? 'Unavailable'
+                      : _todayMealPlan == null
+                          ? 'Not set'
+                          : '${[
+                              'breakfast',
+                              'lunch',
+                              'dinner',
+                            ].where((mealType) => _mealIsOn(_todayMealPlan, mealType)).length} selected',
+              statusColor: loading || _requestErrors.containsKey('/meal-plans')
+                  ? _neutralColor
+                  : _todayMealPlan == null
+                      ? _neutralColor
+                      : _paidColor,
+              actionLabel: 'View today’s meals',
+              onTap: _showTodayMealDetails,
+            ),
+            const SizedBox(height: 12),
             _DashboardActionCard(
               icon: Icons.account_balance_wallet_outlined,
               title: 'Meal balance',
@@ -2303,165 +2713,20 @@ class _MealPlanPageState extends State<MealPlanPage> {
     String mealType,
     Map<String, dynamic> plan,
   ) async {
-    final ratingKey = '${mealType}_rating';
-    final commentKey = '${mealType}_rating_comment';
-    final existingRating =
-        int.tryParse(plan[ratingKey]?.toString() ?? '');
-    final commentController = TextEditingController(
-      text: plan[commentKey]?.toString() ?? '',
+    final existingRating = int.tryParse(
+      plan['${mealType}_rating']?.toString() ?? '',
     );
 
-    var selectedRating = existingRating ?? 0;
-    var submittingRating = false;
-    var dialogError = '';
-
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Text(
-            existingRating == null
-                ? 'Rate ${_mealLabel(mealType)}'
-                : 'Update ${_mealLabel(mealType)} rating',
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _displayDate(mealDate),
-                  style: const TextStyle(
-                    color: smMuted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'How was this meal?',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: List.generate(
-                    5,
-                    (index) {
-                      final value = index + 1;
-                      return Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: selectedRating == value
-                                  ? smGreen
-                                  : Colors.white,
-                              foregroundColor: selectedRating == value
-                                  ? Colors.white
-                                  : smInk,
-                              padding: EdgeInsets.zero,
-                            ),
-                            onPressed: submittingRating
-                                ? null
-                                : () {
-                                    setDialogState(() {
-                                      selectedRating = value;
-                                      dialogError = '';
-                                    });
-                                  },
-                            child: Text('$value'),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  '1 = Very Bad     5 = Excellent',
-                  style: TextStyle(color: smMuted, fontSize: 12),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: commentController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Comment (optional)',
-                    hintText: 'Share your feedback about this meal...',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                if (dialogError.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    dialogError,
-                    style: const TextStyle(color: Colors.red),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: submittingRating
-                  ? null
-                  : () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: submittingRating
-                  ? null
-                  : () async {
-                      if (selectedRating == 0) {
-                        setDialogState(() {
-                          dialogError = 'Please select a rating from 1 to 5.';
-                        });
-                        return;
-                      }
-
-                      setDialogState(() {
-                        submittingRating = true;
-                        dialogError = '';
-                      });
-
-                      try {
-                        await smartMessApi.post('/ratings', {
-                          'meal_date': _dateKey(mealDate),
-                          'meal_type': mealType,
-                          'rating': selectedRating,
-                          'comment': commentController.text.trim().isEmpty
-                              ? null
-                              : commentController.text.trim(),
-                        });
-
-                        if (!dialogContext.mounted) return;
-                        Navigator.of(dialogContext).pop(true);
-                      } catch (error) {
-                        if (!dialogContext.mounted) return;
-                        setDialogState(() {
-                          submittingRating = false;
-                          dialogError = error.toString();
-                        });
-                      }
-                    },
-              child: submittingRating
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Text(existingRating == null ? 'Submit rating' : 'Update rating'),
-            ),
-          ],
-        ),
-      ),
+    final submitted = await _showMealRatingDialog(
+      context,
+      mealDate: mealDate,
+      mealType: mealType,
+      existingRating: existingRating,
+      existingComment:
+          plan['${mealType}_rating_comment']?.toString(),
     );
 
-    commentController.dispose();
-
-    if (submitted == true && mounted) {
+    if (submitted && mounted) {
       await _loadPlans(showLoading: false);
       if (!mounted) return;
       _message(
