@@ -129,7 +129,6 @@ const pages=[
     'Meals & menu',
     'Meal Finance',
     'AI Receipt Scanner',
-    'Mess Finance',
     'Cleaning',
     'Entry / exit',
     'Issues & comments',
@@ -355,17 +354,9 @@ function dashboard() {
     const pendingBillPayments = (state.expensePayments || [])
         .filter(payment => payment[6] === 'Submitted');
 
-    const approvedRent = (state.payments || [])
-        .filter(payment => payment[5] === 'Approved')
-        .reduce((sum, payment) => sum + Number(payment[2] || 0), 0);
-
     const now = new Date();
     const currentMonth =
         `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-
-    const currentBills = (state.expenses || [])
-        .filter(expense => expense[2] === currentMonth)
-        .reduce((sum, expense) => sum + Number(expense[1] || 0), 0);
 
     // Calculate tomorrow's date for the meal-planning overview.
     const tomorrowDate = new Date();
@@ -407,6 +398,43 @@ function dashboard() {
         <div class="chart-col">
             <div class="chart-bar" style="height:${meal.plannedBarWidth}%"></div>
             <strong>${meal.planned}</strong>
+            <small>${meal.label}</small>
+        </div>
+    `).join('');
+
+
+    // Show today's confirmed meal servings separately from tomorrow's student plans.
+    const todayDate = new Date();
+    const today = getLocalDateString(todayDate);
+    const todayLabel = todayDate.toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short'
+    });
+    const todayMealRecords = (actualMealRecords || []).filter(record =>
+        String(record.meal_date || '').slice(0, 10) === today
+    );
+    const actualMealStats = mealTypes.map(meal => {
+        const record = todayMealRecords.find(item =>
+            String(item.meal_type || '').toLowerCase() === meal.key
+        );
+        const actual = record && record.actual_count !== null && record.actual_count !== undefined
+            ? Math.max(0, Number(record.actual_count) || 0)
+            : null;
+        const actualBarWidth = actual !== null && activeMemberCount > 0
+            ? Math.max(0, Math.min(100, Math.round((actual / activeMemberCount) * 100)))
+            : 0;
+        return { ...meal, actual, actualBarWidth };
+    });
+    const totalMealsServedToday = actualMealStats.reduce(
+        (sum, meal) => sum + (meal.actual ?? 0),
+        0
+    );
+    const recordedMealTypes = actualMealStats.filter(meal => meal.actual !== null).length;
+    const actualMealChart = actualMealStats.map(meal => `
+        <div class="chart-col">
+            <div class="chart-bar" style="height:${meal.actualBarWidth}%"></div>
+            <strong>${meal.actual === null ? '—' : meal.actual}</strong>
             <small>${meal.label}</small>
         </div>
     `).join('');
@@ -507,48 +535,20 @@ function dashboard() {
     return shell(
         'Dashboard',
         `
-        <div class="grid stats">
+        <div class="grid dashboard-member-summary">
             <div class="card">
                 <div class="stat-label">Members</div>
                 <div class="stat-value">${state.activeMembers || 0}</div>
             </div>
-            <div class="card">
-                <div class="stat-label">Pending requests</div>
-                <div class="stat-value">${pendingRequests.length}</div>
-            </div>
-            <div class="card">
-                <div class="stat-label">Rent collected · Approved</div>
-                <div class="stat-value">${money(approvedRent)}</div>
-            </div>
-            <div class="card">
-                <div class="stat-label">Shared bills this month</div>
-                <div class="stat-value">${money(currentBills)}</div>
-            </div>
         </div>
 
-        <section class="card" style="margin-bottom:14px">
-            <div class="topline">
-                <h2>Needs your approval</h2>
-            </div>
-            ${approvalRows || '<div class="empty">No pending approvals.</div>'}
-            <p class="subtle">
-                Join requests, rent payments and shared bill payments awaiting your review.
-            </p>
-        </section>
+        ${dashboardFinanceOverview('summary')}
 
-        <div class="grid two" style="margin-top:14px">
-            <section class="card">
-                <div class="topline">
-                    <h2>Recent activity</h2>
-    
-                </div>
-                ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
-            </section>
-
+        <div class="grid dashboard-operations-grid">
             <section class="card">
                 <div class="topline">
                     <h2>Meal planning overview</h2>
-                    ${pill(`Tomorrow · ${tomorrowLabel}`)}
+                    ${pill('Tomorrow · ' + tomorrowLabel)}
                 </div>
                 <p class="subtle">
                     Number of active students who selected each meal for tomorrow.
@@ -560,7 +560,51 @@ function dashboard() {
                     ${tomorrowPlans.length} active student meal plans loaded · ${activeMemberCount} active members.
                 </p>
             </section>
+
+            <section class="card">
+                <div class="topline">
+                    <h2>Today's total meals</h2>
+                    ${pill('Today · ' + todayLabel)}
+                </div>
+                <p class="subtle">
+                    Actual student meals served and confirmed today.
+                </p>
+                <div class="rowline">
+                    <span class="subtle">Total meals served</span>
+                    <strong style="font-size:20px">${totalMealsServedToday}</strong>
+                </div>
+                <div class="chart">
+                    ${actualMealChart}
+                </div>
+                <p class="subtle">
+                    ${recordedMealTypes} of 3 meals recorded · ${activeMemberCount} active members.
+                    ${recordedMealTypes === 0 ? ' Confirm meal servings from Meals & menu to update this total.' : ''}
+                </p>
+            </section>
         </div>
+
+        <div class="grid dashboard-operations-grid">
+            <section class="card">
+                <div class="topline">
+                    <h2>Recent activity</h2>
+                </div>
+                ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
+            </section>
+
+            <section class="card">
+                <div class="topline">
+                    <h2>Needs your approval</h2>
+                </div>
+                ${approvalRows || '<div class="empty">No pending approvals.</div>'}
+                <p class="subtle">
+                    Join requests, rent payments and shared bill payments awaiting your review.
+                </p>
+            </section>
+
+        </div>
+
+
+        ${dashboardFinanceOverview('comparisons')}
         `
     );
 }
@@ -1070,7 +1114,7 @@ function receiptScanner() {
     `);
 }
 
-function messFinance() {
+function dashboardFinanceOverview(section = 'all') {
     const currentMonth = getLocalDateString().slice(0, 7);
     const history = Array.isArray(messFinanceData.history)
         ? messFinanceData.history
@@ -1109,7 +1153,9 @@ function messFinance() {
         meal_food_costs: 0
     };
 
-    const historyRows = history.map(item => `
+    const historyRows = [...history]
+        .sort((a, b) => String(b.month || '').localeCompare(String(a.month || '')))
+        .map(item => `
         <tr>
             <td><strong>${esc(labelMonth(item.month))}</strong></td>
             <td>${money(item.rent_collected)}</td>
@@ -1121,16 +1167,8 @@ function messFinance() {
         </tr>
     `).join('');
 
-    return shell('Mess Finance', `
-        <section class="card">
-            <h2 style="margin:0">Current month mess finance overview</h2>
-            <p class="subtle" style="margin:5px 0 0">
-                Showing ${esc(labelMonth(currentMonth))}. Compare each category with the previous month;
-                the six-month history is shown below.
-            </p>
-        </section>
-
-        <div class="grid stats" style="margin-top:14px">
+    const summary = `        <div class="subtle dashboard-finance-period">Current-month finance · ${esc(labelMonth(currentMonth))}</div>
+        <div class="grid dashboard-finance-stats" style="margin-top:14px">
             <div class="card">
                 <div class="stat-label">Rent collected · Manager account</div>
                 <div class="stat-value">${money(current.rent_collected)}</div>
@@ -1158,7 +1196,10 @@ function messFinance() {
             </div>
         </div>
 
-        <section class="card" style="margin-top:14px">
+`;
+    const comparisons = `
+        <div class="grid dashboard-finance-comparisons">
+<section class="card">
             <h2>Compared with ${esc(labelMonth(previousKey))}</h2>
             <div class="grid two" style="margin-top:10px">
                 <div>
@@ -1184,7 +1225,7 @@ function messFinance() {
             </div>
         </section>
 
-        <section class="card" style="margin-top:14px">
+        <section class="card">
             <h2>Monthly comparison · Last 6 months</h2>
             <div class="table-wrap"><table>
                 <thead>
@@ -1201,15 +1242,18 @@ function messFinance() {
                 <tbody>${historyRows || '<tr><td colspan="7">No monthly finance records found.</td></tr>'}</tbody>
             </table></div>
         </section>
-
+        </div>
         <p class="subtle" style="margin-top:10px">
             Rent is shown separately as money collected for the manager's account.
             Shared bill totals and collections come from Shared Bills.
             Meal charges include only confirmed served reservations charged through Meal Finance;
             wallet top-ups are not counted as meal collections.
-        </p>
-    `);
+        </p>`;
+    if (section === 'summary') return summary;
+    if (section === 'comparisons') return comparisons;
+    return summary + comparisons;
 }
+
 function menuWeekday(dateValue) {
     const date = new Date(`${dateValue}T12:00:00`);
     return Number.isNaN(date.getTime()) ? new Date().getDay() : date.getDay();
@@ -2581,7 +2625,7 @@ function reports() {
     `);
 }
 
-function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Mess Finance':messFinance,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
@@ -2951,7 +2995,8 @@ async function loadManagerData() {
     });
 
     recentActivities = activityItems
-        .sort((a, b) => b.date.getTime() - a.date.getTime());
+        .sort((a, b) => b.date.getTime() - a.date.getTime())
+        .slice(0, 15);
 
     // Keep the selected report, or select the first available report.
     if (
