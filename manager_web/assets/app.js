@@ -129,7 +129,6 @@ const pages=[
     'Meals & menu',
     'Meal Finance',
     'AI Receipt Scanner',
-    'Mess Finance',
     'Cleaning',
     'Entry / exit',
     'Issues & comments',
@@ -565,6 +564,8 @@ function dashboard() {
                 <div class="stat-value">${money(currentBills)}</div>
             </div>
         </div>
+
+        ${dashboardFinanceOverview()}
 
         <div class="grid two" style="margin-top:14px">
             <section class="card">
@@ -1132,7 +1133,7 @@ function receiptScanner() {
     `);
 }
 
-function messFinance() {
+function dashboardFinanceOverview() {
     const currentMonth = getLocalDateString().slice(0, 7);
     const history = Array.isArray(messFinanceData.history)
         ? messFinanceData.history
@@ -1183,12 +1184,14 @@ function messFinance() {
         </tr>
     `).join('');
 
-    return shell('Mess Finance', `
-        <section class="card">
-            <h2 style="margin:0">Current month mess finance overview</h2>
-            <p class="subtle" style="margin:5px 0 0">
-                Showing ${esc(labelMonth(currentMonth))}. Compare each category with the previous month;
-                the six-month history is shown below.
+    return `
+        <section class="card" style="margin-top:14px">
+            <div class="topline" style="margin-bottom:5px">
+                <h2 style="margin:0">Mess finance overview</h2>
+                ${pill(labelMonth(currentMonth))}
+            </div>
+            <p class="subtle" style="margin:0">
+                Current-month financial summary, compared with the previous month.
             </p>
         </section>
 
@@ -1270,8 +1273,10 @@ function messFinance() {
             Meal charges include only confirmed served reservations charged through Meal Finance;
             wallet top-ups are not counted as meal collections.
         </p>
-    `);
+    `;
 }
+
+
 function menuWeekday(dateValue) {
     const date = new Date(`${dateValue}T12:00:00`);
     return Number.isNaN(date.getTime()) ? new Date().getDay() : date.getDay();
@@ -2643,7 +2648,7 @@ function reports() {
     `);
 }
 
-function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Mess Finance':messFinance,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
