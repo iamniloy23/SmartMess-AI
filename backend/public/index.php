@@ -86,6 +86,7 @@ function ensure_meal_finance_schema(int $messId, int $managerId): void {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_meal_wallet_topups_mess_status (mess_id, status, created_at),
         INDEX idx_meal_wallet_topups_membership (membership_id, created_at),
+        UNIQUE KEY uniq_meal_wallet_topup_transaction (mess_id, transaction_id),
         FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
         FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE,
         FOREIGN KEY (wallet_id) REFERENCES meal_wallets(id) ON DELETE CASCADE,
@@ -1857,15 +1858,22 @@ try {
                  transaction_id, student_note)
              VALUES (?, ?, ?, ?, ?, ?, ?)'
         );
-        $insert->execute([
-            (int)$membership['mess_id'],
-            (int)$membership['id'],
-            $walletId,
-            $amount,
-            $paymentMethod,
-            $transactionId === '' ? null : $transactionId,
-            $studentNote === '' ? null : $studentNote
-        ]);
+        try {
+            $insert->execute([
+                (int)$membership['mess_id'],
+                (int)$membership['id'],
+                $walletId,
+                $amount,
+                $paymentMethod,
+                $transactionId === '' ? null : $transactionId,
+                $studentNote === '' ? null : $studentNote
+            ]);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? 0) === 1062) {
+                json_response(['error' => 'This transaction ID has already been submitted for this mess.'], 409);
+            }
+            throw $e;
+        }
         json_response([
             'ok' => true,
             'request_id' => (int)$pdo->lastInsertId(),
