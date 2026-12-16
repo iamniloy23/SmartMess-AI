@@ -2864,9 +2864,21 @@ async function loadManagerData() {
 
         window.smartMessApi.request('/issues'),
 
-        window.smartMessApi.request('/meal-prices'),
+        window.smartMessApi.request('/meal-prices').catch(error => {
+            if (error.status === 404) {
+                return { prices: [
+                    { meal_type: 'breakfast', price: 30 },
+                    { meal_type: 'lunch', price: 50 },
+                    { meal_type: 'dinner', price: 40 }
+                ] };
+            }
+            throw error;
+        }),
 
-        window.smartMessApi.request('/meal-wallets')
+        window.smartMessApi.request('/meal-wallets').catch(error => {
+            if (error.status === 404) return { wallets: [] };
+            throw error;
+        })
     ]);
 
     const statusLabels = {
