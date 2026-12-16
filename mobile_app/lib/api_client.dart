@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 String _defaultApiUrl() {
@@ -19,6 +20,9 @@ class SmartMessApiClient {
 
   final String baseUrl;
   final http.Client _client;
+  final FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+
+  static const String _tokenStorageKey = 'smartmess_access_token';
 
   String? token;
 
@@ -27,6 +31,25 @@ class SmartMessApiClient {
         'Content-Type': 'application/json',
         if (token != null) 'Authorization': 'Bearer $token',
       };
+
+  /// Restore a previously authenticated session from encrypted device storage.
+  Future<void> restoreToken() async {
+    token = await _secureStorage.read(key: _tokenStorageKey);
+  }
+
+  Future<void> _saveTokenFromResponse(Map<String, dynamic> result) async {
+    final issuedToken = result['token']?.toString();
+
+    if (issuedToken == null || issuedToken.trim().isEmpty) {
+      throw const FormatException('The server did not return a session token.');
+    }
+
+    await _secureStorage.write(
+      key: _tokenStorageKey,
+      value: issuedToken,
+    );
+    token = issuedToken;
+  }
 
   Future<Map<String, dynamic>> get(String path) => _send('GET', path);
 
@@ -58,7 +81,7 @@ class SmartMessApiClient {
       'password': password,
     });
 
-    token = result['token'] as String?;
+    await _saveTokenFromResponse(result);
     return result;
   }
 
@@ -71,12 +94,25 @@ class SmartMessApiClient {
       'password': password,
     });
 
-    token = result['token'] as String?;
+    await _saveTokenFromResponse(result);
     return result;
   }
 
-  void clearToken() {
+  /// Remove the local session token from memory and encrypted storage.
+  Future<void> clearToken() async {
     token = null;
+    await _secureStorage.delete(key: _tokenStorageKey);
+  }
+
+  /// Invalidate the server token when possible, then always clear the local one.
+  Future<void> logout() async {
+    try {
+      if (token != null && token!.isNotEmpty) {
+        await post('/auth/logout', {}).timeout(const Duration(seconds: 6));
+      }
+    } finally {
+      await clearToken();
+    }
   }
 
   Future<Map<String, dynamic>> _send(
