@@ -698,22 +698,10 @@ class _StudentHomePageState extends State<StudentHomePage> {
   }
 
   bool _mealIsOn(Map<String, dynamic>? plan, String mealType) {
-    final value = plan?['$mealType'];
+    final value = plan?[$mealType];
     return value == true ||
         value?.toString() == '1' ||
         value?.toString().toLowerCase() == 'true';
-  }
-
-  String get _todayMealSummary {
-    if (_requestErrors.containsKey('/meal-plans')) return 'Unavailable';
-    final plan = _todayMealPlan;
-    if (plan == null) return 'No plan saved';
-
-    return [
-      'Breakfast: ${_mealIsOn(plan, 'breakfast') ? 'ON' : 'OFF'}',
-      'Lunch: ${_mealIsOn(plan, 'lunch') ? 'ON' : 'OFF'}',
-      'Dinner: ${_mealIsOn(plan, 'dinner') ? 'ON' : 'OFF'}',
-    ].join(' · ');
   }
 
   Future<void> _rateTodayMeal(String mealType) async {
@@ -750,7 +738,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
     }
 
     final plan = _todayMealPlan;
-    final now = DateTime.now();
+    final mealPlan = plan ?? <String, dynamic>{};
 
     final mealToRate = await showDialog<String>(
       context: context,
@@ -774,12 +762,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
                     Builder(
                       builder: (context) {
                         final mealType = mealTypes[index];
-                        final isOn = _mealIsOn(plan, mealType);
+                        final isOn = _mealIsOn(mealPlan, mealType);
                         final reservationStatus =
-                            plan['${mealType}_reservation_status']
+                            mealPlan['${mealType}_reservation_status']
                                 ?.toString();
                         final rating = int.tryParse(
-                          plan['${mealType}_rating']?.toString() ?? '',
+                          mealPlan['${mealType}_rating']?.toString() ?? '',
                         );
                         final wasServed = reservationStatus == 'charged';
 
@@ -863,7 +851,6 @@ class _StudentHomePageState extends State<StudentHomePage> {
                       const Divider(height: 1),
                   ],
                 ],
-              ],
             ),
           ),
           actions: [
