@@ -1983,6 +1983,34 @@ try {
                  VALUES (?, ?, ?, ?, ?, ?, ?)'
             );
 
+            // Release meals that were turned off before reserving newly selected
+            // meals. This lets students switch meal types using the amount just
+            // released, while keeping the whole plan update atomic.
+            foreach (['breakfast', 'lunch', 'dinner'] as $mealType) {
+                if ($selectedMeals[$mealType]) continue;
+                $reservationLock->execute([(int)$mm['id'], $dateString, $mealType]);
+                $reservation = $reservationLock->fetch(PDO::FETCH_ASSOC);
+                if (!$reservation || $reservation['status'] !== 'reserved') continue;
+
+                $releaseCents = (int)round((float)$reservation['price'] * 100);
+                $reservedCents = max(0, $reservedCents - $releaseCents);
+                $newReserved = number_format($reservedCents / 100, 2, '.', '');
+                $pdo->prepare(
+                    'UPDATE meal_reservations
+                     SET status = "released", finalized_at = CURRENT_TIMESTAMP
+                     WHERE id = ?'
+                )->execute([(int)$reservation['id']]);
+                $updateWallet->execute([$newReserved, $walletId]);
+                $insertTransaction->execute([
+                    $walletId, 'release',
+                    number_format($releaseCents / 100, 2, '.', ''),
+                    number_format($balanceCents / 100, 2, '.', ''),
+                    $newReserved,
+                    'Released ' . $mealType . ' reservation for ' . $dateString,
+                    (int)$u['id']
+                ]);
+            }
+
             foreach (['breakfast', 'lunch', 'dinner'] as $mealType) {
                 $reservationLock->execute([(int)$mm['id'], $dateString, $mealType]);
                 $reservation = $reservationLock->fetch(PDO::FETCH_ASSOC);
