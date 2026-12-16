@@ -4089,6 +4089,12 @@ app.addEventListener('submit', async e => {
   const data = Object.fromEntries(new FormData(form).entries());
 
   // Check that the API helper is loaded.
+  // Check that the API helper is loaded.
+  if (!window.smartMessApi) {
+    notice('API helper was not loaded. Please refresh the page.');
+    return;
+  }
+
   if (form.id === 'receiptScanForm') {
     const fileInput = form.querySelector('input[name="receipt_image"]');
     const file = fileInput && fileInput.files ? fileInput.files[0] : null;
