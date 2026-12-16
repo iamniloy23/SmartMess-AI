@@ -3330,6 +3330,45 @@ try {
         json_response(['id' => $dutyId, 'scope_label' => $scopeLabel, 'ok' => true], 201);
     }
 
+    if ($method === 'GET' && $path === '/notifications') {
+        $u = auth_user();
+
+        $stmt = db()->prepare(
+            'SELECT id, title, body, read_at, created_at
+             FROM notifications
+             WHERE user_id = ?
+             ORDER BY created_at DESC, id DESC
+             LIMIT 100'
+        );
+        $stmt->execute([(int)$u['id']]);
+
+        json_response(['notifications' => $stmt->fetchAll()]);
+    }
+
+    if ($method === 'POST' && preg_match('#^/notifications/(\\d+)/read$#', $path, $m)) {
+        $u = auth_user();
+        $notificationId = (int)$m[1];
+
+        $check = db()->prepare(
+            'SELECT id
+             FROM notifications
+             WHERE id = ? AND user_id = ?
+             LIMIT 1'
+        );
+        $check->execute([$notificationId, (int)$u['id']]);
+        if (!$check->fetch()) {
+            json_response(['error' => 'Notification not found'], 404);
+        }
+
+        db()->prepare(
+            'UPDATE notifications
+             SET read_at = COALESCE(read_at, NOW())
+             WHERE id = ? AND user_id = ?'
+        )->execute([$notificationId, (int)$u['id']]);
+
+        json_response(['ok' => true]);
+    }
+
     if ($method === 'GET' && $path === '/issues') {
         $u = auth_user(['manager', 'student']);
 
@@ -3397,8 +3436,20 @@ try {
     }
 
     if ($method === 'GET' && $path === '/gate-events') {
-        $u = auth_user(['manager']);
-        $mess = manager_mess((int)$u['id']);
+        $u = auth_user(['manager', 'student']);
+
+        if ($u['role'] === 'manager') {
+            $mess = manager_mess((int)$u['id']);
+            $whereClause = 'er.mess_id = ?';
+            $whereValue = (int)$mess['id'];
+        } else {
+            $membership = active_membership((int)$u['id']);
+            if (!$membership) {
+                json_response(['records' => []]);
+            }
+            $whereClause = 'er.membership_id = ?';
+            $whereValue = (int)$membership['id'];
+        }
 
         $stmt = db()->prepare(
             'SELECT
@@ -3413,10 +3464,10 @@ try {
              JOIN memberships mm ON mm.id = er.membership_id
              LEFT JOIN users student ON student.id = mm.user_id
              LEFT JOIN users guard ON guard.id = er.recorded_by
-             WHERE er.mess_id = ?
+             WHERE ' . $whereClause . '
              ORDER BY er.occurred_at DESC, er.id DESC'
         );
-        $stmt->execute([(int)$mess['id']]);
+        $stmt->execute([$whereValue]);
 
         json_response(['records' => $stmt->fetchAll()]);
     }
