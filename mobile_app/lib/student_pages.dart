@@ -1467,6 +1467,13 @@ class _MealPlanPageState extends State<MealPlanPage> {
   late DateTime date;
 
   List<Map<String, dynamic>> plans = [];
+  Map<String, dynamic> wallet = {};
+  List<Map<String, dynamic>> walletTransactions = [];
+  Map<String, double> mealPrices = {
+    'breakfast': 30,
+    'lunch': 50,
+    'dinner': 40,
+  };
 
   bool breakfast = false;
   bool lunch = false;
@@ -1527,6 +1534,38 @@ class _MealPlanPageState extends State<MealPlanPage> {
         value?.toString().toLowerCase() == 'true';
   }
 
+  double _number(dynamic value) {
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  String _money(dynamic value) => '৳${_number(value).toStringAsFixed(2)}';
+
+  double _mealPrice(String mealType) => mealPrices[mealType] ?? 0;
+
+  double get _selectedMealCost =>
+      (breakfast ? _mealPrice('breakfast') : 0) +
+      (lunch ? _mealPrice('lunch') : 0) +
+      (dinner ? _mealPrice('dinner') : 0);
+
+  String _transactionLabel(String type) {
+    switch (type) {
+      case 'top_up':
+        return 'Wallet top-up';
+      case 'reservation':
+        return 'Meal reservation';
+      case 'charge':
+        return 'Meal charge';
+      case 'release':
+        return 'Reservation released';
+      case 'refund':
+        return 'Refund';
+      case 'adjustment':
+        return 'Balance adjustment';
+      default:
+        return type.replaceAll('_', ' ');
+    }
+  }
+
   Map<String, dynamic>? get selectedPlan {
     final selectedDate = _dateKey(date);
 
@@ -1556,18 +1595,45 @@ class _MealPlanPageState extends State<MealPlanPage> {
     }
 
     try {
-      final result = await smartMessApi.get('/meal-plans');
+      final results = await Future.wait([
+        smartMessApi.get('/meal-plans'),
+        smartMessApi.get('/meal-wallet'),
+        smartMessApi.get('/meal-prices'),
+      ]);
+
+      final result = results[0];
+      final walletResult = results[1];
+      final priceResult = results[2];
 
       final records = result['plans'] as List? ?? [];
-
       final loadedPlans = records
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
+      final loadedWallet = Map<String, dynamic>.from(walletResult['wallet'] as Map);
+      final loadedTransactions = (walletResult['transactions'] as List? ?? [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+
+      final loadedPrices = <String, double>{
+        'breakfast': 30,
+        'lunch': 50,
+        'dinner': 40,
+      };
+      for (final item in priceResult['prices'] as List? ?? []) {
+        final price = Map<String, dynamic>.from(item as Map);
+        final mealType = price['meal_type']?.toString() ?? '';
+        if (loadedPrices.containsKey(mealType)) {
+          loadedPrices[mealType] = _number(price['price']);
+        }
+      }
 
       if (!mounted) return;
 
       setState(() {
         plans = loadedPlans;
+        wallet = loadedWallet;
+        walletTransactions = loadedTransactions;
+        mealPrices = loadedPrices;
 
         plans.sort(
           (a, b) =>
