@@ -367,6 +367,16 @@ function dashboard() {
         .filter(expense => expense[2] === currentMonth)
         .reduce((sum, expense) => sum + Number(expense[1] || 0), 0);
 
+    // Calculate tomorrow's date for the meal-planning overview.
+    const tomorrowDate = new Date();
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+    const tomorrow = getLocalDateString(tomorrowDate);
+    const tomorrowLabel = tomorrowDate.toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short'
+    });
+
     // Show tomorrow's student selections without AI demand estimates.
     const activeMemberIds = new Set(
         (state.members || [])
