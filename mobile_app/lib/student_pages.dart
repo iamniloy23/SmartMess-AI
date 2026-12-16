@@ -90,6 +90,7 @@ class _StudentShellState extends State<StudentShell> {
             user: widget.user,
             membership: _membership,
             onRefresh: _refreshMembership,
+            onNavigate: _setPage,
           ),
       };
 
