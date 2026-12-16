@@ -1195,7 +1195,9 @@ function dashboardFinanceOverview(section = 'all') {
         </div>
 
 `;
-    const comparisons = `        <section class="card" style="margin-top:14px">
+    const comparisons = `
+        <div class="grid dashboard-finance-comparisons">
+<section class="card">
             <h2>Compared with ${esc(labelMonth(previousKey))}</h2>
             <div class="grid two" style="margin-top:10px">
                 <div>
@@ -1221,7 +1223,7 @@ function dashboardFinanceOverview(section = 'all') {
             </div>
         </section>
 
-        <section class="card" style="margin-top:14px">
+        <section class="card">
             <h2>Monthly comparison · Last 6 months</h2>
             <div class="table-wrap"><table>
                 <thead>
@@ -1238,7 +1240,7 @@ function dashboardFinanceOverview(section = 'all') {
                 <tbody>${historyRows || '<tr><td colspan="7">No monthly finance records found.</td></tr>'}</tbody>
             </table></div>
         </section>
-
+        </div>
         <p class="subtle" style="margin-top:10px">
             Rent is shown separately as money collected for the manager's account.
             Shared bill totals and collections come from Shared Bills.
