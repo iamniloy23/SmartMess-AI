@@ -4136,7 +4136,7 @@ app.addEventListener('submit', async e => {
   if (form.id === 'mealFoodExpenseForm') {
     const amount = Number(data.amount);
     const purchaseDate = String(data.purchase_date || '').trim();
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(purchaseDate) ||
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(purchaseDate) ||
         !Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
       notice('Please check the purchase date and total amount.');
       return;
