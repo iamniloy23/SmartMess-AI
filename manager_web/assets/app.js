@@ -67,7 +67,6 @@ let mealServingRoster = [];
 let mealServingConfirmation = null;
 let staffMembers = [];
 let mealRatings = [];
-let aiPredictions = [];
 let actualMealRecords = [];
 let gateRecords = [];
 let gateAuditLogs = [];
@@ -116,9 +115,6 @@ function areaScopeFields(prefix, scopeType, blockId, floorId) {
     `;
 }
 
-let forecastDate = getLocalDateString(
-    new Date(Date.now() + 86400000)
-);
 const money=n=>'৳'+Number(n).toLocaleString('en-BD');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const total=()=>state.expenses.reduce((s,x)=>s+x[1],0);
@@ -371,7 +367,7 @@ function dashboard() {
         .filter(expense => expense[2] === currentMonth)
         .reduce((sum, expense) => sum + Number(expense[1] || 0), 0);
 
-    // Use tomorrow's actual student meal plans and saved AI predictions.
+    // Calculate tomorrow's date for the meal-planning overview.
     const tomorrowDate = new Date();
     tomorrowDate.setDate(tomorrowDate.getDate() + 1);
     const tomorrow = getLocalDateString(tomorrowDate);
@@ -381,6 +377,7 @@ function dashboard() {
         month: 'short'
     });
 
+    // Show tomorrow's student selections without AI demand estimates.
     const activeMemberIds = new Set(
         (state.members || [])
             .filter(member => member[4] === 'Active')
@@ -388,62 +385,31 @@ function dashboard() {
             .filter(Number.isFinite)
     );
     const activeMemberCount = activeMemberIds.size;
-
     const tomorrowPlans = (mealPlans || []).filter(plan =>
         String(plan.plan_date || '').slice(0, 10) === tomorrow &&
         activeMemberIds.has(Number(plan.membership_id))
     );
-
     const mealTypes = [
         { key: 'breakfast', label: 'Breakfast' },
         { key: 'lunch', label: 'Lunch' },
         { key: 'dinner', label: 'Dinner' }
     ];
-
     const mealStats = mealTypes.map(meal => {
         const planned = tomorrowPlans.filter(plan =>
             Number(plan[meal.key]) === 1 || plan[meal.key] === true
         ).length;
-
-        const prediction = (aiPredictions || []).find(item =>
-            String(item.target_date || '').slice(0, 10) === tomorrow &&
-            String(item.meal_type || '').toLowerCase() === meal.key
-        );
-
-        const predictedValue = prediction?.predicted_count;
-        const predicted = predictedValue !== null && predictedValue !== undefined &&
-            Number.isFinite(Number(predictedValue))
-                ? Number(predictedValue)
-                : null;
-
-        const hasRange = prediction &&
-            prediction.range_low !== null && prediction.range_low !== undefined &&
-            prediction.range_high !== null && prediction.range_high !== undefined;
-
-        const range = hasRange
-            ? `${Number(prediction.range_low)}–${Number(prediction.range_high)}`
-            : 'Not available';
-
-        const barValue = predicted === null ? planned : predicted;
-        const barWidth = activeMemberCount > 0
-            ? Math.max(0, Math.min(100, Math.round((barValue / activeMemberCount) * 100)))
-            : 0;
         const plannedBarWidth = activeMemberCount > 0
             ? Math.max(0, Math.min(100, Math.round((planned / activeMemberCount) * 100)))
             : 0;
-
-        return {
-            ...meal,
-            planned,
-            predicted,
-            range,
-            barWidth,
-            plannedBarWidth,
-            hasPrediction: predicted !== null
-        };
+        return { ...meal, planned, plannedBarWidth };
     });
-
-    const predictionsAvailable = mealStats.filter(meal => meal.hasPrediction).length;
+    const planChart = mealStats.map(meal => `
+        <div class="chart-col">
+            <div class="chart-bar" style="height:${meal.plannedBarWidth}%"></div>
+            <strong>${meal.planned}</strong>
+            <small>${meal.label}</small>
+        </div>
+    `).join('');
 
     // Join request approvals.
     const approvalItems = [
@@ -510,33 +476,6 @@ function dashboard() {
         ? renderLimitedItems(approvalItems, 'dashboard-approvals', item => item.html)
         : '<div class="empty">No pending approvals.</div>';
 
-    const demandRows = mealStats.map(meal => `
-        <div class="forecast-item">
-            <div class="stat-label">${meal.label}</div>
-            <div class="forecast-number">
-                ${meal.predicted === null ? '—' : meal.predicted}
-            </div>
-            <div class="forecast-range">
-                AI range: ${esc(meal.range)}
-            </div>
-            <div class="bar">
-                <span style="width:${meal.barWidth}%"></span>
-            </div>
-            <small>Student plans: ${meal.planned} / ${activeMemberCount}</small>
-            <small>
-                ${meal.hasPrediction ? 'AI prediction available' : 'AI prediction not generated'}
-            </small>
-        </div>
-    `).join('');
-
-    const planChart = mealStats.map(meal => `
-        <div class="chart-col">
-            <div class="chart-bar" style="height:${meal.plannedBarWidth}%"></div>
-            <strong>${meal.planned}</strong>
-            <small>${meal.label}</small>
-        </div>
-    `).join('');
-
     const activityRows = (recentActivities || []).length
         ? renderLimitedItems(recentActivities, 'dashboard-activity', activity => {
         const elapsed = Math.max(0, Date.now() - activity.date.getTime());
@@ -587,35 +526,15 @@ function dashboard() {
             </div>
         </div>
 
-        <div class="grid two">
-            <section class="card">
-                <div class="topline">
-                    <h2>Needs your approval</h2>
-    
-                </div>
-                ${approvalRows || '<div class="empty">No pending approvals.</div>'}
-                <p class="subtle">
-                    Join requests, rent payments and shared bill payments awaiting your review.
-                </p>
-            </section>
-
-            <section class="card">
-                <div class="topline">
-                    <h2>Tomorrow's meal demand</h2>
-                    ${pill(predictionsAvailable === 3 ? 'AI predictions loaded' : `${predictionsAvailable}/3 predictions`, predictionsAvailable === 3 ? 'green' : 'amber')}
-                </div>
-                <p class="subtle">${esc(tomorrowLabel)} · Predicted meals compared with actual student plans.</p>
-                <div class="forecast">
-                    ${demandRows}
-                </div>
-                ${predictionsAvailable < 3 ? `
-                    <p class="subtle">
-                        ${predictionsAvailable === 0 ? 'No AI predictions are saved for tomorrow yet.' : 'Some meal predictions are not available for tomorrow.'} Generate or review them from Reports.
-                    </p>
-                    <button class="btn outline" data-page="Reports">Open Reports</button>
-                ` : ''}
-            </section>
-        </div>
+        <section class="card" style="margin-bottom:14px">
+            <div class="topline">
+                <h2>Needs your approval</h2>
+            </div>
+            ${approvalRows || '<div class="empty">No pending approvals.</div>'}
+            <p class="subtle">
+                Join requests, rent payments and shared bill payments awaiting your review.
+            </p>
+        </section>
 
         <div class="grid two" style="margin-top:14px">
             <section class="card">
@@ -2478,10 +2397,8 @@ function downloadMonthlyReport(reportType, month) {
         headers = [
             'Record type', 'Date', 'Student', 'Membership ID', 'Meal type',
             'Breakfast selected', 'Lunch selected', 'Dinner selected',
-            'Planned count', 'AI predicted count', 'Actual served count',
-            'AI range low', 'AI range high', 'AI model'
+            'Planned count', 'Actual served count'
         ];
-
         (mealPlans || [])
             .filter(plan => reportMonthKey(plan.plan_date) === month)
             .forEach(plan => rows.push([
@@ -2490,27 +2407,15 @@ function downloadMonthlyReport(reportType, month) {
                 Number(plan.breakfast) === 1 || plan.breakfast === true ? 'Yes' : 'No',
                 Number(plan.lunch) === 1 || plan.lunch === true ? 'Yes' : 'No',
                 Number(plan.dinner) === 1 || plan.dinner === true ? 'Yes' : 'No',
-                '', '', '', '', '', ''
+                '', ''
             ]));
-
-        (aiPredictions || [])
-            .filter(prediction => reportMonthKey(prediction.target_date) === month)
-            .forEach(prediction => rows.push([
-                'AI prediction', String(prediction.target_date || '').slice(0, 10),
-                '', '', prediction.meal_type || '', '', '', '',
-                prediction.planned_count ?? '', prediction.predicted_count ?? '',
-                '', prediction.range_low ?? '', prediction.range_high ?? '',
-                prediction.model_label || ''
-            ]));
-
         (actualMealRecords || [])
             .filter(record => reportMonthKey(record.meal_date) === month)
             .forEach(record => rows.push([
                 'Actual meals served', String(record.meal_date || '').slice(0, 10),
                 '', '', record.meal_type || '', '', '', '',
-                record.planned_count ?? '', '', record.actual_count ?? '', '', '', ''
+                record.planned_count ?? '', record.actual_count ?? ''
             ]));
-
         rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
     }
 
@@ -2564,204 +2469,90 @@ function downloadMonthlyReport(reportType, month) {
         ' report for ' + month + ' downloaded.');
 }
 
+async function downloadMealFinanceReport(month) {
+    const result = await window.smartMessApi.request(
+        '/meal-finance-report?month=' + encodeURIComponent(month)
+    );
+    const rows = [];
+    (result.transactions || []).forEach(transaction => {
+        const type = String(transaction.transaction_type || '')
+            .replace(/_/g, ' ')
+            .replace(/\b[a-z]/g, letter => letter.toUpperCase());
+        rows.push([
+            'Wallet transaction', transaction.transaction_id ?? '',
+            transaction.created_at || '', transaction.full_name || '',
+            transaction.login_id || '', transaction.room_label || '', type,
+            Number(transaction.amount || 0), Number(transaction.balance_after || 0),
+            Number(transaction.reserved_balance_after || 0), '', '', '',
+            transaction.note || ''
+        ]);
+    });
+    (result.food_expenses || []).forEach(expense => {
+        rows.push([
+            'Food purchase', expense.id ?? '', expense.purchase_date || '',
+            '', '', '', '', Number(expense.amount || 0), '', '',
+            expense.merchant || '', expense.items_text || '',
+            expense.receipt_filename || '', ''
+        ]);
+    });
+    rows.sort((a, b) => String(a[2]).localeCompare(String(b[2])));
+    if (!rows.length) {
+        notice('No Meal Finance records were found for ' + month + '.');
+        return;
+    }
+    downloadCsvFile(
+        'smartmess-meal-finance-report-' + month + '.csv',
+        [
+            'Record type', 'Record ID', 'Date', 'Student', 'Login ID', 'Room',
+            'Transaction type', 'Amount (BDT)', 'Wallet balance after (BDT)',
+            'Reserved balance after (BDT)', 'Shop', 'Items', 'Receipt filename', 'Note'
+        ],
+        rows
+    );
+    notice('Meal Finance report for ' + month + ' downloaded.');
+}
+
+async function downloadMessFinanceReport(month) {
+    const result = await window.smartMessApi.request(
+        '/mess-finance?month=' + encodeURIComponent(month)
+    );
+    const summary = (result.history || []).find(item => item.month === month);
+    if (!summary) {
+        notice('No Mess Finance summary was found for ' + month + '.');
+        return;
+    }
+    downloadCsvFile(
+        'smartmess-mess-finance-report-' + month + '.csv',
+        [
+            'Report month', 'Rent collected (approved) (BDT)',
+            'Shared bills recorded (BDT)', 'Shared bills collected (approved) (BDT)',
+            'Meal charges collected (BDT)', 'Confirmed meals charged',
+            'Food purchase costs (BDT)', 'Food purchase receipts'
+        ],
+        [[
+            month,
+            Number(summary.rent_collected || 0),
+            Number(summary.shared_bills_total || 0),
+            Number(summary.shared_bills_collected || 0),
+            Number(summary.meal_charges_collected || 0),
+            Number(summary.served_meals || 0),
+            Number(summary.meal_food_costs || 0),
+            Number(summary.meal_food_receipts || 0)
+        ]]
+    );
+    notice('Mess Finance report for ' + month + ' downloaded.');
+}
+
 function reports() {
-    // Predictions for the selected date.
-    const predictionsForDate = (aiPredictions || []).filter(
-        item => String(item.target_date).startsWith(forecastDate)
-    );
-
-    // Match actual meal records with their AI predictions.
-    const completedForecasts = (actualMealRecords || [])
-        .flatMap(record => {
-            if (
-                record.actual_count === null ||
-                record.actual_count === undefined
-            ) {
-                return [];
-            }
-
-            const mealDate = String(record.meal_date).slice(0, 10);
-
-            const prediction = (aiPredictions || []).find(
-                item =>
-                    String(item.target_date).slice(0, 10) === mealDate &&
-                    item.meal_type === record.meal_type
-            );
-
-            if (!prediction) {
-                return [];
-            }
-
-            return [{
-                meal_date: mealDate,
-                meal_type: record.meal_type,
-                predicted_count: Number(prediction.predicted_count),
-                actual_count: Number(record.actual_count)
-            }];
-        })
-        .filter(item =>
-            Number.isFinite(item.predicted_count) &&
-            Number.isFinite(item.actual_count)
-        )
-        .sort((a, b) => b.meal_date.localeCompare(a.meal_date));
-
-    // Calculate accuracy metrics.
-    const absoluteErrorTotal = completedForecasts.reduce(
-        (sum, item) =>
-            sum + Math.abs(item.predicted_count - item.actual_count),
-        0
-    );
-
-    const actualTotal = completedForecasts.reduce(
-        (sum, item) => sum + item.actual_count,
-        0
-    );
-
-    const meanAbsoluteError = completedForecasts.length
-        ? absoluteErrorTotal / completedForecasts.length
-        : null;
-
-    // Accuracy = 1 - weighted absolute percentage error.
-    const forecastAccuracy =
-        completedForecasts.length > 0 && actualTotal > 0
-            ? (1 - absoluteErrorTotal / actualTotal) * 100
-            : null;
-
-    const accuracyLabel = forecastAccuracy === null
-        ? '—'
-        : `${forecastAccuracy.toFixed(1)}%`;
-
-    const maeLabel = meanAbsoluteError === null
-        ? '—'
-        : `${meanAbsoluteError.toFixed(1)} meals`;
-
-    // Create historical comparison rows.
-    const historicalComparisonRows = renderLimitedTableRows(
-        completedForecasts,
-        'ai-prediction-performance-history',
-        item => {
-            const difference = item.predicted_count - item.actual_count;
-            return `
-                <tr>
-                    <td>${esc(item.meal_date)}</td>
-                    <td>${esc(
-                        item.meal_type.charAt(0).toUpperCase() +
-                        item.meal_type.slice(1)
-                    )}</td>
-                    <td>${item.predicted_count}</td>
-                    <td>${item.actual_count}</td>
-                    <td>${difference > 0 ? '+' : ''}${difference}</td>
-                </tr>
-            `;
-        },
-        5,
-        '<tr><td colspan="5" style="text-align:center">No completed prediction comparisons yet.</td></tr>'
-    );
-
-    // Build the actual prediction comparison rows.
-    const forecastRows = predictionsForDate.length
-        ? predictionsForDate.map(item => {
-            const mealType = String(item.meal_type || '');
-
-            const actualRecord = actualMealRecords.find(
-                record =>
-                    String(record.meal_date).startsWith(forecastDate) &&
-                    record.meal_type === mealType
-            );
-
-            const actualCount =
-                actualRecord &&
-                actualRecord.actual_count !== null &&
-                actualRecord.actual_count !== undefined
-                    ? Number(actualRecord.actual_count)
-                    : null;
-
-            const predicted = Number(item.predicted_count);
-
-            const difference = actualCount === null
-                ? '—'
-                : `${actualCount - predicted > 0 ? '+' : ''}${actualCount - predicted}`;
-
-            return `
-                <tr>
-                    <td>
-                        <strong>
-                            ${esc(mealType.charAt(0).toUpperCase() + mealType.slice(1))}
-                        </strong>
-                    </td>
-
-                    <td>${Number(item.planned_count)}</td>
-
-                    <td>
-                        <strong>${predicted}</strong>
-                        <div class="subtle">
-                            Range: ${Number(item.range_low)}–${Number(item.range_high)}
-                        </div>
-                    </td>
-
-                    <td>
-                        ${actualCount === null ? 'Not recorded' : actualCount}
-                    </td>
-
-                    <td>${difference}</td>
-
-                    <td>
-                        <small>${esc(item.model_label)}</small>
-                    </td>
-
-                    <td>
-                        <form
-                            class="actualMealForm"
-                            data-meal-date="${esc(forecastDate)}"
-                            data-meal-type="${esc(mealType)}"
-                            style="display:flex;gap:6px;min-width:150px"
-                        >
-                            <input
-                                type="hidden"
-                                name="planned_count"
-                                value="${Number(item.planned_count)}"
-                            >
-
-                            <input
-                                type="number"
-                                name="actual_count"
-                                min="0"
-                                max="${state.activeMembers}"
-                                required
-                                value="${actualCount === null ? '' : actualCount}"
-                                placeholder="Count"
-                                style="width:85px"
-                            >
-
-                            <button class="btn small">
-                                Save
-                            </button>
-                        </form>
-                    </td>
-                </tr>
-            `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="7" style="text-align:center;padding:20px">
-                    No predictions generated for this date.
-                    Select a date and generate AI predictions.
-                </td>
-            </tr>
-        `;
-
-    return shell(
-        'Reports & analytics',
-        `
-        <div class="actions" style="margin-bottom:14px">
-            <button class="btn outline"
-                data-page="Kitchen monitor">
-                Open kitchen monitor (read-only)
-            </button>
-
-
-        </div>
-
+    const reportTypes = [
+        ['Rent report', 'Student rent settings, payment history and approval status.', 'Rent report'],
+        ['Expense report', 'Shared bills, member shares and bill payments.', 'Expense report'],
+        ['Meal report', 'Student meal selections and actual meals served.', 'Meal report'],
+        ['Entry / exit report', 'Gate events and manager correction history.', 'Entry / exit report'],
+        ['Meal Finance report', 'Student wallet transactions and receipt-based food purchases.', 'Meal Finance'],
+        ['Mess Finance report', 'Monthly totals for rent, shared bills, meal charges and food costs.', 'Mess Finance']
+    ];
+    return shell('Reports', `
         <section class="card" style="margin-bottom:14px">
             <div class="actions" style="align-items:end;gap:14px">
                 <div class="field" style="margin:0;min-width:190px">
@@ -2774,404 +2565,23 @@ function reports() {
                     >
                 </div>
                 <p class="subtle" style="margin:0">
-                    Select a month, then download the Rent, Expense, Meal or Entry / exit CSV report for that month.
+                    Select a month, then download the CSV report you need.
                 </p>
             </div>
         </section>
-
-        <!-- AI meal prediction section -->
-        <section class="card" style="margin-bottom:14px">
-
-            <h2>AI Meal Prediction & Forecast</h2>
-
-            <p class="subtle">
-                Generate breakfast, lunch and dinner demand predictions
-                using student meal plans and historical actual counts.
-            </p>
-
-            <form
-                id="predictionForm"
-                class="actions"
-                style="margin-top:15px;align-items:end"
-            >
-                <div class="field">
-                    <label>Forecast date</label>
-
-                    <input
-                        type="date"
-                        name="target_date"
-                        value="${esc(forecastDate)}"
-                        required
-                    >
-                </div>
-
-                <button class="btn" type="submit">
-                    Generate AI Predictions
-                </button>
-            </form>
-
-            <div style="margin-top:20px">
-                <h3>
-                    Forecast results · ${esc(forecastDate)}
-                </h3>
-
-                <div class="table-wrap">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Meal</th>
-                                <th>Planned</th>
-                                <th>AI prediction</th>
-                                <th>Actual served</th>
-                                <th>Difference</th>
-                                <th>AI model</th>
-                                <th>Record actual</th>
-                            </tr>
-                        </thead>
-
-                        <tbody>
-                            ${forecastRows}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <p class="subtle">
-                Predictions are estimates for decision support.
-                Record actual meals after serving to evaluate performance.
-            </p>
-
-        </section>
-
-        <!-- AI prediction accuracy section -->
-        <section class="card" style="margin-bottom:14px">
-
-            <h2>AI Prediction Performance</h2>
-
-            <p class="subtle">
-                Historical comparison between AI predictions and actual meals served.
-            </p>
-
-            <div class="grid three" style="margin-top:18px">
-
-                <div class="card">
-                    <div class="stat-label">
-                        Forecast accuracy (1 − WAPE)
-                    </div>
-
-                    <div class="stat-value">
-                        ${accuracyLabel}
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="stat-label">
-                        Average error (MAE)
-                    </div>
-
-                    <div class="stat-value">
-                        ${maeLabel}
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="stat-label">
-                        Completed comparisons
-                    </div>
-
-                    <div class="stat-value">
-                        ${completedForecasts.length}
-                    </div>
-                </div>
-
-            </div>
-
-            <h3 style="margin-top:22px">
-                Historical Forecast vs Actual
-            </h3>
-
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Date</th>
-                            <th>Meal</th>
-                            <th>Predicted</th>
-                            <th>Actual</th>
-                            <th>Difference</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-                        ${historicalComparisonRows}
-                    </tbody>
-                </table>
-            </div>
-
-            <p class="subtle">
-                Difference = predicted count − actual count.
-                Positive means overestimated; negative means underestimated.
-                Only completed meals with both records are included.
-                Accuracy may be negative when total prediction error exceeds
-                actual meals served.
-            </p>
-
-        </section>
-
         <div class="grid three">
-
-            ${[
-                ['Rent report', 'Dues, payments and history by student.'],
-                ['Expense report', "Shared bills and each member's share."],
-                ['Meal report', 'Meals planned, served and actual counts.']
-            ].map(([title, description]) => `
-                <div class="card">
+            ${reportTypes.map(([title, description, action]) => `
+                <section class="card">
                     <h3>${title}</h3>
                     <p class="subtle">${description}</p>
-
-                    ${button(
-                        'Export CSV',
-                        `export-${title}`,
-                        'outline'
-                    )}
-                </div>
+                    ${button('Download CSV', `export-${action}`, 'outline')}
+                </section>
             `).join('')}
-
         </div>
-
-        <section class="card" style="margin-top:14px">
-            <h2>Entry / exit report</h2>
-            <p class="subtle">
-                Movement records with corrections.
-            </p>
-
-            ${button('Export CSV', 'export-movement', 'outline')}
-        </section>
-        `
-    );
+    `);
 }
 
-function kitchen() {
-    // Get today's date.
-    const today = getLocalDateString();
-
-    // Calculate tomorrow's date.
-    const tomorrowDate = new Date();
-    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-
-    const tomorrow = getLocalDateString(tomorrowDate);
-
-    const mealTypes = [
-        { key: 'breakfast', label: 'Breakfast' },
-        { key: 'lunch', label: 'Lunch' },
-        { key: 'dinner', label: 'Dinner' }
-    ];
-
-    function formatDate(date) {
-        return new Date(`${date}T00:00:00`).toLocaleDateString(
-            'en-GB',
-            {
-                weekday: 'long',
-                day: '2-digit',
-                month: 'short',
-                year: 'numeric'
-            }
-        );
-    }
-
-    // Create the meal cards for one date.
-    function renderDay(date, heading) {
-        const dayMenu = (savedMenus || []).find(
-            item => String(item.menu_date).slice(0, 10) === date
-        );
-
-        const mealCards = mealTypes.map(meal => {
-            // Count active students who selected this meal.
-            const planned = (mealPlans || [])
-                .filter(plan =>
-                    String(plan.plan_date).slice(0, 10) === date
-                )
-                .reduce(
-                    (sum, plan) =>
-                        sum + (Number(plan[meal.key]) === 1 ? 1 : 0),
-                    0
-                );
-
-            // Find the saved AI prediction.
-            const prediction = (aiPredictions || []).find(
-                item =>
-                    String(item.target_date).slice(0, 10) === date &&
-                    item.meal_type === meal.key
-            );
-
-            const predicted = prediction
-                ? Number(prediction.predicted_count)
-                : null;
-
-            // Find the recorded actual meal count.
-            const actualRecord = (actualMealRecords || []).find(
-                record =>
-                    String(record.meal_date).slice(0, 10) === date &&
-                    record.meal_type === meal.key
-            );
-
-            const actual =
-                actualRecord &&
-                actualRecord.actual_count !== null &&
-                actualRecord.actual_count !== undefined
-                    ? Number(actualRecord.actual_count)
-                    : null;
-
-            // Calculate the actual minus predicted difference.
-            const difference =
-                actual !== null && predicted !== null
-                    ? actual - predicted
-                    : null;
-
-            const differenceText =
-                difference === null
-                    ? '—'
-                    : `${difference > 0 ? '+' : ''}${difference}`;
-
-            const rangeText = prediction
-                ? `${prediction.range_low}–${prediction.range_high}`
-                : 'Not generated';
-
-            // Read the published menu.
-            const menuText =
-                dayMenu && dayMenu[meal.key]
-                    ? String(dayMenu[meal.key]).trim()
-                    : '';
-
-            // Prepare a simple demand bar.
-            const barCount = predicted !== null ? predicted : planned;
-
-            const barWidth = Math.min(
-                100,
-                Math.round(
-                    (barCount / Math.max(state.activeMembers, 1)) * 100
-                )
-            );
-
-            return `
-                <div class="forecast-item">
-
-                    <div class="stat-label">
-                        ${meal.label}
-                    </div>
-
-                    <div class="forecast-number">
-                        ${predicted === null ? '—' : predicted}
-                    </div>
-
-                    <div class="forecast-range">
-                        AI range: ${esc(rangeText)}
-                    </div>
-
-                    <div class="bar">
-                        <span style="width:${barWidth}%"></span>
-                    </div>
-
-                    <small>
-                        Student plans: ${planned} / ${state.activeMembers}
-                    </small>
-
-                    <small>
-                        Actual served:
-                        ${actual === null ? 'Not recorded' : actual}
-                    </small>
-
-                    <small>
-                        Actual − predicted: ${differenceText}
-                    </small>
-
-                    <div style="margin-top:12px">
-                        <strong>Menu</strong>
-
-                        <p class="subtle">
-                            ${esc(menuText || 'Menu not published yet')}
-                        </p>
-                    </div>
-
-                    <div style="margin-top:8px">
-                        ${
-                            prediction
-                                ? pill('AI prediction available')
-                                : pill('No prediction yet', 'amber')
-                        }
-                    </div>
-
-                </div>
-            `;
-        }).join('');
-
-        return `
-            <section class="card" style="margin-bottom:16px">
-
-                <div class="topline">
-                    <div>
-                        <h2>${heading}</h2>
-                        <p class="subtle">
-                            ${esc(formatDate(date))}
-                        </p>
-                    </div>
-
-                    ${pill(
-                        heading === 'Today' ? 'Current day' : 'Next day'
-                    )}
-                </div>
-
-                <div class="forecast">
-                    ${mealCards}
-                </div>
-
-            </section>
-        `;
-    }
-
-    return `
-        <main class="kitchen">
-
-            <div class="topline">
-                <div>
-                    <div class="subtle">
-                        SmartMess AI · ${esc(state.mess)}
-                    </div>
-
-                    <h1>Kitchen Monitor</h1>
-
-                    <p class="subtle">
-                        Live meal demand and preparation information.
-                    </p>
-                </div>
-
-                <div class="actions">
-
-
-                    <button
-                        class="btn outline"
-                        data-page="Reports"
-                    >
-                        Back to Reports
-                    </button>
-                </div>
-            </div>
-
-            ${renderDay(today, 'Today')}
-
-            ${renderDay(tomorrow, 'Tomorrow')}
-
-            <p class="subtle">
-                Read-only kitchen view. Meal plans, AI predictions,
-                published menus and actual meal counts are loaded
-                from the SmartMess AI database.
-                Contact the manager to make changes.
-            </p>
-
-        </main>
-    `;
-}
-function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Mess Finance':messFinance,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Mess Finance':messFinance,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
@@ -3225,7 +2635,6 @@ async function loadManagerData() {
         menuResult,
         mealPlanResult,
         reportResult,
-        predictionResult,
         mealRecordResult,
         gateEventResult,
         gateAuditResult,
@@ -3259,8 +2668,6 @@ async function loadManagerData() {
         window.smartMessApi.request('/meal-plans'),
 
         window.smartMessApi.request('/reports'),
-
-        window.smartMessApi.request('/predictions'),
 
         window.smartMessApi.request('/meal-records'),
 
@@ -3436,9 +2843,6 @@ async function loadManagerData() {
     // Student meal ratings and comments from the database.
     mealRatings = sortNewestFirst(reportResult.ratings || [], ['created_at', 'meal_date']);
 
-    // AI predictions from the database.
-    aiPredictions = sortNewestFirst(predictionResult.predictions || [], ['generated_at', 'created_at', 'target_date']);
-
     // Actual meals served.
     actualMealRecords = mealRecordResult.records || [];
 
@@ -3546,14 +2950,6 @@ async function loadManagerData() {
         );
     });
 
-    (predictionResult.predictions || []).forEach(item => {
-        addActivity(
-            item.generated_at || item.created_at,
-            'AI meal prediction generated',
-            `${String(item.meal_type || 'Meal')} · ${String(item.target_date || '').slice(0, 10)}`
-        );
-    });
-
     recentActivities = activityItems
         .sort((a, b) => b.date.getTime() - a.date.getTime());
 
@@ -3635,7 +3031,6 @@ async function loadManagerMess() {
         savedMenus = [];
         mealPlans = [];
         mealRatings = [];
-        aiPredictions = [];
         actualMealRecords = [];
         gateRecords = [];
         gateAuditLogs = [];
@@ -3756,10 +3151,20 @@ const exportActions = {
      'export-Rent report': 'rent',
      'export-Expense report': 'expense',
      'export-Meal report': 'meal',
-     'export-movement': 'movement'
+     'export-Entry / exit report': 'movement'
  };
  if (Object.prototype.hasOwnProperty.call(exportActions, action)) {
      downloadMonthlyReport(exportActions[action], reportMonth);
+     return;
+ }
+ if (action === 'export-Meal Finance') {
+     try { await downloadMealFinanceReport(reportMonth); }
+     catch (error) { notice('Could not download Meal Finance report: ' + error.message); }
+     return;
+ }
+ if (action === 'export-Mess Finance') {
+     try { await downloadMessFinanceReport(reportMonth); }
+     catch (error) { notice('Could not download Mess Finance report: ' + error.message); }
      return;
  }
  if (action === 'retry-session') {
@@ -4315,85 +3720,6 @@ app.addEventListener('submit', async e => {
       }
 
       return;
-  }
-
-  // Generate predictions using the Python AI service.
-  if (form.id === 'predictionForm') {
-    try {
-      const targetDate = data.target_date;
-
-      const result = await window.smartMessApi.request(
-        '/predictions/generate',
-        {
-          method: 'POST',
-          body: {
-            target_date: targetDate
-          }
-        }
-      );
-
-      forecastDate = targetDate;
-
-      await loadManagerData();
-      render();
-
-      const summary = (result.predictions || [])
-        .map(item =>
-          `${item.meal_type}: ${item.predicted_count}`
-        )
-        .join(', ');
-
-      notice(
-        `AI predictions generated successfully! ${summary}`
-      );
-
-    } catch (error) {
-      notice('Could not generate predictions: ' + error.message);
-    }
-
-    return;
-  }
-
-  // Save actual meal count.
-  if (form.classList.contains('actualMealForm')) {
-    const actualCount = Number(data.actual_count);
-
-    if (!Number.isInteger(actualCount) || actualCount < 0) {
-      notice('Please enter a valid actual meal count.');
-      return;
-    }
-
-    try {
-      const mealDate = form.dataset.mealDate;
-      const mealType = form.dataset.mealType;
-
-      await window.smartMessApi.request(
-        '/meal-records/actual',
-        {
-          method: 'POST',
-          body: {
-            meal_date: mealDate,
-            meal_type: mealType,
-            planned_count: Number(data.planned_count),
-            actual_count: actualCount
-          }
-        }
-      );
-
-      forecastDate = mealDate;
-
-      await loadManagerData();
-      render();
-
-      notice(
-        `${mealType} actual meal count saved successfully!`
-      );
-
-    } catch (error) {
-      notice('Could not save actual meal count: ' + error.message);
-    }
-
-    return;
   }
 
   // MANAGER LOGIN
