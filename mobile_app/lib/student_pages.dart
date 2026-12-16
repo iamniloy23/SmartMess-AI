@@ -1469,6 +1469,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
   List<Map<String, dynamic>> plans = [];
   Map<String, dynamic> wallet = {};
   List<Map<String, dynamic>> walletTransactions = [];
+  List<Map<String, dynamic>> walletTopupRequests = [];
   Map<String, double> mealPrices = {
     'breakfast': 30,
     'lunch': 50,
@@ -1629,6 +1630,10 @@ class _MealPlanPageState extends State<MealPlanPage> {
       final loadedTransactions = (walletResult['transactions'] as List? ?? [])
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
+      final loadedTopupRequests =
+          (walletResult['topup_requests'] as List? ?? [])
+              .map((item) => Map<String, dynamic>.from(item as Map))
+              .toList();
 
       final loadedPrices = <String, double>{
         'breakfast': 30,
@@ -1649,6 +1654,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
         plans = loadedPlans;
         wallet = loadedWallet;
         walletTransactions = loadedTransactions;
+        walletTopupRequests = loadedTopupRequests;
         mealPrices = loadedPrices;
 
         plans.sort(
@@ -1757,6 +1763,205 @@ class _MealPlanPageState extends State<MealPlanPage> {
     }
   }
 
+  Future<void> _requestWalletTopup() async {
+    final amountController = TextEditingController();
+    final transactionController = TextEditingController();
+    final noteController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    var paymentMethod = 'bkash';
+    var submitting = false;
+    var dialogError = '';
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              title: const Text('Request wallet top-up'),
+              content: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Submit your payment details. Your balance will '
+                        'increase only after the manager verifies the payment.',
+                        style: TextStyle(color: smMuted),
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: amountController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Amount (৳)',
+                          hintText: 'Example: 500',
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (value) {
+                          final amount = double.tryParse(value?.trim() ?? '');
+                          if (amount == null ||
+                              !amount.isFinite ||
+                              amount < 0.01 ||
+                              amount > 1000000) {
+                            return 'Enter an amount between ৳0.01 and ৳1,000,000.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        value: paymentMethod,
+                        decoration: const InputDecoration(
+                          labelText: 'Payment method',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'bkash',
+                            child: Text('bKash'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'nagad',
+                            child: Text('Nagad'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'cash',
+                            child: Text('Cash'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'other',
+                            child: Text('Other'),
+                          ),
+                        ],
+                        onChanged: submitting
+                            ? null
+                            : (value) {
+                                if (value == null) return;
+                                setDialogState(() {
+                                  paymentMethod = value;
+                                });
+                              },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: transactionController,
+                        decoration: InputDecoration(
+                          labelText: 'Transaction ID / reference',
+                          hintText: paymentMethod == 'cash'
+                              ? 'Optional for cash'
+                              : 'Enter the payment reference',
+                          border: const OutlineInputBorder(),
+                        ),
+                        validator: (value) {
+                          final reference = value?.trim() ?? '';
+                          if (paymentMethod == 'bkash' ||
+                              paymentMethod == 'nagad') {
+                            if (reference.isEmpty) {
+                              return 'Transaction ID is required for this method.';
+                            }
+                          }
+                          if (reference.length > 100) {
+                            return 'Use 100 characters or fewer.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: noteController,
+                        maxLength: 255,
+                        decoration: const InputDecoration(
+                          labelText: 'Note (optional)',
+                          hintText: 'For example, sender name or last digits',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      if (dialogError.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          dialogError,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: submitting
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          setDialogState(() {
+                            submitting = true;
+                            dialogError = '';
+                          });
+                          try {
+                            await smartMessApi.post(
+                              '/meal-wallet/top-up-requests',
+                              {
+                                'amount': double.parse(
+                                  amountController.text.trim(),
+                                ),
+                                'payment_method': paymentMethod,
+                                'transaction_id':
+                                    transactionController.text.trim(),
+                                'student_note': noteController.text.trim(),
+                              },
+                            );
+                            if (!mounted) return;
+                            Navigator.of(dialogContext).pop();
+                            await _loadPlans(showLoading: false);
+                            if (mounted) {
+                              _message(
+                                'Top-up request submitted. Your wallet will '
+                                'be credited after manager approval.',
+                              );
+                            }
+                          } catch (error) {
+                            if (!dialogContext.mounted) return;
+                            setDialogState(() {
+                              submitting = false;
+                              dialogError =
+                                  'Could not submit request: $error';
+                            });
+                          }
+                        },
+                  child: submitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Submit request'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    amountController.dispose();
+    transactionController.dispose();
+    noteController.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (loading) {
@@ -1806,48 +2011,166 @@ class _MealPlanPageState extends State<MealPlanPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(18),
         children: [
-          InfoCard(
-            color: const Color(0xFFEAF5EE),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Meal wallet',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Available balance'),
-                    Text(
-                      _money(wallet['available_balance']),
-                      style: const TextStyle(
-                        color: smGreen,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 20,
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _requestWalletTopup,
+            child: InfoCard(
+              color: const Color(0xFFEAF5EE),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Meal wallet',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
+                        ),
                       ),
+                      const Icon(Icons.add_card, color: smGreen),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Available balance'),
+                      Text(
+                        _money(wallet['available_balance']),
+                        style: const TextStyle(
+                          color: smGreen,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 20,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Total balance',
+                        style: TextStyle(color: smMuted),
+                      ),
+                      Text(_money(wallet['balance'])),
+                    ],
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Reserved for upcoming meals',
+                        style: TextStyle(color: smMuted),
+                      ),
+                      Text(_money(wallet['reserved_balance'])),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Tap here to request a top-up',
+                    style: TextStyle(
+                      color: smGreen,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Total balance', style: TextStyle(color: smMuted)),
-                    Text(_money(wallet['balance'])),
-                  ],
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Reserved for upcoming meals', style: TextStyle(color: smMuted)),
-                    Text(_money(wallet['reserved_balance'])),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
+          if (walletTopupRequests.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            InfoCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Top-up request history',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  ...walletTopupRequests.take(5).map((request) {
+                    final status =
+                        request['status']?.toString().toLowerCase() ??
+                            'pending';
+                    final amount = _money(request['amount']);
+                    final method =
+                        request['payment_method']?.toString() ?? '';
+                    final requestDate =
+                        request['created_at']?.toString() ?? '';
+                    final dateLabel = requestDate.length >= 10
+                        ? requestDate.substring(0, 10)
+                        : requestDate;
+                    final statusLabel = status.isEmpty
+                        ? 'Pending'
+                        : status[0].toUpperCase() + status.substring(1);
+                    final reference =
+                        request['transaction_id']?.toString() ?? '';
+                    final reviewNote =
+                        request['review_note']?.toString() ?? '';
+
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '$amount · ${method.toUpperCase()}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  dateLabel,
+                                  style: const TextStyle(
+                                    color: smMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                if (reference.isNotEmpty)
+                                  Text(
+                                    'Reference: $reference',
+                                    style: const TextStyle(
+                                      color: smMuted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                if (reviewNote.isNotEmpty)
+                                  Text(
+                                    reviewNote,
+                                    style: const TextStyle(
+                                      color: smMuted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            statusLabel,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: status == 'approved'
+                                  ? smGreen
+                                  : status == 'rejected'
+                                      ? Colors.red
+                                      : const Color(0xFF9A6A16),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
 
           // Date selector
