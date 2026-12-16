@@ -3003,7 +3003,25 @@ try {
                        AND r.meal_type = "dinner" LIMIT 1) AS dinner_reservation_status,
                     (SELECT r.price FROM meal_reservations r
                      WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
-                       AND r.meal_type = "dinner" LIMIT 1) AS dinner_reserved_price
+                       AND r.meal_type = "dinner" LIMIT 1) AS dinner_reserved_price,
+                    (SELECT r.rating FROM ratings r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "breakfast" LIMIT 1) AS breakfast_rating,
+                    (SELECT r.comment FROM ratings r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "breakfast" LIMIT 1) AS breakfast_rating_comment,
+                    (SELECT r.rating FROM ratings r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "lunch" LIMIT 1) AS lunch_rating,
+                    (SELECT r.comment FROM ratings r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "lunch" LIMIT 1) AS lunch_rating_comment,
+                    (SELECT r.rating FROM ratings r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "dinner" LIMIT 1) AS dinner_rating,
+                    (SELECT r.comment FROM ratings r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "dinner" LIMIT 1) AS dinner_rating_comment
                  FROM meal_plans mp
                  WHERE mp.membership_id = ?
                  ORDER BY mp.plan_date DESC'
@@ -3631,6 +3649,57 @@ if (
 
         require_fields($data, ['meal_date', 'meal_type', 'rating']);
 
+        $timezone = new DateTimeZone('Asia/Dhaka');
+        $mealDateString = trim((string)$data['meal_date']);
+        $mealDate = DateTimeImmutable::createFromFormat(
+            '!Y-m-d',
+            $mealDateString,
+            $timezone
+        );
+        if (!$mealDate || $mealDate->format('Y-m-d') !== $mealDateString) {
+            json_response(['error' => 'Invalid meal date. Use YYYY-MM-DD.'], 422);
+        }
+
+        $mealType = (string)$data['meal_type'];
+        if (!in_array($mealType, ['breakfast', 'lunch', 'dinner'], true)) {
+            json_response(['error' => 'Invalid meal type.'], 422);
+        }
+
+        $ratingValue = filter_var($data['rating'], FILTER_VALIDATE_INT);
+        if ($ratingValue === false || $ratingValue < 1 || $ratingValue > 5) {
+            json_response(['error' => 'Rating must be a whole number from 1 to 5.'], 422);
+        }
+
+        $today = new DateTimeImmutable('today', $timezone);
+        if ($mealDate > $today) {
+            json_response(['error' => 'You cannot rate a future meal.'], 422);
+        }
+
+        $servedStmt = db()->prepare(
+            'SELECT id
+             FROM meal_reservations
+             WHERE membership_id = ?
+               AND meal_date = ?
+               AND meal_type = ?
+               AND status = "charged"
+             LIMIT 1'
+        );
+        $servedStmt->execute([
+            (int)$mm['id'],
+            $mealDateString,
+            $mealType
+        ]);
+
+        if (!$servedStmt->fetchColumn()) {
+            json_response([
+                'error' => 'You can only rate a meal after your manager confirms it was served.'
+            ], 409);
+        }
+
+        $comment = isset($data['comment'])
+            ? trim((string)$data['comment'])
+            : null;
+
         $stmt = db()->prepare(
             'INSERT INTO ratings
             (membership_id, meal_date, meal_type, rating, comment)
@@ -3641,11 +3710,11 @@ if (
         );
 
         $stmt->execute([
-            $mm['id'],
-            $data['meal_date'],
-            $data['meal_type'],
-            (int)$data['rating'],
-            $data['comment'] ?? null
+            (int)$mm['id'],
+            $mealDateString,
+            $mealType,
+            $ratingValue,
+            $comment === '' ? null : $comment
         ]);
 
         json_response(['ok' => true]);
