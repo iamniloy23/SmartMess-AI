@@ -56,6 +56,10 @@ const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 
 let mealPlans = [];
 let mealPrices = { breakfast: 30, lunch: 50, dinner: 40 };
 let mealWallets = [];
+let mealServingDate = getLocalDateString();
+let mealServingType = 'breakfast';
+let mealServingRoster = [];
+let mealServingConfirmation = null;
 let staffMembers = [];
 let mealRatings = [];
 let aiPredictions = [];
@@ -1089,6 +1093,56 @@ function meals() {
         '<tr><td colspan="4">No date-specific menus saved yet.</td></tr>'
     );
 
+    const reservedStudents = mealServingRoster.filter(item =>
+        String(item.status || '').toLowerCase() === 'reserved'
+    );
+    const servingRows = mealServingRoster.map(item => {
+        const status = String(item.status || '').toLowerCase();
+        const canSelect = status === 'reserved' && !mealServingConfirmation;
+        const checkbox = canSelect
+            ? `<input type="checkbox" name="served_members" value="${Number(item.membership_id)}" checked aria-label="Mark ${esc(item.full_name)} as served">`
+            : '—';
+        const statusLabel = status === 'charged'
+            ? pill('Charged', 'green')
+            : status === 'released'
+                ? pill('Not served · Released', 'yellow')
+                : pill('Reserved', 'blue');
+        return `
+            <tr>
+                <td>${checkbox}</td>
+                <td><strong>${esc(item.full_name)}</strong><div class="subtle">${esc(item.login_id || '')}</div></td>
+                <td>${esc(item.room_label || '—')}</td>
+                <td>${money(item.price || 0)}</td>
+                <td>${statusLabel}</td>
+            </tr>
+        `;
+    }).join('');
+
+    const servingConfirmed = Boolean(mealServingConfirmation);
+    const servingIsFuture = mealServingDate > getLocalDateString();
+    const servingStatus = servingConfirmed
+        ? `<div class="notice">Serving confirmed. ${Number(mealServingConfirmation.served_count || 0)} student(s) marked served. This meal cannot be confirmed again.</div>`
+        : servingIsFuture
+            ? '<p class="subtle">Serving can be confirmed on or after the selected meal date.</p>'
+            : reservedStudents.length
+                ? `
+                    <form id="mealServingConfirmForm">
+                        <input type="hidden" name="meal_date" value="${esc(mealServingDate)}">
+                        <input type="hidden" name="meal_type" value="${esc(mealServingType)}">
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr><th>Served?</th><th>Student</th><th>Room</th><th>Reserved charge</th><th>Status</th></tr>
+                                </thead>
+                                <tbody>${servingRows}</tbody>
+                            </table>
+                        </div>
+                        <p class="subtle">All reserved students are checked by default. Uncheck anyone who did not receive this meal. Their reserved amount will be released instead of charged.</p>
+                        <button class="btn" type="submit">Confirm meal servings and deduct charges</button>
+                    </form>
+                `
+                : `<p class="subtle">${mealServingRoster.length ? 'There are no pending reserved students for this meal.' : 'No meal reservations loaded yet. Select a date and meal, then load the student list.'}</p>`;
+
     return shell('Meals & menu', `
         <div class="grid stats">
             <div class="card">
@@ -1178,6 +1232,27 @@ function meals() {
                     </div>
                 </div>
             </div>
+        </section>
+
+        <section class="card" style="margin-top:14px">
+            <h2>Confirm meals served</h2>
+            <p class="subtle">Load a meal's prepaid student reservations after serving. Keep checked only the students who actually received the meal. Students who did not eat will have their reserved amount released.</p>
+            <form id="mealServingLookupForm" class="actions" style="align-items:end">
+                <div class="field">
+                    <label>Meal date</label>
+                    <input type="date" name="meal_date" value="${esc(mealServingDate)}" required>
+                </div>
+                <div class="field">
+                    <label>Meal type</label>
+                    <select name="meal_type">
+                        ${[['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner']].map(([value,label]) =>
+                            `<option value="${value}" ${mealServingType === value ? 'selected' : ''}>${label}</option>`
+                        ).join('')}
+                    </select>
+                </div>
+                <button class="btn outline" type="submit">Load students</button>
+            </form>
+            ${mealServingConfirmation ? servingStatus : mealServingRoster.length ? servingStatus : servingStatus}
         </section>
     `);
 }
