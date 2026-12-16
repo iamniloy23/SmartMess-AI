@@ -529,7 +529,7 @@ function dashboard() {
                 <small class="subtle">${esc(timeLabel)}</small>
             </div>
         `;
-        }, 15)
+        })
         : '<div class="empty">No recent database activity has been recorded yet.</div>';
 
     return shell(
