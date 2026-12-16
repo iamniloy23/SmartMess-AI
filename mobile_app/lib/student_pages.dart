@@ -1586,6 +1586,14 @@ class _MealPlanPageState extends State<MealPlanPage> {
     dinner = _toBool(plan?['dinner']);
   }
 
+  bool get _hasUnreservedSelections {
+    final plan = selectedPlan;
+    if (plan == null) return false;
+    return (breakfast && plan['breakfast_reservation_status'] != 'reserved') ||
+        (lunch && plan['lunch_reservation_status'] != 'reserved') ||
+        (dinner && plan['dinner_reservation_status'] != 'reserved');
+  }
+
   Future<void> _loadPlans({bool showLoading = true}) async {
     if (showLoading) {
       setState(() {
@@ -1878,6 +1886,18 @@ class _MealPlanPageState extends State<MealPlanPage> {
               ),
             ),
           ),
+
+          if (_hasUnreservedSelections) ...[
+            const SizedBox(height: 12),
+            InfoCard(
+              color: const Color(0xFFFFF1D9),
+              child: const Text(
+                'One or more saved choices do not have wallet funds reserved yet. '
+                'Save this meal plan again to reserve the required amount.',
+                style: TextStyle(color: Color(0xFF755221)),
+              ),
+            ),
+          ],
 
           const SizedBox(height: 16),
 
