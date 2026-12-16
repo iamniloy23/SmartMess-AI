@@ -2005,6 +2005,11 @@ try {
             json_response(['error' => 'Receipt image data is invalid or larger than 5 MB.'], 422);
         }
 
+        $aiServiceToken = trim((string)(getenv('AI_SERVICE_TOKEN') ?: ''));
+        if ($aiServiceToken === '') {
+            json_response(['error' => 'Receipt scanner connection is not configured. Set AI_SERVICE_TOKEN on both Railway services.'], 503);
+        }
+
         $aiBaseUrl = rtrim(
             getenv('AI_SERVICE_URL') ?: 'http://127.0.0.1:8001',
             '/'
@@ -2021,7 +2026,8 @@ try {
             ]),
             CURLOPT_HTTPHEADER => [
                 'Content-Type: application/json',
-                'Accept: application/json'
+                'Accept: application/json',
+                'Authorization: Bearer ' . $aiServiceToken
             ],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 10,
