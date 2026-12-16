@@ -57,6 +57,9 @@ let mealPlans = [];
 let mealPrices = { breakfast: 30, lunch: 50, dinner: 40 };
 let mealWallets = [];
 let mealWalletTopupRequests = [];
+let mealFoodExpenses = [];
+let receiptScanDraft = null;
+let receiptScanPreviewUrl = '';
 let messFinanceData = { month: getLocalDateString().slice(0, 7), history: [] };
 let mealServingDate = getLocalDateString();
 let mealServingType = 'breakfast';
@@ -129,6 +132,7 @@ const pages=[
     'Shared bills',
     'Meals & menu',
     'Meal Finance',
+    'AI Receipt Scanner',
     'Mess Finance',
     'Cleaning',
     'Entry / exit',
@@ -1046,6 +1050,107 @@ function bills() {
     `);
 }
 
+
+function receiptScanner() {
+    const draft = receiptScanDraft;
+    const itemText = draft && Array.isArray(draft.items)
+        ? draft.items.map(item => {
+            const name = String(item.name || '').trim();
+            const amount = Number(item.amount);
+            return name ? `${name} — ${Number.isFinite(amount) ? money(amount) : 'amount not read'}` : '';
+        }).filter(Boolean).join('\n')
+        : '';
+    const reviewSection = draft ? `
+        <section class="card" style="margin-top:14px">
+            <div class="topline">
+                <div>
+                    <h2>Review extracted receipt details</h2>
+                    <p class="subtle">Check every value before saving. Correct any OCR mistakes.</p>
+                </div>
+                <span class="pill ${Number(draft.confidence || 0) >= 55 && draft.total_amount ? 'green' : 'amber'}">
+                    OCR confidence: ${Number(draft.confidence || 0)}%
+                </span>
+            </div>
+            ${receiptScanPreviewUrl ? `<img src="${receiptScanPreviewUrl}" alt="Uploaded receipt preview" style="display:block;max-width:100%;max-height:300px;object-fit:contain;border:1px solid #ddd;border-radius:10px;margin:10px 0">` : ''}
+            ${draft.needs_review ? '<p class="subtle">Some fields may not have been read clearly. Please review the date, shop and total carefully.</p>' : ''}
+            <form id="mealFoodExpenseForm">
+                <div class="grid two">
+                    <div class="field">
+                        <label>Purchase date</label>
+                        <input type="date" name="purchase_date" value="${esc(draft.purchase_date || getLocalDateString())}" required>
+                    </div>
+                    <div class="field">
+                        <label>Shop / merchant</label>
+                        <input type="text" name="merchant" maxlength="180" value="${esc(draft.merchant || '')}" placeholder="Enter shop name">
+                    </div>
+                    <div class="field">
+                        <label>Total food cost (৳)</label>
+                        <input type="number" name="amount" min="0.01" max="100000000" step="0.01" value="${draft.total_amount === null || draft.total_amount === undefined ? '' : esc(String(draft.total_amount))}" required>
+                    </div>
+                    <div class="field">
+                        <label>Receipt file</label>
+                        <input type="text" value="${esc(draft.receipt_filename || '')}" readonly>
+                    </div>
+                </div>
+                <div class="field">
+                    <label>Items and amounts (editable)</label>
+                    <textarea name="items_text" rows="5" maxlength="8000" placeholder="Example: Rice — ৳140&#10;Eggs — ৳150">${esc(itemText)}</textarea>
+                </div>
+                <textarea name="ocr_text" hidden>${esc(draft.raw_text || '')}</textarea>
+                <input type="hidden" name="receipt_filename" value="${esc(draft.receipt_filename || '')}">
+                <div class="actions">
+                    <button class="btn" type="submit">Confirm and save food cost</button>
+                    <button class="btn outline" type="button" data-action="receipt-scan-clear">Discard scan</button>
+                </div>
+            </form>
+            <details style="margin-top:12px">
+                <summary>View original OCR text</summary>
+                <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(draft.raw_text || 'No readable text was detected.')}</pre>
+            </details>
+        </section>
+    ` : '';
+
+    const historyRows = mealFoodExpenses.map(expense => `
+        <tr>
+            <td>${esc(expense.purchase_date || '—')}</td>
+            <td>${esc(expense.merchant || '—')}</td>
+            <td>${esc(String(expense.items_text || '—').slice(0, 220))}</td>
+            <td><strong>${money(expense.amount)}</strong></td>
+            <td>${esc(expense.receipt_filename || '—')}</td>
+        </tr>
+    `).join('');
+
+    return shell('AI Receipt Scanner', `
+        <section class="card">
+            <h2>Scan a food purchase receipt</h2>
+            <p class="subtle">
+                Upload or take a photo of a grocery or ingredient receipt. SmartMess uses OCR in English and Bengali
+                to suggest the shop, date, item details and total. Nothing is saved until you review and confirm it.
+            </p>
+            <form id="receiptScanForm">
+                <div class="field">
+                    <label>Receipt image (JPG, PNG or WEBP · max 5 MB)</label>
+                    <input type="file" name="receipt_image" accept="image/jpeg,image/png,image/webp" capture="environment" required>
+                </div>
+                <button class="btn" type="submit">Scan receipt with AI</button>
+            </form>
+        </section>
+
+        ${reviewSection}
+
+        <section class="card" style="margin-top:14px">
+            <h2>Saved food purchase receipts</h2>
+            <p class="subtle">These amounts are food costs for Meal Finance. They do not create student bill shares or change wallet balances.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Purchase date</th><th>Shop</th><th>Items</th><th>Food cost</th><th>Receipt filename</th></tr></thead>
+                    <tbody>${historyRows || '<tr><td colspan="5" class="empty">No food purchase receipts saved yet.</td></tr>'}</tbody>
+                </table>
+            </div>
+        </section>
+    `);
+}
+
 function messFinance() {
     const currentMonth = getLocalDateString().slice(0, 7);
     const history = Array.isArray(messFinanceData.history)
@@ -1057,7 +1162,9 @@ function messFinance() {
         shared_bills_total: 0,
         shared_bills_collected: 0,
         meal_charges_collected: 0,
-        served_meals: 0
+        served_meals: 0,
+        meal_food_costs: 0,
+        meal_food_receipts: 0
     };
     const [year, monthNumber] = currentMonth.split('-').map(Number);
     const previousMonth = new Date(year, monthNumber - 2, 1);
@@ -1079,7 +1186,8 @@ function messFinance() {
         rent_collected: 0,
         shared_bills_total: 0,
         shared_bills_collected: 0,
-        meal_charges_collected: 0
+        meal_charges_collected: 0,
+        meal_food_costs: 0
     };
 
     const historyRows = history.map(item => `
@@ -1089,6 +1197,7 @@ function messFinance() {
             <td>${money(item.shared_bills_total)}</td>
             <td>${money(item.shared_bills_collected)}</td>
             <td>${money(item.meal_charges_collected)}</td>
+            <td>${money(item.meal_food_costs || 0)}</td>
             <td>${Number(item.served_meals || 0)}</td>
         </tr>
     `).join('');
@@ -1123,6 +1232,11 @@ function messFinance() {
                 <div class="stat-value">${money(current.meal_charges_collected)}</div>
                 <div class="subtle">${Number(current.served_meals || 0)} confirmed meals charged to student wallets</div>
             </div>
+            <div class="card">
+                <div class="stat-label">Meal Finance · Food costs</div>
+                <div class="stat-value">${money(current.meal_food_costs || 0)}</div>
+                <div class="subtle">${Number(current.meal_food_receipts || 0)} scanned purchase receipts</div>
+            </div>
         </div>
 
         <section class="card" style="margin-top:14px">
@@ -1144,6 +1258,10 @@ function messFinance() {
                     <div class="stat-label">Meal charges collected</div>
                     <strong>${changeLabel(current.meal_charges_collected, previous.meal_charges_collected)}</strong>
                 </div>
+                <div>
+                    <div class="stat-label">Food purchase costs</div>
+                    <strong>${changeLabel(current.meal_food_costs || 0, previous.meal_food_costs || 0)}</strong>
+                </div>
             </div>
         </section>
 
@@ -1157,10 +1275,11 @@ function messFinance() {
                         <th>Shared bills recorded</th>
                         <th>Shared bills collected</th>
                         <th>Meal charges</th>
+                        <th>Food purchase costs</th>
                         <th>Meals served</th>
                     </tr>
                 </thead>
-                <tbody>${historyRows || '<tr><td colspan="6">No monthly finance records found.</td></tr>'}</tbody>
+                <tbody>${historyRows || '<tr><td colspan="7">No monthly finance records found.</td></tr>'}</tbody>
             </table></div>
         </section>
 
@@ -1534,6 +1653,22 @@ function mealFinance() {
         `).join('')
         : '<tr><td colspan="5" class="empty">No active students found.</td></tr>';
 
+    const currentMonth = getLocalDateString().slice(0, 7);
+    const currentFoodExpenses = mealFoodExpenses.filter(expense =>
+        String(expense.purchase_date || '').slice(0, 7) === currentMonth
+    );
+    const currentFoodTotal = currentFoodExpenses.reduce((sum, expense) =>
+        sum + Number(expense.amount || 0), 0
+    );
+    const foodExpenseRows = currentFoodExpenses.slice(0, 8).map(expense => `
+        <tr>
+            <td>${esc(expense.purchase_date || '—')}</td>
+            <td>${esc(expense.merchant || '—')}</td>
+            <td>${esc(String(expense.items_text || '—').slice(0, 180))}</td>
+            <td><strong>${money(expense.amount)}</strong></td>
+        </tr>
+    `).join('');
+
     return shell('Meal Finance', `
         <div class="grid stats">
             <div class="card">
@@ -1621,6 +1756,24 @@ function mealFinance() {
                         <tr><th>Student</th><th>Room</th><th>Wallet balance</th><th>Reserved</th><th>Available balance</th></tr>
                     </thead>
                     <tbody>${walletRows}</tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card" style="margin-top:14px">
+            <div class="topline">
+                <div>
+                    <h2>Food & grocery purchases · ${currentMonth}</h2>
+                    <p class="subtle">Receipt-scanned food costs are kept separate from student wallet charges and shared bills.</p>
+                </div>
+                <button class="btn outline" type="button" data-page="AI Receipt Scanner">Scan a receipt</button>
+            </div>
+            <div class="stat-value">${money(currentFoodTotal)}</div>
+            <div class="subtle">${currentFoodExpenses.length} purchase receipts recorded this month</div>
+            <div class="table-wrap" style="margin-top:10px">
+                <table>
+                    <thead><tr><th>Date</th><th>Shop</th><th>Items</th><th>Cost</th></tr></thead>
+                    <tbody>${foodExpenseRows || '<tr><td colspan="4" class="empty">No food purchases recorded this month.</td></tr>'}</tbody>
                 </table>
             </div>
         </section>
@@ -3018,7 +3171,7 @@ function kitchen() {
         </main>
     `;
 }
-function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'Mess Finance':messFinance,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Mess Finance':messFinance,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
@@ -3081,6 +3234,7 @@ async function loadManagerData() {
         mealPriceResult,
         mealWalletResult,
         mealWalletTopupRequestResult,
+        mealFoodExpenseResult,
         messFinanceResult
 
     ] = await Promise.all([
@@ -3136,6 +3290,11 @@ async function loadManagerData() {
 
         window.smartMessApi.request('/meal-wallet-topup-requests').catch(error => {
             if (error.status === 404) return { requests: [] };
+            throw error;
+        }),
+
+        window.smartMessApi.request('/meal-food-expenses').catch(error => {
+            if (error.status === 404) return { expenses: [] };
             throw error;
         }),
 
@@ -3207,6 +3366,7 @@ async function loadManagerData() {
     };
     mealWallets = mealWalletResult.wallets || [];
     mealWalletTopupRequests = mealWalletTopupRequestResult.requests || [];
+    mealFoodExpenses = mealFoodExpenseResult.expenses || [];
     messFinanceData = {
         month: messFinanceResult.month || financeMonth,
         history: Array.isArray(messFinanceResult.history) ? messFinanceResult.history : []
@@ -3914,6 +4074,14 @@ if (action === 'issue-all') {
 }
 }); // End the manager dashboard click-event handler.
 
+app.addEventListener('click', e => {
+  const clearButton = e.target.closest('[data-action="receipt-scan-clear"]');
+  if (!clearButton) return;
+  receiptScanDraft = null;
+  receiptScanPreviewUrl = '';
+  render();
+});
+
 app.addEventListener('submit', async e => {
   e.preventDefault();
 
@@ -3921,8 +4089,79 @@ app.addEventListener('submit', async e => {
   const data = Object.fromEntries(new FormData(form).entries());
 
   // Check that the API helper is loaded.
-  if (!window.smartMessApi) {
-    notice('API helper was not loaded. Please refresh the page.');
+  if (form.id === 'receiptScanForm') {
+    const fileInput = form.querySelector('input[name="receipt_image"]');
+    const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+    if (!file) {
+      notice('Please choose a receipt image first.');
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      notice('Please upload a JPG, PNG or WEBP image.');
+      return;
+    }
+    if (file.size < 1 || file.size > 5 * 1024 * 1024) {
+      notice('Receipt image must be smaller than 5 MB.');
+      return;
+    }
+
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Could not read the selected image.'));
+        reader.readAsDataURL(file);
+      });
+      const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
+      if (!base64) throw new Error('Could not prepare the receipt image.');
+
+      notice('Scanning receipt. Please review the extracted fields before saving.');
+      const result = await window.smartMessApi.request('/receipt-scan', {
+        method: 'POST',
+        body: { image_base64: base64, mime_type: file.type }
+      });
+      receiptScanDraft = {
+        ...result,
+        receipt_filename: file.name
+      };
+      receiptScanPreviewUrl = dataUrl;
+      render();
+      notice('Receipt scanned. Please check and correct the extracted details, then confirm.');
+    } catch (error) {
+      notice('Could not scan receipt: ' + error.message);
+    }
+    return;
+  }
+
+  if (form.id === 'mealFoodExpenseForm') {
+    const amount = Number(data.amount);
+    const purchaseDate = String(data.purchase_date || '').trim();
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(purchaseDate) ||
+        !Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
+      notice('Please check the purchase date and total amount.');
+      return;
+    }
+
+    try {
+      await window.smartMessApi.request('/meal-food-expenses', {
+        method: 'POST',
+        body: {
+          purchase_date: purchaseDate,
+          merchant: String(data.merchant || '').trim(),
+          amount,
+          items_text: String(data.items_text || '').trim(),
+          ocr_text: String(data.ocr_text || '').trim(),
+          receipt_filename: String(data.receipt_filename || '').trim()
+        }
+      });
+      receiptScanDraft = null;
+      receiptScanPreviewUrl = '';
+      await loadManagerData();
+      render();
+      notice('Food purchase cost saved to Meal Finance.');
+    } catch (error) {
+      notice('Could not save food purchase: ' + error.message);
+    }
     return;
   }
 
