@@ -4249,12 +4249,12 @@ class _BillsPageState extends State<BillsPage> {
             ),
             const SizedBox(height: 10),
             _paymentHistoryCard(
-              month: previousMonth,
-              heading: 'Last month',
-            ),
-            _paymentHistoryCard(
               month: currentMonth,
               heading: 'Current month',
+            ),
+            _paymentHistoryCard(
+              month: previousMonth,
+              heading: 'Last month',
             ),
           ],
         ],
