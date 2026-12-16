@@ -2150,12 +2150,21 @@ try {
                     (SELECT r.status FROM meal_reservations r
                      WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
                        AND r.meal_type = "breakfast" LIMIT 1) AS breakfast_reservation_status,
+                    (SELECT r.price FROM meal_reservations r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "breakfast" LIMIT 1) AS breakfast_reserved_price,
                     (SELECT r.status FROM meal_reservations r
                      WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
                        AND r.meal_type = "lunch" LIMIT 1) AS lunch_reservation_status,
+                    (SELECT r.price FROM meal_reservations r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "lunch" LIMIT 1) AS lunch_reserved_price,
                     (SELECT r.status FROM meal_reservations r
                      WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
-                       AND r.meal_type = "dinner" LIMIT 1) AS dinner_reservation_status
+                       AND r.meal_type = "dinner" LIMIT 1) AS dinner_reservation_status,
+                    (SELECT r.price FROM meal_reservations r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "dinner" LIMIT 1) AS dinner_reserved_price
                  FROM meal_plans mp
                  WHERE mp.membership_id = ?
                  ORDER BY mp.plan_date DESC'
