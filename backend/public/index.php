@@ -3675,24 +3675,22 @@ if (
             json_response(['error' => 'You cannot rate a future meal.'], 422);
         }
 
-        $servedStmt = db()->prepare(
-            'SELECT id
-             FROM meal_reservations
+        $selectedMealStmt = db()->prepare(
+            "SELECT {$mealType}
+             FROM meal_plans
              WHERE membership_id = ?
-               AND meal_date = ?
-               AND meal_type = ?
-               AND status = "charged"
-             LIMIT 1'
+               AND plan_date = ?
+             LIMIT 1"
         );
-        $servedStmt->execute([
+        $selectedMealStmt->execute([
             (int)$mm['id'],
-            $mealDateString,
-            $mealType
+            $mealDateString
         ]);
 
-        if (!$servedStmt->fetchColumn()) {
+        $selectedMeal = $selectedMealStmt->fetchColumn();
+        if ($selectedMeal === false || (int)$selectedMeal !== 1) {
             json_response([
-                'error' => 'You can only rate a meal after your manager confirms it was served.'
+                'error' => 'You can only rate meals you selected as ON.'
             ], 409);
         }
 
