@@ -1252,7 +1252,10 @@ function meals() {
                 </div>
                 <button class="btn outline" type="submit">Load students</button>
             </form>
-            ${mealServingConfirmation ? servingStatus : mealServingRoster.length ? servingStatus : servingStatus}
+            ${mealServingRoster.length || mealServingConfirmation ? `
+                <h3 style="margin-top:16px">${esc(mealServingType.charAt(0).toUpperCase() + mealServingType.slice(1))} · ${esc(mealServingDate)}</h3>
+            ` : ''}
+            ${servingStatus}
         </section>
     `);
 }
