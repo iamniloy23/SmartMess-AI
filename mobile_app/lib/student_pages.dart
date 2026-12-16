@@ -698,7 +698,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
   }
 
   bool _mealIsOn(Map<String, dynamic>? plan, String mealType) {
-    final value = plan?[$mealType];
+    final value = plan?[mealType];
     return value == true ||
         value?.toString() == '1' ||
         value?.toString().toLowerCase() == 'true';
