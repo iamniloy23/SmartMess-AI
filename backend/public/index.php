@@ -3333,14 +3333,36 @@ try {
     if ($method === 'GET' && $path === '/notifications') {
         $u = auth_user();
 
-        $stmt = db()->prepare(
-            'SELECT id, title, body, read_at, created_at
-             FROM notifications
-             WHERE user_id = ?
-             ORDER BY created_at DESC, id DESC
-             LIMIT 100'
-        );
-        $stmt->execute([(int)$u['id']]);
+        if ($u['role'] === 'student') {
+            // Database-generated timestamps are stored in UTC; filter by the
+            // current calendar month in Bangladesh time.
+            $dhakaTimezone = new DateTimeZone('Asia/Dhaka');
+            $utcTimezone = new DateTimeZone('UTC');
+            $monthStartUtc = (new DateTimeImmutable('first day of this month 00:00:00', $dhakaTimezone))
+                ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
+            $nextMonthUtc = (new DateTimeImmutable('first day of next month 00:00:00', $dhakaTimezone))
+                ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
+
+            $stmt = db()->prepare(
+                'SELECT id, title, body, read_at, created_at
+                 FROM notifications
+                 WHERE user_id = ?
+                   AND created_at >= ?
+                   AND created_at < ?
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT 100'
+            );
+            $stmt->execute([(int)$u['id'], $monthStartUtc, $nextMonthUtc]);
+        } else {
+            $stmt = db()->prepare(
+                'SELECT id, title, body, read_at, created_at
+                 FROM notifications
+                 WHERE user_id = ?
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT 100'
+            );
+            $stmt->execute([(int)$u['id']]);
+        }
 
         json_response(['notifications' => $stmt->fetchAll()]);
     }
@@ -3375,14 +3397,24 @@ try {
         if ($u['role'] === 'manager') {
             $mess = manager_mess((int)$u['id']);
             $scopeSql = 'i.mess_id = ?';
-            $scopeValue = (int)$mess['id'];
+            $scopeValues = [(int)$mess['id']];
         } else {
             $membership = active_membership((int)$u['id']);
             if (!$membership) {
                 json_response(['issues' => []]);
             }
-            $scopeSql = 'i.membership_id = ?';
-            $scopeValue = (int)$membership['id'];
+
+            // Issue timestamps are stored in UTC. Use Bangladesh calendar-month
+            // boundaries so reports from the current local month are included.
+            $dhakaTimezone = new DateTimeZone('Asia/Dhaka');
+            $utcTimezone = new DateTimeZone('UTC');
+            $monthStartUtc = (new DateTimeImmutable('first day of this month 00:00:00', $dhakaTimezone))
+                ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
+            $nextMonthUtc = (new DateTimeImmutable('first day of next month 00:00:00', $dhakaTimezone))
+                ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
+
+            $scopeSql = 'i.membership_id = ? AND i.created_at >= ? AND i.created_at < ?';
+            $scopeValues = [(int)$membership['id'], $monthStartUtc, $nextMonthUtc];
         }
 
         $stmt = db()->prepare(
@@ -3407,7 +3439,7 @@ try {
              WHERE ' . $scopeSql . '
              ORDER BY i.created_at DESC, i.id DESC'
         );
-        $stmt->execute([$scopeValue]);
+        $stmt->execute($scopeValues);
 
         json_response(['issues' => $stmt->fetchAll()]);
     }
@@ -3441,14 +3473,24 @@ try {
         if ($u['role'] === 'manager') {
             $mess = manager_mess((int)$u['id']);
             $whereClause = 'er.mess_id = ?';
-            $whereValue = (int)$mess['id'];
+            $whereValues = [(int)$mess['id']];
         } else {
             $membership = active_membership((int)$u['id']);
             if (!$membership) {
                 json_response(['records' => []]);
             }
-            $whereClause = 'er.membership_id = ?';
-            $whereValue = (int)$membership['id'];
+
+            // Movement timestamps are stored in UTC. Filter using Bangladesh
+            // calendar-month boundaries for the student history page.
+            $dhakaTimezone = new DateTimeZone('Asia/Dhaka');
+            $utcTimezone = new DateTimeZone('UTC');
+            $monthStartUtc = (new DateTimeImmutable('first day of this month 00:00:00', $dhakaTimezone))
+                ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
+            $nextMonthUtc = (new DateTimeImmutable('first day of next month 00:00:00', $dhakaTimezone))
+                ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
+
+            $whereClause = 'er.membership_id = ? AND er.occurred_at >= ? AND er.occurred_at < ?';
+            $whereValues = [(int)$membership['id'], $monthStartUtc, $nextMonthUtc];
         }
 
         $stmt = db()->prepare(
@@ -3467,7 +3509,7 @@ try {
              WHERE ' . $whereClause . '
              ORDER BY er.occurred_at DESC, er.id DESC'
         );
-        $stmt->execute([$whereValue]);
+        $stmt->execute($whereValues);
 
         json_response(['records' => $stmt->fetchAll()]);
     }
