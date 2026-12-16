@@ -1467,6 +1467,13 @@ class _MealPlanPageState extends State<MealPlanPage> {
   late DateTime date;
 
   List<Map<String, dynamic>> plans = [];
+  Map<String, dynamic> wallet = {};
+  List<Map<String, dynamic>> walletTransactions = [];
+  Map<String, double> mealPrices = {
+    'breakfast': 30,
+    'lunch': 50,
+    'dinner': 40,
+  };
 
   bool breakfast = false;
   bool lunch = false;
@@ -1527,6 +1534,46 @@ class _MealPlanPageState extends State<MealPlanPage> {
         value?.toString().toLowerCase() == 'true';
   }
 
+  double _number(dynamic value) {
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  String _money(dynamic value) => '৳${_number(value).toStringAsFixed(2)}';
+
+  double _mealPrice(String mealType) {
+    final plan = selectedPlan;
+    final status = plan?['${mealType}_reservation_status'];
+    final savedPrice = plan?['${mealType}_reserved_price'];
+    if ((status == 'reserved' || status == 'charged') && savedPrice != null) {
+      return _number(savedPrice);
+    }
+    return mealPrices[mealType] ?? 0;
+  }
+
+  double get _selectedMealCost =>
+      (breakfast ? _mealPrice('breakfast') : 0) +
+      (lunch ? _mealPrice('lunch') : 0) +
+      (dinner ? _mealPrice('dinner') : 0);
+
+  String _transactionLabel(String type) {
+    switch (type) {
+      case 'top_up':
+        return 'Wallet top-up';
+      case 'reservation':
+        return 'Meal reservation';
+      case 'charge':
+        return 'Meal charge';
+      case 'release':
+        return 'Reservation released';
+      case 'refund':
+        return 'Refund';
+      case 'adjustment':
+        return 'Balance adjustment';
+      default:
+        return type.replaceAll('_', ' ');
+    }
+  }
+
   Map<String, dynamic>? get selectedPlan {
     final selectedDate = _dateKey(date);
 
@@ -1547,6 +1594,14 @@ class _MealPlanPageState extends State<MealPlanPage> {
     dinner = _toBool(plan?['dinner']);
   }
 
+  bool get _hasUnreservedSelections {
+    final plan = selectedPlan;
+    if (plan == null) return false;
+    return (breakfast && plan['breakfast_reservation_status'] != 'reserved') ||
+        (lunch && plan['lunch_reservation_status'] != 'reserved') ||
+        (dinner && plan['dinner_reservation_status'] != 'reserved');
+  }
+
   Future<void> _loadPlans({bool showLoading = true}) async {
     if (showLoading) {
       setState(() {
@@ -1556,18 +1611,45 @@ class _MealPlanPageState extends State<MealPlanPage> {
     }
 
     try {
-      final result = await smartMessApi.get('/meal-plans');
+      final results = await Future.wait([
+        smartMessApi.get('/meal-plans'),
+        smartMessApi.get('/meal-wallet'),
+        smartMessApi.get('/meal-prices'),
+      ]);
+
+      final result = results[0];
+      final walletResult = results[1];
+      final priceResult = results[2];
 
       final records = result['plans'] as List? ?? [];
-
       final loadedPlans = records
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
+      final loadedWallet = Map<String, dynamic>.from(walletResult['wallet'] as Map);
+      final loadedTransactions = (walletResult['transactions'] as List? ?? [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+
+      final loadedPrices = <String, double>{
+        'breakfast': 30,
+        'lunch': 50,
+        'dinner': 40,
+      };
+      for (final item in priceResult['prices'] as List? ?? []) {
+        final price = Map<String, dynamic>.from(item as Map);
+        final mealType = price['meal_type']?.toString() ?? '';
+        if (loadedPrices.containsKey(mealType)) {
+          loadedPrices[mealType] = _number(price['price']);
+        }
+      }
 
       if (!mounted) return;
 
       setState(() {
         plans = loadedPlans;
+        wallet = loadedWallet;
+        walletTransactions = loadedTransactions;
+        mealPrices = loadedPrices;
 
         plans.sort(
           (a, b) =>
@@ -1661,7 +1743,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
 
       if (!mounted) return;
 
-      _message('Your meal plan has been saved successfully!');
+      _message('Meal plan saved. The required amount has been reserved from your wallet.');
     } catch (error) {
       if (!mounted) return;
 
@@ -1724,6 +1806,50 @@ class _MealPlanPageState extends State<MealPlanPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(18),
         children: [
+          InfoCard(
+            color: const Color(0xFFEAF5EE),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Meal wallet',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Available balance'),
+                    Text(
+                      _money(wallet['available_balance']),
+                      style: const TextStyle(
+                        color: smGreen,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 20,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Total balance', style: TextStyle(color: smMuted)),
+                    Text(_money(wallet['balance'])),
+                  ],
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Reserved for upcoming meals', style: TextStyle(color: smMuted)),
+                    Text(_money(wallet['reserved_balance'])),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
           // Date selector
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1769,12 +1895,25 @@ class _MealPlanPageState extends State<MealPlanPage> {
             ),
           ),
 
+          if (_hasUnreservedSelections) ...[
+            const SizedBox(height: 12),
+            InfoCard(
+              color: const Color(0xFFFFF1D9),
+              child: const Text(
+                'One or more saved choices do not have wallet funds reserved yet. '
+                'Save this meal plan again to reserve the required amount.',
+                style: TextStyle(color: Color(0xFF755221)),
+              ),
+            ),
+          ],
+
           const SizedBox(height: 16),
 
           // Breakfast
           _mealToggle(
             'Breakfast',
             '07:00 – 09:00',
+            _mealPrice('breakfast'),
             breakfast,
             (value) => setState(() => breakfast = value),
           ),
@@ -1785,6 +1924,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
           _mealToggle(
             'Lunch',
             '12:30 – 14:00',
+            _mealPrice('lunch'),
             lunch,
             (value) => setState(() => lunch = value),
           ),
@@ -1795,8 +1935,33 @@ class _MealPlanPageState extends State<MealPlanPage> {
           _mealToggle(
             'Dinner',
             '19:00 – 21:00',
+            _mealPrice('dinner'),
             dinner,
             (value) => setState(() => dinner = value),
+          ),
+
+          const SizedBox(height: 14),
+
+          InfoCard(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Estimated price for selected meals',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Text(
+                  _money(_selectedMealCost),
+                  style: const TextStyle(
+                    color: smGreen,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                  ),
+                ),
+              ],
+            ),
           ),
 
           const SizedBox(height: 16),
@@ -1829,10 +1994,68 @@ class _MealPlanPageState extends State<MealPlanPage> {
 
           const Text(
             'Your saved choices are loaded automatically when you '
-            'select a date.',
+            'select a date. Funds are reserved when you save. Only meals '
+            'confirmed as served by the manager are charged.',
             textAlign: TextAlign.center,
             style: TextStyle(color: smMuted),
           ),
+
+          if (walletTransactions.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            InfoCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Recent wallet activity',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  ...walletTransactions.take(5).map((transaction) {
+                    final type = transaction['transaction_type']?.toString() ?? '';
+                    final amount = _money(transaction['amount']);
+                    final balanceAfter = _money(transaction['balance_after']);
+                    final createdAt = transaction['created_at']?.toString() ?? '';
+                    final dateLabel = createdAt.length >= 10
+                        ? createdAt.substring(0, 10)
+                        : createdAt;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _transactionLabel(type),
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                Text(
+                                  dateLabel,
+                                  style: const TextStyle(color: smMuted, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(amount),
+                              Text(
+                                'Balance: $balanceAfter',
+                                style: const TextStyle(color: smMuted, fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1841,6 +2064,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
   Widget _mealToggle(
     String name,
     String time,
+    double price,
     bool value,
     ValueChanged<bool> onChanged,
   ) {
@@ -1859,7 +2083,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
                   ),
                 ),
                 Text(
-                  time,
+                  '$time · ${_money(price)}',
                   style: const TextStyle(color: smMuted),
                 ),
               ],

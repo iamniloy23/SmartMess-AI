@@ -179,6 +179,39 @@ CREATE TABLE meal_wallet_transactions (
   FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+CREATE TABLE meal_reservations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mess_id BIGINT UNSIGNED NOT NULL,
+  membership_id BIGINT UNSIGNED NOT NULL,
+  wallet_id BIGINT UNSIGNED NOT NULL,
+  meal_date DATE NOT NULL,
+  meal_type ENUM('breakfast','lunch','dinner') NOT NULL,
+  price DECIMAL(12,2) NOT NULL,
+  status ENUM('reserved','charged','released') NOT NULL DEFAULT 'reserved',
+  served_at TIMESTAMP NULL,
+  finalized_at TIMESTAMP NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_member_meal_reservation (membership_id,meal_date,meal_type),
+  INDEX idx_mess_meal_reservations (mess_id,meal_date,meal_type,status),
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+  FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE,
+  FOREIGN KEY (wallet_id) REFERENCES meal_wallets(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE meal_serving_confirmations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mess_id BIGINT UNSIGNED NOT NULL,
+  meal_date DATE NOT NULL,
+  meal_type ENUM('breakfast','lunch','dinner') NOT NULL,
+  served_count INT UNSIGNED NOT NULL DEFAULT 0,
+  confirmed_by BIGINT UNSIGNED NOT NULL,
+  confirmed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_mess_meal_serving_confirmation (mess_id,meal_date,meal_type),
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+  FOREIGN KEY (confirmed_by) REFERENCES users(id)
+) ENGINE=InnoDB;
+
 CREATE TABLE menus (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   mess_id BIGINT UNSIGNED NOT NULL,
