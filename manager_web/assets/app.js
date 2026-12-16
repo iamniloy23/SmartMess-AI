@@ -529,7 +529,7 @@ function dashboard() {
                 <small class="subtle">${esc(timeLabel)}</small>
             </div>
         `;
-        })
+        }, 15)
         : '<div class="empty">No recent database activity has been recorded yet.</div>';
 
     return shell(
@@ -1153,7 +1153,9 @@ function dashboardFinanceOverview(section = 'all') {
         meal_food_costs: 0
     };
 
-    const historyRows = history.map(item => `
+    const historyRows = [...history]
+        .sort((a, b) => String(b.month || '').localeCompare(String(a.month || '')))
+        .map(item => `
         <tr>
             <td><strong>${esc(labelMonth(item.month))}</strong></td>
             <td>${money(item.rent_collected)}</td>
@@ -2993,7 +2995,8 @@ async function loadManagerData() {
     });
 
     recentActivities = activityItems
-        .sort((a, b) => b.date.getTime() - a.date.getTime());
+        .sort((a, b) => b.date.getTime() - a.date.getTime())
+        .slice(0, 15);
 
     // Keep the selected report, or select the first available report.
     if (
