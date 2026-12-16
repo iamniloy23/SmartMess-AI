@@ -1540,7 +1540,15 @@ class _MealPlanPageState extends State<MealPlanPage> {
 
   String _money(dynamic value) => '৳${_number(value).toStringAsFixed(2)}';
 
-  double _mealPrice(String mealType) => mealPrices[mealType] ?? 0;
+  double _mealPrice(String mealType) {
+    final plan = selectedPlan;
+    final status = plan?['${mealType}_reservation_status'];
+    final savedPrice = plan?['${mealType}_reserved_price'];
+    if ((status == 'reserved' || status == 'charged') && savedPrice != null) {
+      return _number(savedPrice);
+    }
+    return mealPrices[mealType] ?? 0;
+  }
 
   double get _selectedMealCost =>
       (breakfast ? _mealPrice('breakfast') : 0) +
