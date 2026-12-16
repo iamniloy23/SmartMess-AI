@@ -57,8 +57,7 @@ let mealPlans = [];
 let mealPrices = { breakfast: 30, lunch: 50, dinner: 40 };
 let mealWallets = [];
 let mealWalletTopupRequests = [];
-let messFinanceMonth = getLocalDateString().slice(0, 7);
-let messFinanceData = { month: messFinanceMonth, history: [] };
+let messFinanceData = { month: getLocalDateString().slice(0, 7), history: [] };
 let mealServingDate = getLocalDateString();
 let mealServingType = 'breakfast';
 let mealServingRoster = [];
@@ -1048,18 +1047,19 @@ function bills() {
 }
 
 function messFinance() {
+    const currentMonth = getLocalDateString().slice(0, 7);
     const history = Array.isArray(messFinanceData.history)
         ? messFinanceData.history
         : [];
-    const current = history.find(item => item.month === messFinanceMonth) || {
-        month: messFinanceMonth,
+    const current = history.find(item => item.month === currentMonth) || {
+        month: currentMonth,
         rent_collected: 0,
         shared_bills_total: 0,
         shared_bills_collected: 0,
         meal_charges_collected: 0,
         served_meals: 0
     };
-    const [year, monthNumber] = messFinanceMonth.split('-').map(Number);
+    const [year, monthNumber] = currentMonth.split('-').map(Number);
     const previousMonth = new Date(year, monthNumber - 2, 1);
     const previousKey = `${previousMonth.getFullYear()}-${String(previousMonth.getMonth() + 1).padStart(2, '0')}`;
     const labelMonth = month => {
@@ -1095,21 +1095,11 @@ function messFinance() {
 
     return shell('Mess Finance', `
         <section class="card">
-            <div class="topline" style="margin-bottom:10px">
-                <div>
-                    <h2 style="margin:0">Monthly mess finance overview</h2>
-                    <p class="subtle" style="margin:5px 0 0">
-                        Separate monthly records for rent, shared bills and meal finance.
-                    </p>
-                </div>
-                <form id="messFinanceMonthForm" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
-                    <div class="field" style="margin:0">
-                        <label for="messFinanceMonth">Choose month</label>
-                        <input id="messFinanceMonth" name="month" type="month" value="${esc(messFinanceMonth)}" required>
-                    </div>
-                    <button class="btn outline" type="submit">View month</button>
-                </form>
-            </div>
+            <h2 style="margin:0">Current month mess finance overview</h2>
+            <p class="subtle" style="margin:5px 0 0">
+                Showing ${esc(labelMonth(currentMonth))}. Compare each category with the previous month;
+                the six-month history is shown below.
+            </p>
         </section>
 
         <div class="grid stats" style="margin-top:14px">
@@ -3065,6 +3055,8 @@ async function loadManagerData() {
         throw new Error('Mess database ID is missing.');
     }
 
+    const financeMonth = getLocalDateString().slice(0, 7);
+
     const areaResult = await window.smartMessApi.request('/areas').catch(error => {
         if (error.status === 404) return { blocks: [], floors: [] };
         throw error;
@@ -3148,9 +3140,9 @@ async function loadManagerData() {
         }),
 
         window.smartMessApi.request(
-            `/mess-finance?month=${encodeURIComponent(messFinanceMonth)}`
+            `/mess-finance?month=${encodeURIComponent(financeMonth)}`
         ).catch(error => {
-            if (error.status === 404) return { month: messFinanceMonth, history: [] };
+            if (error.status === 404) return { month: financeMonth, history: [] };
             throw error;
         })
 
@@ -3216,7 +3208,7 @@ async function loadManagerData() {
     mealWallets = mealWalletResult.wallets || [];
     mealWalletTopupRequests = mealWalletTopupRequestResult.requests || [];
     messFinanceData = {
-        month: messFinanceResult.month || messFinanceMonth,
+        month: messFinanceResult.month || financeMonth,
         history: Array.isArray(messFinanceResult.history) ? messFinanceResult.history : []
     };
     // Guard accounts assigned to this manager's mess.
@@ -3934,28 +3926,6 @@ app.addEventListener('submit', async e => {
     return;
   }
 
-
-  if (form.id === 'messFinanceMonthForm') {
-    const month = String(data.month || '').trim();
-    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
-      notice('Please choose a valid month.');
-      return;
-    }
-    try {
-      const result = await window.smartMessApi.request(
-        `/mess-finance?month=${encodeURIComponent(month)}`
-      );
-      messFinanceMonth = month;
-      messFinanceData = {
-        month: result.month || month,
-        history: Array.isArray(result.history) ? result.history : []
-      };
-      render();
-    } catch (error) {
-      notice('Could not load mess finance summary: ' + error.message);
-    }
-    return;
-  }
 
   // Load the prepaid student roster for a selected meal.
   if (form.id === 'mealServingLookupForm') {
