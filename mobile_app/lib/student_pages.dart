@@ -788,12 +788,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
                           detail = 'You turned this meal OFF.';
                         } else if (wasServed) {
                           detail = rating == null
-                              ? 'Confirmed as served.'
-                              : 'Confirmed as served · Your rating: $rating/5';
+                              ? 'Selected · Confirmed as served.'
+                              : 'Selected · Your rating: $rating/5';
                         } else if (reservationStatus == 'released') {
-                          detail = 'The manager marked this meal as not served.';
+                          detail = 'Selected · You can still share your rating.';
                         } else {
-                          detail = 'Selected · Waiting for serving confirmation.';
+                          detail = 'Selected · You can rate this meal.';
                         }
 
                         final mealLabel = mealType[0].toUpperCase() +
@@ -844,7 +844,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
                                   ],
                                 ),
                               ),
-                              if (isOn && wasServed) ...[
+                              if (isOn) ...[
                                 const SizedBox(width: 8),
                                 OutlinedButton(
                                   onPressed: () =>
