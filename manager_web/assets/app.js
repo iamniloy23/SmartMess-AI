@@ -1210,24 +1210,23 @@ function messFinance() {
             </div>
         </section>
 
-        <div class="grid two" style="margin-top:14px">
-            <section class="card">
-                <h2>Expense breakdown · ${esc(labelMonth(selectedMonth))}</h2>
-                <div class="table-wrap"><table>
-                    <thead><tr><th>Expense type</th><th>Records</th><th>Amount</th></tr></thead>
-                    <tbody>${expenseRows || '<tr><td colspan="3">No expenses recorded for this month.</td></tr>'}</tbody>
-                </table></div>
-            </section>
-            <section class="card">
-                <h2>Monthly comparison · Last 6 months</h2>
-                <div class="table-wrap"><table>
-                    <thead>
-                        <tr><th>Month</th><th>Rent collected</th><th>Food costs</th><th>Other bills</th><th>Total expenses</th><th>Balance</th></tr>
-                    </thead>
-                    <tbody>${historyRows}</tbody>
-                </table></div>
-            </section>
-        </div>
+        <section class="card" style="margin-top:14px">
+            <h2>Expense breakdown · ${esc(labelMonth(selectedMonth))}</h2>
+            <div class="table-wrap"><table>
+                <thead><tr><th>Expense type</th><th>Records</th><th>Amount</th></tr></thead>
+                <tbody>${expenseRows || '<tr><td colspan="3">No expenses recorded for this month.</td></tr>'}</tbody>
+            </table></div>
+        </section>
+
+        <section class="card" style="margin-top:14px">
+            <h2>Monthly comparison · Last 6 months</h2>
+            <div class="table-wrap"><table>
+                <thead>
+                    <tr><th>Month</th><th>Rent collected</th><th>Food costs</th><th>Other bills</th><th>Total expenses</th><th>Balance</th></tr>
+                </thead>
+                <tbody>${historyRows}</tbody>
+            </table></div>
+        </section>
 
         <p class="subtle" style="margin-top:10px">
             This overview uses approved rent payments and existing shared expense records for this mess.
