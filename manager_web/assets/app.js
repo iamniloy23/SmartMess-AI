@@ -358,17 +358,6 @@ function dashboard() {
     const currentMonth =
         `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-    const approvedRent = (state.payments || [])
-        .filter(payment =>
-            payment[5] === 'Approved' &&
-            String(payment[1] || '').slice(0, 7) === currentMonth
-        )
-        .reduce((sum, payment) => sum + Number(payment[2] || 0), 0);
-
-    const currentBills = (state.expenses || [])
-        .filter(expense => expense[2] === currentMonth)
-        .reduce((sum, expense) => sum + Number(expense[1] || 0), 0);
-
     // Calculate tomorrow's date for the meal-planning overview.
     const tomorrowDate = new Date();
     tomorrowDate.setDate(tomorrowDate.getDate() + 1);
@@ -597,6 +586,13 @@ function dashboard() {
         <div class="grid dashboard-operations-grid">
             <section class="card">
                 <div class="topline">
+                    <h2>Recent activity</h2>
+                </div>
+                ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
+            </section>
+
+            <section class="card">
+                <div class="topline">
                     <h2>Needs your approval</h2>
                 </div>
                 ${approvalRows || '<div class="empty">No pending approvals.</div>'}
@@ -605,12 +601,6 @@ function dashboard() {
                 </p>
             </section>
 
-            <section class="card">
-                <div class="topline">
-                    <h2>Recent activity</h2>
-                </div>
-                ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
-            </section>
         </div>
 
 
