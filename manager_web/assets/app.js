@@ -1073,6 +1073,9 @@ function personalFinance() {
             ? `${money(previousSpent - spent)} less than ${esc(data.previous_month || 'last month')}`
             : 'Same spending as last month';
 
+    const defaultExpenseDate = personalFinanceMonth === getLocalDateString().slice(0, 7)
+        ? getLocalDateString()
+        : `${personalFinanceMonth}-01`;
     const editingExpense = editingPersonalExpenseId
         ? expenses.find(item => Number(item.id) === Number(editingPersonalExpenseId))
         : null;
@@ -1179,7 +1182,7 @@ function personalFinance() {
                 <form id="managerPersonalExpenseForm">
                     <div class="field">
                         <label>Expense date</label>
-                        <input type="date" name="spent_on" value="${esc(String(selectedExpense.spent_on || getLocalDateString()).slice(0, 10))}" required>
+                        <input type="date" name="spent_on" value="${esc(String(selectedExpense.spent_on || defaultExpenseDate).slice(0, 10))}" required>
                     </div>
                     <div class="field">
                         <label>Category</label>
@@ -4115,6 +4118,7 @@ app.addEventListener('submit', async e => {
           body: { spent_on: spentOn, category, amount, description }
         }
       );
+      personalFinanceMonth = spentOn.slice(0, 7);
       editingPersonalExpenseId = null;
       confirmDeletePersonalExpenseId = null;
       await loadManagerData();
