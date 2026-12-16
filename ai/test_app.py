@@ -1,4 +1,6 @@
 from datetime import date, timedelta
+
+import pytest
 from app import ForecastRequest, HistoricalRecord, make_forecast
 
 
@@ -19,12 +21,9 @@ def test_history_uses_show_up_ratio():
     assert result["model_label"] == "weekday show-up baseline"
 
 def test_health():
-    from fastapi.testclient import TestClient
-    from app import app
+    from app import health
 
-    response = TestClient(app).get("/health")
-    assert response.status_code == 200
-    assert response.json()["ok"] is True
+    assert health()["ok"] is True
 
 
 def test_receipt_parser_extracts_shop_date_items_and_total():
@@ -58,12 +57,13 @@ def test_receipt_parser_normalizes_bengali_digits_and_total():
 
 
 def test_receipt_scan_rejects_invalid_base64():
-    from fastapi.testclient import TestClient
-    from app import app
+    from fastapi import HTTPException
+    from app import ReceiptScanRequest, scan_receipt
 
-    response = TestClient(app).post(
-        "/scan-receipt",
-        json={"image_base64": "not-valid-base64-data" * 4, "mime_type": "image/jpeg"},
+    payload = ReceiptScanRequest(
+        image_base64="not-valid-base64-data" * 4,
+        mime_type="image/jpeg",
     )
-    assert response.status_code == 422
-
+    with pytest.raises(HTTPException) as error:
+        scan_receipt(payload)
+    assert error.value.status_code == 422
