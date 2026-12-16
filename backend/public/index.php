@@ -1032,8 +1032,20 @@ try {
     }
 
     if ($method === 'GET' && $path === '/rent-payments') {
-        $u = auth_user(['manager']);
-        $mess = manager_mess((int)$u['id']);
+        $u = auth_user(['manager', 'student']);
+
+        if ($u['role'] === 'manager') {
+            $mess = manager_mess((int)$u['id']);
+            $scopeSql = 'mm.mess_id = ?';
+            $scopeValue = (int)$mess['id'];
+        } else {
+            $membership = active_membership((int)$u['id']);
+            if (!$membership) {
+                json_response(['payments' => []]);
+            }
+            $scopeSql = 'rp.membership_id = ?';
+            $scopeValue = (int)$membership['id'];
+        }
 
         $stmt = db()->prepare(
             'SELECT
@@ -1050,10 +1062,10 @@ try {
              FROM rent_payments rp
              JOIN memberships mm ON mm.id = rp.membership_id
              JOIN users student ON student.id = mm.user_id
-             WHERE mm.mess_id = ?
+             WHERE ' . $scopeSql . '
              ORDER BY rp.created_at DESC, rp.id DESC'
         );
-        $stmt->execute([(int)$mess['id']]);
+        $stmt->execute([$scopeValue]);
 
         json_response(['payments' => $stmt->fetchAll()]);
     }
@@ -3319,8 +3331,20 @@ try {
     }
 
     if ($method === 'GET' && $path === '/issues') {
-        $u = auth_user(['manager']);
-        $mess = manager_mess((int)$u['id']);
+        $u = auth_user(['manager', 'student']);
+
+        if ($u['role'] === 'manager') {
+            $mess = manager_mess((int)$u['id']);
+            $scopeSql = 'i.mess_id = ?';
+            $scopeValue = (int)$mess['id'];
+        } else {
+            $membership = active_membership((int)$u['id']);
+            if (!$membership) {
+                json_response(['issues' => []]);
+            }
+            $scopeSql = 'i.membership_id = ?';
+            $scopeValue = (int)$membership['id'];
+        }
 
         $stmt = db()->prepare(
             'SELECT
@@ -3341,11 +3365,10 @@ try {
              FROM issues i
              JOIN memberships mm ON mm.id = i.membership_id
              JOIN users student ON student.id = mm.user_id
-             WHERE i.mess_id = ?
-               AND mm.mess_id = ?
+             WHERE ' . $scopeSql . '
              ORDER BY i.created_at DESC, i.id DESC'
         );
-        $stmt->execute([(int)$mess['id'], (int)$mess['id']]);
+        $stmt->execute([$scopeValue]);
 
         json_response(['issues' => $stmt->fetchAll()]);
     }
