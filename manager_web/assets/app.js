@@ -563,16 +563,6 @@ function dashboard() {
             </div>
         </div>
 
-        <section class="card" style="margin-bottom:14px">
-            <div class="topline">
-                <h2>Needs your approval</h2>
-            </div>
-            ${approvalRows || '<div class="empty">No pending approvals.</div>'}
-            <p class="subtle">
-                Join requests, rent payments and shared bill payments awaiting your review.
-            </p>
-        </section>
-
         <div class="grid two" style="margin-top:14px">
             <section class="card">
                 <div class="topline">
@@ -612,12 +602,24 @@ function dashboard() {
             </section>
         </div>
 
-        <section class="card" style="margin-top:14px">
-            <div class="topline">
-                <h2>Recent activity</h2>
-            </div>
-            ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
-        </section>
+        <div class="grid two" style="margin-top:14px">
+            <section class="card">
+                <div class="topline">
+                    <h2>Needs your approval</h2>
+                </div>
+                ${approvalRows || '<div class="empty">No pending approvals.</div>'}
+                <p class="subtle">
+                    Join requests, rent payments and shared bill payments awaiting your review.
+                </p>
+            </section>
+
+            <section class="card">
+                <div class="topline">
+                    <h2>Recent activity</h2>
+                </div>
+                ${activityRows || '<div class="empty">No recent database activity has been recorded yet.</div>'}
+            </section>
+        </div>
         `
     );
 }
