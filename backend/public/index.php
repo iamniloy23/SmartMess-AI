@@ -1742,9 +1742,23 @@ try {
         if (!in_array($mealType, ['breakfast', 'lunch', 'dinner'], true)) {
             json_response(['error' => 'Select a valid meal type.'], 422);
         }
-        $todayDhaka = new DateTimeImmutable('today', new DateTimeZone('Asia/Dhaka'));
+        $timezone = new DateTimeZone('Asia/Dhaka');
+        $todayDhaka = new DateTimeImmutable('today', $timezone);
         if ($mealDate > $todayDhaka->format('Y-m-d')) {
             json_response(['error' => 'You can confirm meal servings only on or after the meal date.'], 422);
+        }
+        $servingEndTimes = [
+            'breakfast' => ['hour' => 9, 'label' => '9:00 AM'],
+            'lunch' => ['hour' => 14, 'label' => '2:00 PM'],
+            'dinner' => ['hour' => 21, 'label' => '9:00 PM']
+        ];
+        $mealDayDhaka = DateTimeImmutable::createFromFormat('!Y-m-d', $mealDate, $timezone);
+        $servingAvailableAt = $mealDayDhaka->setTime($servingEndTimes[$mealType]['hour'], 0, 0);
+        if (new DateTimeImmutable('now', $timezone) < $servingAvailableAt) {
+            json_response([
+                'error' => 'Confirm ' . $mealType . ' servings after the meal window ends at ' .
+                    $servingEndTimes[$mealType]['label'] . ' Bangladesh time.'
+            ], 409);
         }
         if (!is_array($data['served_members'])) {
             json_response(['error' => 'Served students must be submitted as a list.'], 422);
