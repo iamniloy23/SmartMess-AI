@@ -141,6 +141,44 @@ CREATE TABLE meal_plans (
   FOREIGN KEY (membership_id) REFERENCES memberships(id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE mess_meal_prices (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  mess_id BIGINT UNSIGNED NOT NULL,
+  meal_type ENUM('breakfast','lunch','dinner') NOT NULL,
+  price DECIMAL(10,2) NOT NULL DEFAULT 0,
+  updated_by BIGINT UNSIGNED NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_mess_meal_price (mess_id,meal_type),
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+  FOREIGN KEY (updated_by) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE meal_wallets (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  membership_id BIGINT UNSIGNED NOT NULL,
+  balance DECIMAL(12,2) NOT NULL DEFAULT 0,
+  reserved_balance DECIMAL(12,2) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_meal_wallet_membership (membership_id),
+  FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE meal_wallet_transactions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  wallet_id BIGINT UNSIGNED NOT NULL,
+  transaction_type ENUM('top_up','reservation','charge','release','refund','adjustment') NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  balance_after DECIMAL(12,2) NOT NULL,
+  reserved_balance_after DECIMAL(12,2) NOT NULL DEFAULT 0,
+  note VARCHAR(255) NULL,
+  created_by BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_meal_wallet_transactions_wallet_date (wallet_id,created_at),
+  FOREIGN KEY (wallet_id) REFERENCES meal_wallets(id) ON DELETE CASCADE,
+  FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
 CREATE TABLE menus (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   mess_id BIGINT UNSIGNED NOT NULL,
