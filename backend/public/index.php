@@ -3298,6 +3298,79 @@ try {
         $u=auth_user(['manager']);require_fields($data,['reply']);$stmt=db()->prepare('SELECT i.id,i.membership_id,mm.user_id FROM issues i JOIN messes me ON me.id=i.mess_id JOIN memberships mm ON mm.id=i.membership_id WHERE i.id=? AND me.manager_id=?');$stmt->execute([(int)$m[1],$u['id']]);$issue=$stmt->fetch();if(!$issue)json_response(['error'=>'Issue not found'],404);db()->prepare('INSERT INTO issue_replies (issue_id,manager_id,reply) VALUES (?,?,?)')->execute([$issue['id'],$u['id'],$data['reply']]);db()->prepare('UPDATE issues SET status="Replied" WHERE id=?')->execute([$issue['id']]);notify_user((int)$issue['user_id'],'Manager replied to your report',$data['reply']);json_response(['ok'=>true]);
     }
 
+    // Manager dashboard read endpoints for meal serving and gate activity.
+    if ($method === 'GET' && $path === '/meal-records') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+
+        $stmt = db()->prepare(
+            'SELECT id, meal_date, meal_type, planned_count, actual_count, recorded_by, created_at
+             FROM meal_records
+             WHERE mess_id = ?
+             ORDER BY meal_date DESC, FIELD(meal_type, "breakfast", "lunch", "dinner"), id DESC'
+        );
+        $stmt->execute([(int)$mess['id']]);
+
+        json_response(['records' => $stmt->fetchAll()]);
+    }
+
+    if ($method === 'GET' && $path === '/gate-events') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+
+        $stmt = db()->prepare(
+            'SELECT
+                er.id,
+                er.membership_id,
+                er.event_type,
+                er.occurred_at,
+                er.corrected_at,
+                student.full_name AS student_name,
+                guard.full_name AS guard_name
+             FROM entry_exit_records er
+             JOIN memberships mm ON mm.id = er.membership_id
+             LEFT JOIN users student ON student.id = mm.user_id
+             LEFT JOIN users guard ON guard.id = er.recorded_by
+             WHERE er.mess_id = ?
+             ORDER BY er.occurred_at DESC, er.id DESC'
+        );
+        $stmt->execute([(int)$mess['id']]);
+
+        json_response(['records' => $stmt->fetchAll()]);
+    }
+
+    if ($method === 'GET' && $path === '/gate-events/audit') {
+        $u = auth_user(['manager']);
+
+        $stmt = db()->prepare(
+            'SELECT
+                al.id,
+                al.created_at,
+                al.old_value,
+                al.new_value,
+                al.reason,
+                actor.full_name AS actor_name,
+                student.full_name AS student_name
+             FROM audit_logs al
+             JOIN entry_exit_records er
+                ON er.id = al.entity_id
+                AND al.entity_type = "entry_exit_record"
+                AND al.action = "correct"
+             JOIN messes me
+                ON me.id = er.mess_id
+                AND me.manager_id = ?
+             LEFT JOIN memberships mm ON mm.id = er.membership_id
+             LEFT JOIN users student ON student.id = mm.user_id
+             LEFT JOIN users actor ON actor.id = al.actor_id
+             WHERE al.entity_type = "entry_exit_record"
+               AND al.action = "correct"
+             ORDER BY al.created_at DESC, al.id DESC'
+        );
+        $stmt->execute([(int)$u['id']]);
+
+        json_response(['audit_logs' => $stmt->fetchAll()]);
+    }
+
     // Phase 2: gate events are written only by guards; manager corrections keep an audit trail.
     if ($method === 'POST' && $path === '/gate-events') {
         $u=auth_user(['guard']);require_fields($data,['membership_id','event_type']);if(!in_array($data['event_type'],['ENTRY','EXIT'],true))json_response(['error'=>'event_type must be ENTRY or EXIT'],422);
