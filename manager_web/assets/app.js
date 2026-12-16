@@ -1139,8 +1139,8 @@ function receiptScanner() {
         ${reviewSection}
 
         <section class="card" style="margin-top:14px">
-            <h2>Saved food purchase receipts</h2>
-            <p class="subtle">These amounts are food costs for Meal Finance. They do not create student bill shares or change wallet balances.</p>
+            <h2>Saved food purchase records</h2>
+            <p class="subtle">These amounts are food costs for Meal Finance. They do not create student bill shares or change wallet balances. The uploaded image is processed for scanning; the extracted fields and OCR text are saved, not the original image.</p>
             <div class="table-wrap">
                 <table>
                     <thead><tr><th>Purchase date</th><th>Shop</th><th>Items</th><th>Food cost</th><th>Receipt filename</th></tr></thead>
