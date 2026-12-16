@@ -3694,6 +3694,70 @@ app.addEventListener('submit', async e => {
     return;
   }
 
+  // Load the prepaid student roster for a selected meal.
+  if (form.id === 'mealServingLookupForm') {
+    const mealDate = String(data.meal_date || '').trim();
+    const mealType = String(data.meal_type || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(mealDate) ||
+        !['breakfast', 'lunch', 'dinner'].includes(mealType)) {
+      notice('Please select a valid date and meal.');
+      return;
+    }
+
+    try {
+      const result = await window.smartMessApi.request(
+        `/meal-reservations?meal_date=${encodeURIComponent(mealDate)}&meal_type=${encodeURIComponent(mealType)}`
+      );
+      mealServingDate = mealDate;
+      mealServingType = mealType;
+      mealServingRoster = result.reservations || [];
+      mealServingConfirmation = result.confirmation || null;
+      render();
+      notice('Meal reservation list loaded successfully.');
+    } catch (error) {
+      notice('Could not load meal reservations: ' + error.message);
+    }
+    return;
+  }
+
+  // Finalize one meal: charge checked students and release unchecked reservations.
+  if (form.id === 'mealServingConfirmForm') {
+    const formData = new FormData(form);
+    const mealDate = String(formData.get('meal_date') || '');
+    const mealType = String(formData.get('meal_type') || '');
+    const servedMembers = formData.getAll('served_members').map(value => Number(value));
+
+    try {
+      const result = await window.smartMessApi.request(
+        '/meal-reservations/confirm',
+        {
+          method: 'POST',
+          body: {
+            meal_date: mealDate,
+            meal_type: mealType,
+            served_members: servedMembers
+          }
+        }
+      );
+
+      mealServingDate = mealDate;
+      mealServingType = mealType;
+      await loadManagerData();
+      const refreshed = await window.smartMessApi.request(
+        `/meal-reservations?meal_date=${encodeURIComponent(mealDate)}&meal_type=${encodeURIComponent(mealType)}`
+      );
+      mealServingRoster = refreshed.reservations || [];
+      mealServingConfirmation = refreshed.confirmation || null;
+      render();
+      notice(
+        `${result.served_count} ${mealType} serving(s) confirmed. Total student charges: ${money(result.total_charged)}. Unserved reservations were released.`
+      );
+    } catch (error) {
+      notice('Could not confirm meal servings: ' + error.message);
+    }
+    return;
+  }
+
   // Save a member's monthly rent from the inline editor.
   if (form.id === 'rentForm') {
     const membershipId = Number(data.membership_id);
