@@ -2134,6 +2134,58 @@ try {
         ], 201);
     }
 
+    // Monthly Meal Finance export: wallet ledger entries plus receipt-based food purchases.
+    if ($method === 'GET' && $path === '/meal-finance-report') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+
+        $month = trim((string)($_GET['month'] ?? date('Y-m')));
+        if (!preg_match('/^\\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+            json_response(['error' => 'Invalid month. Use YYYY-MM.'], 422);
+        }
+
+        $monthStart = new DateTimeImmutable($month . '-01');
+        $nextMonthStart = $monthStart->modify('+1 month');
+        $startDate = $monthStart->format('Y-m-d');
+        $nextDate = $nextMonthStart->format('Y-m-d');
+        $messId = (int)$mess['id'];
+        $pdo = db();
+
+        $transactionStmt = $pdo->prepare(
+            'SELECT mwt.id AS transaction_id, mm.id AS membership_id,
+                    u.full_name, u.login_id, mm.room_label,
+                    mwt.transaction_type, mwt.amount, mwt.balance_after,
+                    mwt.reserved_balance_after, mwt.note, mwt.created_at
+             FROM meal_wallet_transactions mwt
+             JOIN meal_wallets mw ON mw.id = mwt.wallet_id
+             JOIN memberships mm ON mm.id = mw.membership_id
+             JOIN users u ON u.id = mm.user_id
+             WHERE mm.mess_id = ?
+               AND mwt.created_at >= ?
+               AND mwt.created_at < ?
+             ORDER BY mwt.created_at, mwt.id'
+        );
+        $transactionStmt->execute([$messId, $startDate, $nextDate]);
+
+        $foodExpenseStmt = $pdo->prepare(
+            'SELECT id, purchase_date, merchant, amount, items_text,
+                    receipt_filename, created_at
+             FROM meal_food_expenses
+             WHERE mess_id = ?
+               AND purchase_date >= ?
+               AND purchase_date < ?
+             ORDER BY purchase_date, id'
+        );
+        $foodExpenseStmt->execute([$messId, $startDate, $nextDate]);
+
+        json_response([
+            'month' => $month,
+            'transactions' => $transactionStmt->fetchAll(PDO::FETCH_ASSOC),
+            'food_expenses' => $foodExpenseStmt->fetchAll(PDO::FETCH_ASSOC)
+        ]);
+    }
+
     if ($method === 'GET' && $path === '/meal-wallets') {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
