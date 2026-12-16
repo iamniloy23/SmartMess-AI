@@ -2110,19 +2110,47 @@ try {
         json_response(['ok' => true, 'wallet' => $walletAfterStmt->fetch()]);
     }
     if ($method === 'GET' && $path === '/meal-plans') {
-        $u=auth_user();
-        $mm=active_membership((int)$u['id']);
-        if($u['role']==='manager'){
-            $mess=manager_mess((int)$u['id']);
-        $stmt = db()->prepare(
-            'SELECT mp.*, u.full_name
-            FROM meal_plans mp
-            JOIN memberships mm ON mm.id = mp.membership_id
-            JOIN users u ON u.id = mm.user_id
-            WHERE mm.mess_id = ?
-            ORDER BY mp.plan_date DESC'
-        );
-        $stmt->execute([$mess['id']]);}elseif($mm){$stmt=db()->prepare('SELECT * FROM meal_plans WHERE membership_id=? ORDER BY plan_date DESC');$stmt->execute([$mm['id']]);}else json_response(['plans'=>[]]);json_response(['plans'=>$stmt->fetchAll()]);
+        $u = auth_user();
+        if ($u['role'] === 'manager') {
+            $mess = manager_mess((int)$u['id']);
+            ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+            $stmt = db()->prepare(
+                'SELECT mp.*, u.full_name
+                 FROM meal_plans mp
+                 JOIN memberships mm ON mm.id = mp.membership_id
+                 JOIN users u ON u.id = mm.user_id
+                 WHERE mm.mess_id = ?
+                 ORDER BY mp.plan_date DESC'
+            );
+            $stmt->execute([(int)$mess['id']]);
+        } elseif ($u['role'] === 'student') {
+            $mm = active_membership((int)$u['id']);
+            if (!$mm) json_response(['plans' => []]);
+
+            $managerStmt = db()->prepare('SELECT manager_id FROM messes WHERE id = ? LIMIT 1');
+            $managerStmt->execute([(int)$mm['mess_id']]);
+            ensure_meal_finance_schema((int)$mm['mess_id'], (int)$managerStmt->fetchColumn());
+
+            $stmt = db()->prepare(
+                'SELECT mp.*,
+                    (SELECT r.status FROM meal_reservations r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "breakfast" LIMIT 1) AS breakfast_reservation_status,
+                    (SELECT r.status FROM meal_reservations r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "lunch" LIMIT 1) AS lunch_reservation_status,
+                    (SELECT r.status FROM meal_reservations r
+                     WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
+                       AND r.meal_type = "dinner" LIMIT 1) AS dinner_reservation_status
+                 FROM meal_plans mp
+                 WHERE mp.membership_id = ?
+                 ORDER BY mp.plan_date DESC'
+            );
+            $stmt->execute([(int)$mm['id']]);
+        } else {
+            json_response(['plans' => []]);
+        }
+        json_response(['plans' => $stmt->fetchAll()]);
     }
     if ($method === 'POST' && $path === '/menus') {
         $u=auth_user(['manager']);$mess=manager_mess((int)$u['id']);require_fields($data,['menu_date']);$stmt=db()->prepare('INSERT INTO menus (mess_id,menu_date,breakfast,lunch,dinner,updated_by) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE breakfast=VALUES(breakfast),lunch=VALUES(lunch),dinner=VALUES(dinner),updated_by=VALUES(updated_by)');$stmt->execute([$mess['id'],$data['menu_date'],$data['breakfast']??'',$data['lunch']??'',$data['dinner']??'',$u['id']]);json_response(['ok'=>true]);
