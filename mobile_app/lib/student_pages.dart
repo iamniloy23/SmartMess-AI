@@ -1966,10 +1966,68 @@ class _MealPlanPageState extends State<MealPlanPage> {
 
           const Text(
             'Your saved choices are loaded automatically when you '
-            'select a date.',
+            'select a date. Funds are reserved when you save. Only meals '
+            'confirmed as served by the manager are charged.',
             textAlign: TextAlign.center,
             style: TextStyle(color: smMuted),
           ),
+
+          if (walletTransactions.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            InfoCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Recent wallet activity',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  ...walletTransactions.take(5).map((transaction) {
+                    final type = transaction['transaction_type']?.toString() ?? '';
+                    final amount = _money(transaction['amount']);
+                    final balanceAfter = _money(transaction['balance_after']);
+                    final createdAt = transaction['created_at']?.toString() ?? '';
+                    final dateLabel = createdAt.length >= 10
+                        ? createdAt.substring(0, 10)
+                        : createdAt;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _transactionLabel(type),
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                Text(
+                                  dateLabel,
+                                  style: const TextStyle(color: smMuted, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(amount),
+                              Text(
+                                'Balance: $balanceAfter',
+                                style: const TextStyle(color: smMuted, fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1978,6 +2036,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
   Widget _mealToggle(
     String name,
     String time,
+    double price,
     bool value,
     ValueChanged<bool> onChanged,
   ) {
@@ -1996,7 +2055,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
                   ),
                 ),
                 Text(
-                  time,
+                  '$time · ${_money(price)}',
                   style: const TextStyle(color: smMuted),
                 ),
               ],
