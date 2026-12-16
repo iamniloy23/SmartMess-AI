@@ -57,18 +57,8 @@ let mealPlans = [];
 let mealPrices = { breakfast: 30, lunch: 50, dinner: 40 };
 let mealWallets = [];
 let mealWalletTopupRequests = [];
-let personalFinanceMonth = getLocalDateString().slice(0, 7);
-let managerPersonalFinanceData = {
-    month: personalFinanceMonth,
-    previous_month: '',
-    budget_limit: 0,
-    total_spent: 0,
-    previous_month_total: 0,
-    expenses: [],
-    category_totals: []
-};
-let editingPersonalExpenseId = null;
-let confirmDeletePersonalExpenseId = null;
+let messFinanceMonth = getLocalDateString().slice(0, 7);
+let messFinanceData = { month: messFinanceMonth, history: [] };
 let mealServingDate = getLocalDateString();
 let mealServingType = 'breakfast';
 let mealServingRoster = [];
@@ -140,7 +130,7 @@ const pages=[
     'Shared bills',
     'Meals & menu',
     'Meal Finance',
-    'Personal Finance',
+    'Mess Finance',
     'Cleaning',
     'Entry / exit',
     'Issues & comments',
@@ -1057,73 +1047,65 @@ function bills() {
     `);
 }
 
-function personalFinance() {
-    const data = managerPersonalFinanceData || {};
-    const expenses = Array.isArray(data.expenses) ? data.expenses : [];
-    const categories = Array.isArray(data.category_totals) ? data.category_totals : [];
-    const budget = Number(data.budget_limit || 0);
-    const spent = Number(data.total_spent || 0);
-    const previousSpent = Number(data.previous_month_total || 0);
-    const remaining = budget - spent;
-    const progress = budget > 0 ? Math.min(100, (spent / budget) * 100) : 0;
-    const overBudget = budget > 0 && spent > budget;
-    const comparison = spent > previousSpent
-        ? `${money(spent - previousSpent)} more than ${esc(data.previous_month || 'last month')}`
-        : spent < previousSpent
-            ? `${money(previousSpent - spent)} less than ${esc(data.previous_month || 'last month')}`
-            : 'Same spending as last month';
+function messFinance() {
+    const history = Array.isArray(messFinanceData.history)
+        ? messFinanceData.history
+        : [];
+    const current = history.find(item => item.month === messFinanceMonth) || {
+        month: messFinanceMonth,
+        rent_collected: 0,
+        shared_bills_total: 0,
+        shared_bills_collected: 0,
+        meal_charges_collected: 0,
+        served_meals: 0
+    };
+    const [year, monthNumber] = messFinanceMonth.split('-').map(Number);
+    const previousMonth = new Date(year, monthNumber - 2, 1);
+    const previousKey = `${previousMonth.getFullYear()}-${String(previousMonth.getMonth() + 1).padStart(2, '0')}`;
+    const labelMonth = month => {
+        const [y, m] = month.split('-').map(Number);
+        return new Date(y, m - 1, 1).toLocaleDateString('en-GB', {
+            month: 'long',
+            year: 'numeric'
+        });
+    };
+    const changeLabel = (value, previousValue) => {
+        const difference = Number(value || 0) - Number(previousValue || 0);
+        if (difference > 0) return `${money(difference)} higher`;
+        if (difference < 0) return `${money(Math.abs(difference))} lower`;
+        return 'No change';
+    };
+    const previous = history.find(item => item.month === previousKey) || {
+        rent_collected: 0,
+        shared_bills_total: 0,
+        shared_bills_collected: 0,
+        meal_charges_collected: 0
+    };
 
-    const defaultExpenseDate = personalFinanceMonth === getLocalDateString().slice(0, 7)
-        ? getLocalDateString()
-        : `${personalFinanceMonth}-01`;
-    const editingExpense = editingPersonalExpenseId
-        ? expenses.find(item => Number(item.id) === Number(editingPersonalExpenseId))
-        : null;
-    if (editingPersonalExpenseId && !editingExpense) {
-        editingPersonalExpenseId = null;
-    }
-    const selectedExpense = editingExpense || {};
-    const categoriesList = [
-        'Food & groceries', 'Transport', 'Utilities', 'Housing', 'Education',
-        'Health', 'Entertainment', 'Shopping', 'Family', 'Other'
-    ];
-    const categoryOptions = categoriesList.map(category =>
-        `<option value="${esc(category)}" ${selectedExpense.category === category ? 'selected' : ''}>${esc(category)}</option>`
-    ).join('');
+    const historyRows = history.map(item => `
+        <tr>
+            <td><strong>${esc(labelMonth(item.month))}</strong></td>
+            <td>${money(item.rent_collected)}</td>
+            <td>${money(item.shared_bills_total)}</td>
+            <td>${money(item.shared_bills_collected)}</td>
+            <td>${money(item.meal_charges_collected)}</td>
+            <td>${Number(item.served_meals || 0)}</td>
+        </tr>
+    `).join('');
 
-    const expenseRows = expenses.length
-        ? expenses.map(expense => {
-            const id = Number(expense.id);
-            const confirmingDelete = Number(confirmDeletePersonalExpenseId) === id;
-            return `<tr>
-                <td>${esc(String(expense.spent_on || '').slice(0, 10))}</td>
-                <td>${esc(expense.category || 'Other')}</td>
-                <td>${esc(expense.description || '—')}</td>
-                <td>${money(expense.amount)}</td>
-                <td><div class="actions">
-                    ${confirmingDelete
-                        ? `${button('Confirm', `confirm-delete-personal-expense-${id}`, 'small')}${button('Cancel', `cancel-delete-personal-expense-${id}`, 'small outline')}`
-                        : `${button('Edit', `edit-personal-expense-${id}`, 'small outline')}${button('Delete', `delete-personal-expense-${id}`, 'small outline')}`}
-                </div></td>
-            </tr>`;
-        }).join('')
-        : '<tr><td colspan="5">No personal expenses recorded for this month.</td></tr>';
-
-    const categoryRows = categories.length
-        ? categories.map(item => `<tr><td>${esc(item.category)}</td><td>${money(item.total)}</td></tr>`).join('')
-        : '<tr><td colspan="2">No category spending yet.</td></tr>';
-
-    return shell('Personal Finance', `
+    return shell('Mess Finance', `
         <section class="card">
             <div class="topline" style="margin-bottom:10px">
                 <div>
-                    <h2 style="margin:0">My personal spending</h2>
-                    <p class="subtle" style="margin:5px 0 0">Private to your manager account. These expenses are not added to student shared bills.</p>
+                    <h2 style="margin:0">Monthly mess finance overview</h2>
+                    <p class="subtle" style="margin:5px 0 0">
+                        Separate monthly records for rent, shared bills and meal finance.
+                    </p>
                 </div>
-                <form id="personalFinanceMonthForm" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+                <form id="messFinanceMonthForm" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
                     <div class="field" style="margin:0">
-                        <label for="personalFinanceMonth">Choose month</label>
-                        <input id="personalFinanceMonth" name="month" type="month" value="${esc(personalFinanceMonth)}" required>
+                        <label for="messFinanceMonth">Choose month</label>
+                        <input id="messFinanceMonth" name="month" type="month" value="${esc(messFinanceMonth)}" required>
                     </div>
                     <button class="btn outline" type="submit">View month</button>
                 </form>
@@ -1132,97 +1114,74 @@ function personalFinance() {
 
         <div class="grid stats" style="margin-top:14px">
             <div class="card">
-                <div class="subtle">Monthly budget</div>
-                <div class="stat-value">${budget > 0 ? money(budget) : 'Not set'}</div>
-                <div class="subtle">${budget > 0 ? 'Your spending limit' : 'Set a limit to track your budget'}</div>
+                <div class="stat-label">Rent collected · Manager account</div>
+                <div class="stat-value">${money(current.rent_collected)}</div>
+                <div class="subtle">Approved rent payments only</div>
             </div>
             <div class="card">
-                <div class="subtle">Actual spending</div>
-                <div class="stat-value">${money(spent)}</div>
-                <div class="subtle">${expenses.length} recorded expense(s)</div>
+                <div class="stat-label">Shared bills · Recorded</div>
+                <div class="stat-value">${money(current.shared_bills_total)}</div>
+                <div class="subtle">Bills posted in Shared Bills</div>
             </div>
             <div class="card">
-                <div class="subtle">${budget > 0 ? (overBudget ? 'Over budget' : 'Budget remaining') : 'Previous month'}</div>
-                <div class="stat-value">${budget > 0 ? money(Math.abs(remaining)) : money(previousSpent)}</div>
-                <div class="subtle">${budget > 0 ? (overBudget ? 'Above your monthly limit' : 'Available within your limit') : esc(data.previous_month || 'Last month')}</div>
+                <div class="stat-label">Shared bills · Collected</div>
+                <div class="stat-value">${money(current.shared_bills_collected)}</div>
+                <div class="subtle">Approved student bill payments</div>
             </div>
             <div class="card">
-                <div class="subtle">Month-to-month comparison</div>
-                <div class="stat-value" style="font-size:18px">${comparison}</div>
-                <div class="subtle">Compared with ${esc(data.previous_month || 'the previous month')}</div>
+                <div class="stat-label">Meal Finance · Meal charges</div>
+                <div class="stat-value">${money(current.meal_charges_collected)}</div>
+                <div class="subtle">${Number(current.served_meals || 0)} confirmed meals charged to student wallets</div>
             </div>
         </div>
 
-        <div class="card" style="margin-top:14px">
-            <div class="topline" style="margin-bottom:8px">
-                <h2 style="margin:0">Budget progress</h2>
-                ${budget > 0 ? pill(overBudget ? 'Limit exceeded' : 'Within limit', overBudget ? 'red' : 'green') : pill('No limit set', 'amber')}
+        <section class="card" style="margin-top:14px">
+            <h2>Compared with ${esc(labelMonth(previousKey))}</h2>
+            <div class="grid two" style="margin-top:10px">
+                <div>
+                    <div class="stat-label">Rent collected</div>
+                    <strong>${changeLabel(current.rent_collected, previous.rent_collected)}</strong>
+                </div>
+                <div>
+                    <div class="stat-label">Shared bills recorded</div>
+                    <strong>${changeLabel(current.shared_bills_total, previous.shared_bills_total)}</strong>
+                </div>
+                <div>
+                    <div class="stat-label">Shared bill payments collected</div>
+                    <strong>${changeLabel(current.shared_bills_collected, previous.shared_bills_collected)}</strong>
+                </div>
+                <div>
+                    <div class="stat-label">Meal charges collected</div>
+                    <strong>${changeLabel(current.meal_charges_collected, previous.meal_charges_collected)}</strong>
+                </div>
             </div>
-            <div style="height:12px;background:#edf0f4;border-radius:999px;overflow:hidden">
-                <div style="height:100%;width:${progress}%;background:${overBudget ? '#d65a5a' : '#27956d'};border-radius:999px"></div>
-            </div>
-            <p class="subtle" style="margin:8px 0 0">${budget > 0 ? `${progress.toFixed(1)}% of your monthly budget used. ${overBudget ? `You spent ${money(spent - budget)} above the limit.` : `${money(remaining)} remaining.`}` : 'Set a monthly budget below to compare your expenses against a spending limit.'}</p>
-        </div>
+        </section>
 
-        <div class="grid two" style="margin-top:14px">
-            <section class="card">
-                <h2>Monthly spending limit</h2>
-                <form id="managerPersonalBudgetForm">
-                    <input type="hidden" name="budget_month" value="${esc(personalFinanceMonth)}">
-                    <div class="field">
-                        <label>Budget limit for ${esc(personalFinanceMonth)}</label>
-                        <input name="budget_limit" type="number" min="0" max="9999999999.99" step="0.01" value="${budget > 0 ? budget : ''}" placeholder="e.g. 15000" required>
-                    </div>
-                    <button class="btn" type="submit">Save monthly limit</button>
-                    <p class="subtle">Enter 0 to remove the spending limit. Your expense records will remain saved.</p>
-                </form>
-            </section>
-            <section class="card">
-                <h2>${editingExpense ? 'Edit personal expense' : 'Add personal expense'}</h2>
-                <form id="managerPersonalExpenseForm">
-                    <div class="field">
-                        <label>Expense date</label>
-                        <input type="date" name="spent_on" value="${esc(String(selectedExpense.spent_on || defaultExpenseDate).slice(0, 10))}" required>
-                    </div>
-                    <div class="field">
-                        <label>Category</label>
-                        <select name="category" required><option value="">Select category</option>${categoryOptions}</select>
-                    </div>
-                    <div class="field">
-                        <label>Amount (৳)</label>
-                        <input type="number" name="amount" min="0.01" max="9999999999.99" step="0.01" value="${editingExpense ? Number(editingExpense.amount) : ''}" placeholder="e.g. 250" required>
-                    </div>
-                    <div class="field">
-                        <label>Description (optional)</label>
-                        <input name="description" maxlength="255" value="${esc(selectedExpense.description || '')}" placeholder="What did you spend on?">
-                    </div>
-                    <div class="actions">
-                        <button class="btn" type="submit">${editingExpense ? 'Update expense' : 'Save expense'}</button>
-                        ${editingExpense ? button('Cancel', 'cancel-personal-expense-edit', 'outline') : ''}
-                    </div>
-                </form>
-            </section>
-        </div>
+        <section class="card" style="margin-top:14px">
+            <h2>Monthly comparison · Last 6 months</h2>
+            <div class="table-wrap"><table>
+                <thead>
+                    <tr>
+                        <th>Month</th>
+                        <th>Rent collected</th>
+                        <th>Shared bills recorded</th>
+                        <th>Shared bills collected</th>
+                        <th>Meal charges</th>
+                        <th>Meals served</th>
+                    </tr>
+                </thead>
+                <tbody>${historyRows || '<tr><td colspan="6">No monthly finance records found.</td></tr>'}</tbody>
+            </table></div>
+        </section>
 
-        <div class="grid two" style="margin-top:14px">
-            <section class="card">
-                <h2>Spending by category</h2>
-                <div class="table-wrap"><table>
-                    <thead><tr><th>Category</th><th>Total</th></tr></thead>
-                    <tbody>${categoryRows}</tbody>
-                </table></div>
-            </section>
-            <section class="card">
-                <h2>Monthly expense history · ${esc(personalFinanceMonth)}</h2>
-                <div class="table-wrap"><table>
-                    <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>Action</th></tr></thead>
-                    <tbody>${expenseRows}</tbody>
-                </table></div>
-            </section>
-        </div>
+        <p class="subtle" style="margin-top:10px">
+            Rent is shown separately as money collected for the manager's account.
+            Shared bill totals and collections come from Shared Bills.
+            Meal charges include only confirmed served reservations charged through Meal Finance;
+            wallet top-ups are not counted as meal collections.
+        </p>
     `);
 }
-
 function menuWeekday(dateValue) {
     const date = new Date(`${dateValue}T12:00:00`);
     return Number.isNaN(date.getTime()) ? new Date().getDay() : date.getDay();
@@ -3069,7 +3028,7 @@ function kitchen() {
         </main>
     `;
 }
-function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'Personal Finance':personalFinance,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'Mess Finance':messFinance,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
@@ -3130,7 +3089,7 @@ async function loadManagerData() {
         mealPriceResult,
         mealWalletResult,
         mealWalletTopupRequestResult,
-        personalFinanceResult
+        messFinanceResult
 
     ] = await Promise.all([
         window.smartMessApi.request(
@@ -3189,21 +3148,12 @@ async function loadManagerData() {
         }),
 
         window.smartMessApi.request(
-            `/manager-personal-finance?month=${encodeURIComponent(personalFinanceMonth)}`
+            `/mess-finance?month=${encodeURIComponent(messFinanceMonth)}`
         ).catch(error => {
-            if (error.status === 404) {
-                return {
-                    month: personalFinanceMonth,
-                    previous_month: '',
-                    budget_limit: 0,
-                    total_spent: 0,
-                    previous_month_total: 0,
-                    expenses: [],
-                    category_totals: []
-                };
-            }
+            if (error.status === 404) return { month: messFinanceMonth, history: [] };
             throw error;
         })
+
     ]);
 
     const statusLabels = {
@@ -3265,16 +3215,10 @@ async function loadManagerData() {
     };
     mealWallets = mealWalletResult.wallets || [];
     mealWalletTopupRequests = mealWalletTopupRequestResult.requests || [];
-    managerPersonalFinanceData = {
-        month: personalFinanceResult.month || personalFinanceMonth,
-        previous_month: personalFinanceResult.previous_month || '',
-        budget_limit: Number(personalFinanceResult.budget_limit || 0),
-        total_spent: Number(personalFinanceResult.total_spent || 0),
-        previous_month_total: Number(personalFinanceResult.previous_month_total || 0),
-        expenses: personalFinanceResult.expenses || [],
-        category_totals: personalFinanceResult.category_totals || []
+    messFinanceData = {
+        month: messFinanceResult.month || messFinanceMonth,
+        history: Array.isArray(messFinanceResult.history) ? messFinanceResult.history : []
     };
-
     // Guard accounts assigned to this manager's mess.
     staffMembers = sortNewestFirst(staffResult.staff || [], ['created_at']);
 
@@ -3902,60 +3846,6 @@ if (m) {
 }
 
 
-m = action.match(/^edit-personal-expense-(\d+)$/);
-if (m) {
-    const expenseId = Number(m[1]);
-    if (!(managerPersonalFinanceData.expenses || []).some(item => Number(item.id) === expenseId)) {
-        notice('Personal expense not found.');
-        return;
-    }
-    editingPersonalExpenseId = expenseId;
-    confirmDeletePersonalExpenseId = null;
-    render();
-    return;
-}
-
-if (action === 'cancel-personal-expense-edit') {
-    editingPersonalExpenseId = null;
-    render();
-    return;
-}
-
-m = action.match(/^delete-personal-expense-(\d+)$/);
-if (m) {
-    confirmDeletePersonalExpenseId = Number(m[1]);
-    render();
-    return;
-}
-
-m = action.match(/^cancel-delete-personal-expense-(\d+)$/);
-if (m) {
-    if (Number(confirmDeletePersonalExpenseId) === Number(m[1])) {
-        confirmDeletePersonalExpenseId = null;
-        render();
-    }
-    return;
-}
-
-m = action.match(/^confirm-delete-personal-expense-(\d+)$/);
-if (m) {
-    const expenseId = Number(m[1]);
-    try {
-        await window.smartMessApi.request(
-            `/manager-personal-expenses/${expenseId}`,
-            { method: 'DELETE' }
-        );
-        confirmDeletePersonalExpenseId = null;
-        editingPersonalExpenseId = null;
-        await loadManagerData();
-        render();
-        notice('Personal expense deleted.');
-    } catch (error) {
-        notice('Could not delete personal expense: ' + error.message);
-    }
-    return;
-}
-
 m = action.match(/^remove-member-(\d+)$/);
 
 if (m) {
@@ -4045,87 +3935,24 @@ app.addEventListener('submit', async e => {
   }
 
 
-  if (form.id === 'personalFinanceMonthForm') {
+  if (form.id === 'messFinanceMonthForm') {
     const month = String(data.month || '').trim();
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
       notice('Please choose a valid month.');
       return;
     }
     try {
       const result = await window.smartMessApi.request(
-        `/manager-personal-finance?month=${encodeURIComponent(month)}`
+        `/mess-finance?month=${encodeURIComponent(month)}`
       );
-      personalFinanceMonth = month;
-      managerPersonalFinanceData = {
+      messFinanceMonth = month;
+      messFinanceData = {
         month: result.month || month,
-        previous_month: result.previous_month || '',
-        budget_limit: Number(result.budget_limit || 0),
-        total_spent: Number(result.total_spent || 0),
-        previous_month_total: Number(result.previous_month_total || 0),
-        expenses: result.expenses || [],
-        category_totals: result.category_totals || []
+        history: Array.isArray(result.history) ? result.history : []
       };
-      editingPersonalExpenseId = null;
-      confirmDeletePersonalExpenseId = null;
       render();
     } catch (error) {
-      notice('Could not load personal finance data: ' + error.message);
-    }
-    return;
-  }
-
-  if (form.id === 'managerPersonalBudgetForm') {
-    const month = String(data.budget_month || '').trim();
-    const budgetLimit = Number(data.budget_limit);
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
-        !Number.isFinite(budgetLimit) || budgetLimit < 0 || budgetLimit > 9999999999.99) {
-      notice('Please enter a valid monthly budget limit.');
-      return;
-    }
-    try {
-      await window.smartMessApi.request('/manager-personal-budget', {
-        method: 'PUT',
-        body: { budget_month: month, budget_limit: budgetLimit }
-      });
-      await loadManagerData();
-      render();
-      notice('Monthly personal spending limit saved.');
-    } catch (error) {
-      notice('Could not save monthly budget: ' + error.message);
-    }
-    return;
-  }
-
-  if (form.id === 'managerPersonalExpenseForm') {
-    const spentOn = String(data.spent_on || '').trim();
-    const category = String(data.category || '').trim();
-    const amount = Number(data.amount);
-    const description = String(data.description || '').trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn) ||
-        !category || !Number.isFinite(amount) || amount <= 0 ||
-        amount > 9999999999.99 || description.length > 255) {
-      notice('Please enter a valid date, category, amount and description.');
-      return;
-    }
-    try {
-      const editingId = editingPersonalExpenseId;
-      await window.smartMessApi.request(
-        editingId
-          ? `/manager-personal-expenses/${editingId}`
-          : '/manager-personal-expenses',
-        {
-          method: editingId ? 'PUT' : 'POST',
-          body: { spent_on: spentOn, category, amount, description }
-        }
-      );
-      personalFinanceMonth = spentOn.slice(0, 7);
-      editingPersonalExpenseId = null;
-      confirmDeletePersonalExpenseId = null;
-      await loadManagerData();
-      render();
-      notice(editingId ? 'Personal expense updated.' : 'Personal expense recorded.');
-    } catch (error) {
-      notice('Could not save personal expense: ' + error.message);
+      notice('Could not load mess finance summary: ' + error.message);
     }
     return;
   }

@@ -1837,6 +1837,117 @@ try {
         json_response(['ok' => true, 'prices' => $prices]);
     }
 
+    // Manager finance summary keeps rent, shared bills and meal charges separate.
+    if ($method === 'GET' && $path === '/mess-finance') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+
+        $month = trim((string)($_GET['month'] ?? date('Y-m')));
+        if (!preg_match('/^\\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+            json_response(['error' => 'Invalid month. Use YYYY-MM.'], 422);
+        }
+
+        $selectedMonthStart = new DateTimeImmutable($month . '-01');
+        $firstMonthStart = $selectedMonthStart->modify('-5 months');
+        $nextMonthStart = $selectedMonthStart->modify('+1 month');
+        $firstMonth = $firstMonthStart->format('Y-m');
+        $nextMonth = $nextMonthStart->format('Y-m');
+        $firstDate = $firstMonthStart->format('Y-m-d');
+        $nextDate = $nextMonthStart->format('Y-m-d');
+        $messId = (int)$mess['id'];
+        $pdo = db();
+
+        $rentStmt = $pdo->prepare(
+            'SELECT rp.bill_month AS month, COALESCE(SUM(rp.amount), 0) AS total
+             FROM rent_payments rp
+             JOIN memberships mm ON mm.id = rp.membership_id
+             WHERE mm.mess_id = ?
+               AND rp.status = "approved"
+               AND rp.bill_month >= ?
+               AND rp.bill_month < ?
+             GROUP BY rp.bill_month'
+        );
+        $rentStmt->execute([$messId, $firstMonth, $nextMonth]);
+
+        $sharedBillStmt = $pdo->prepare(
+            'SELECT bill_month AS month, COALESCE(SUM(amount), 0) AS total
+             FROM expenses
+             WHERE mess_id = ? AND bill_month >= ? AND bill_month < ?
+             GROUP BY bill_month'
+        );
+        $sharedBillStmt->execute([$messId, $firstMonth, $nextMonth]);
+
+        $sharedCollectionStmt = $pdo->prepare(
+            'SELECT ep.bill_month AS month, COALESCE(SUM(ep.amount), 0) AS total
+             FROM expense_payments ep
+             JOIN memberships mm ON mm.id = ep.membership_id
+             WHERE mm.mess_id = ?
+               AND ep.status = "approved"
+               AND ep.bill_month >= ?
+               AND ep.bill_month < ?
+             GROUP BY ep.bill_month'
+        );
+        $sharedCollectionStmt->execute([$messId, $firstMonth, $nextMonth]);
+
+        // Count only meals that were confirmed as served and charged to student wallets.
+        // Wallet top-ups are intentionally not counted as meal collections until consumed.
+        $mealStmt = $pdo->prepare(
+            'SELECT DATE_FORMAT(meal_date, "%Y-%m") AS month,
+                    COALESCE(SUM(price), 0) AS total,
+                    COUNT(*) AS served_meals
+             FROM meal_reservations
+             WHERE mess_id = ?
+               AND status = "charged"
+               AND meal_date >= ?
+               AND meal_date < ?
+             GROUP BY DATE_FORMAT(meal_date, "%Y-%m")'
+        );
+        $mealStmt->execute([$messId, $firstDate, $nextDate]);
+
+        $rentByMonth = [];
+        foreach ($rentStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $rentByMonth[(string)$row['month']] = (float)$row['total'];
+        }
+
+        $sharedBillsByMonth = [];
+        foreach ($sharedBillStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $sharedBillsByMonth[(string)$row['month']] = (float)$row['total'];
+        }
+
+        $sharedCollectionsByMonth = [];
+        foreach ($sharedCollectionStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $sharedCollectionsByMonth[(string)$row['month']] = (float)$row['total'];
+        }
+
+        $mealsByMonth = [];
+        foreach ($mealStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $mealsByMonth[(string)$row['month']] = [
+                'total' => (float)$row['total'],
+                'served_meals' => (int)$row['served_meals']
+            ];
+        }
+
+        $history = [];
+        for ($offset = 5; $offset >= 0; $offset--) {
+            $historyMonth = $selectedMonthStart->modify('-' . $offset . ' months')->format('Y-m');
+            $mealSummary = $mealsByMonth[$historyMonth] ?? ['total' => 0.0, 'served_meals' => 0];
+            $history[] = [
+                'month' => $historyMonth,
+                'rent_collected' => $rentByMonth[$historyMonth] ?? 0.0,
+                'shared_bills_total' => $sharedBillsByMonth[$historyMonth] ?? 0.0,
+                'shared_bills_collected' => $sharedCollectionsByMonth[$historyMonth] ?? 0.0,
+                'meal_charges_collected' => $mealSummary['total'],
+                'served_meals' => $mealSummary['served_meals']
+            ];
+        }
+
+        json_response([
+            'month' => $month,
+            'history' => $history
+        ]);
+    }
+
     if ($method === 'GET' && $path === '/meal-wallets') {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
