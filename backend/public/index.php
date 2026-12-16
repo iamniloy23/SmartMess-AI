@@ -70,6 +70,39 @@ function ensure_meal_finance_schema(int $messId, int $managerId): void {
         FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
     ) ENGINE=InnoDB');
 
+    $pdo->exec('CREATE TABLE IF NOT EXISTS meal_reservations (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        mess_id BIGINT UNSIGNED NOT NULL,
+        membership_id BIGINT UNSIGNED NOT NULL,
+        wallet_id BIGINT UNSIGNED NOT NULL,
+        meal_date DATE NOT NULL,
+        meal_type ENUM("breakfast", "lunch", "dinner") NOT NULL,
+        price DECIMAL(12,2) NOT NULL,
+        status ENUM("reserved", "charged", "released") NOT NULL DEFAULT "reserved",
+        served_at TIMESTAMP NULL,
+        finalized_at TIMESTAMP NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_member_meal_reservation (membership_id, meal_date, meal_type),
+        INDEX idx_mess_meal_reservations (mess_id, meal_date, meal_type, status),
+        FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+        FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE,
+        FOREIGN KEY (wallet_id) REFERENCES meal_wallets(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB');
+
+    $pdo->exec('CREATE TABLE IF NOT EXISTS meal_serving_confirmations (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        mess_id BIGINT UNSIGNED NOT NULL,
+        meal_date DATE NOT NULL,
+        meal_type ENUM("breakfast", "lunch", "dinner") NOT NULL,
+        served_count INT UNSIGNED NOT NULL DEFAULT 0,
+        confirmed_by BIGINT UNSIGNED NOT NULL,
+        confirmed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_mess_meal_serving_confirmation (mess_id, meal_date, meal_type),
+        FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+        FOREIGN KEY (confirmed_by) REFERENCES users(id)
+    ) ENGINE=InnoDB');
+
     // Seed the suggested starting prices only for meals that do not have a price yet.
     $seed = $pdo->prepare(
         'INSERT IGNORE INTO mess_meal_prices (mess_id, meal_type, price, updated_by)
@@ -1657,27 +1690,215 @@ try {
         json_response(['wallet' => $wallet, 'transactions' => $historyStmt->fetchAll()]);
     }
 
+    if ($method === 'GET' && $path === '/meal-reservations') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        $mealDate = trim((string)($_GET['meal_date'] ?? ''));
+        $mealType = trim((string)($_GET['meal_type'] ?? ''));
+        $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $mealDate);
+        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $mealDate) {
+            json_response(['error' => 'Select a valid meal date.'], 422);
+        }
+        if (!in_array($mealType, ['breakfast', 'lunch', 'dinner'], true)) {
+            json_response(['error' => 'Select a valid meal type.'], 422);
+        }
+
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+        $confirmationStmt = db()->prepare(
+            'SELECT meal_date, meal_type, served_count, confirmed_at
+             FROM meal_serving_confirmations
+             WHERE mess_id = ? AND meal_date = ? AND meal_type = ? LIMIT 1'
+        );
+        $confirmationStmt->execute([(int)$mess['id'], $mealDate, $mealType]);
+        $confirmation = $confirmationStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+        $reservationStmt = db()->prepare(
+            'SELECT r.membership_id, r.price, r.status, r.served_at, r.finalized_at,
+                    u.full_name, u.login_id, mm.room_label, mm.status AS membership_status
+             FROM meal_reservations r
+             JOIN memberships mm ON mm.id = r.membership_id
+             JOIN users u ON u.id = mm.user_id
+             WHERE r.mess_id = ? AND r.meal_date = ? AND r.meal_type = ?
+             ORDER BY u.full_name, r.membership_id'
+        );
+        $reservationStmt->execute([(int)$mess['id'], $mealDate, $mealType]);
+        json_response([
+            'confirmation' => $confirmation,
+            'reservations' => $reservationStmt->fetchAll(PDO::FETCH_ASSOC)
+        ]);
+    }
+
+    if ($method === 'POST' && $path === '/meal-reservations/confirm') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['meal_date', 'meal_type', 'served_members']);
+
+        $mealDate = trim((string)$data['meal_date']);
+        $mealType = trim((string)$data['meal_type']);
+        $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $mealDate);
+        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $mealDate) {
+            json_response(['error' => 'Select a valid meal date.'], 422);
+        }
+        if (!in_array($mealType, ['breakfast', 'lunch', 'dinner'], true)) {
+            json_response(['error' => 'Select a valid meal type.'], 422);
+        }
+        $todayDhaka = new DateTimeImmutable('today', new DateTimeZone('Asia/Dhaka'));
+        if ($mealDate > $todayDhaka->format('Y-m-d')) {
+            json_response(['error' => 'You can confirm meal servings only on or after the meal date.'], 422);
+        }
+        if (!is_array($data['served_members'])) {
+            json_response(['error' => 'Served students must be submitted as a list.'], 422);
+        }
+
+        $servedIds = [];
+        foreach ($data['served_members'] as $value) {
+            $id = filter_var($value, FILTER_VALIDATE_INT);
+            if ($id === false || $id < 1) {
+                json_response(['error' => 'The served student list contains an invalid student.'], 422);
+            }
+            $servedIds[] = (int)$id;
+        }
+        $servedIds = array_values(array_unique($servedIds));
+
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $existingConfirmation = $pdo->prepare(
+                'SELECT id FROM meal_serving_confirmations
+                 WHERE mess_id = ? AND meal_date = ? AND meal_type = ? FOR UPDATE'
+            );
+            $existingConfirmation->execute([(int)$mess['id'], $mealDate, $mealType]);
+            if ($existingConfirmation->fetch()) {
+                $pdo->rollBack();
+                json_response(['error' => 'Meal servings have already been confirmed for this date and meal.'], 409);
+            }
+
+            $reservationStmt = $pdo->prepare(
+                'SELECT id, membership_id, wallet_id, price
+                 FROM meal_reservations
+                 WHERE mess_id = ? AND meal_date = ? AND meal_type = ? AND status = "reserved"
+                 ORDER BY membership_id FOR UPDATE'
+            );
+            $reservationStmt->execute([(int)$mess['id'], $mealDate, $mealType]);
+            $reservations = $reservationStmt->fetchAll(PDO::FETCH_ASSOC);
+            $reservedMembershipIds = array_map(
+                static fn($row) => (int)$row['membership_id'],
+                $reservations
+            );
+            if (array_diff($servedIds, $reservedMembershipIds)) {
+                $pdo->rollBack();
+                json_response(['error' => 'Only students with a reserved meal can be marked as served.'], 422);
+            }
+
+            $pdo->prepare(
+                'INSERT INTO meal_serving_confirmations
+                    (mess_id, meal_date, meal_type, served_count, confirmed_by)
+                 VALUES (?, ?, ?, ?, ?)'
+            )->execute([
+                (int)$mess['id'], $mealDate, $mealType, count($servedIds), (int)$u['id']
+            ]);
+
+            $servedLookup = array_fill_keys($servedIds, true);
+            $walletStmt = $pdo->prepare(
+                'SELECT id, balance, reserved_balance FROM meal_wallets WHERE id = ? FOR UPDATE'
+            );
+            $walletUpdate = $pdo->prepare(
+                'UPDATE meal_wallets SET balance = ?, reserved_balance = ? WHERE id = ?'
+            );
+            $transactionInsert = $pdo->prepare(
+                'INSERT INTO meal_wallet_transactions
+                    (wallet_id, transaction_type, amount, balance_after, reserved_balance_after, note, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            );
+            $reservationUpdate = $pdo->prepare(
+                'UPDATE meal_reservations
+                 SET status = ?, served_at = ?, finalized_at = CURRENT_TIMESTAMP
+                 WHERE id = ?'
+            );
+
+            $totalChargedCents = 0;
+            foreach ($reservations as $reservation) {
+                $membershipId = (int)$reservation['membership_id'];
+                $walletId = (int)$reservation['wallet_id'];
+                $priceCents = (int)round((float)$reservation['price'] * 100);
+                $isServed = isset($servedLookup[$membershipId]);
+
+                $walletStmt->execute([$walletId]);
+                $wallet = $walletStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$wallet) throw new RuntimeException('A meal wallet could not be found during serving confirmation.');
+
+                $balanceCents = (int)round((float)$wallet['balance'] * 100);
+                $reservedCents = (int)round((float)$wallet['reserved_balance'] * 100);
+                if ($reservedCents < $priceCents || ($isServed && $balanceCents < $priceCents)) {
+                    throw new RuntimeException('A wallet balance no longer matches its reservation. No meal charges were applied.');
+                }
+
+                $newReservedCents = $reservedCents - $priceCents;
+                $newBalanceCents = $isServed ? $balanceCents - $priceCents : $balanceCents;
+                $newBalance = number_format($newBalanceCents / 100, 2, '.', '');
+                $newReserved = number_format($newReservedCents / 100, 2, '.', '');
+                $amount = number_format($priceCents / 100, 2, '.', '');
+                $transactionType = $isServed ? 'charge' : 'release';
+                $note = $isServed
+                    ? 'Meal served: ' . $mealType . ' on ' . $mealDate
+                    : 'Meal not served; reservation released: ' . $mealType . ' on ' . $mealDate;
+
+                $walletUpdate->execute([$newBalance, $newReserved, $walletId]);
+                $transactionInsert->execute([
+                    $walletId, $transactionType, $amount, $newBalance, $newReserved,
+                    $note, (int)$u['id']
+                ]);
+                $reservationUpdate->execute([
+                    $isServed ? 'charged' : 'released',
+                    $isServed ? date('Y-m-d H:i:s') : null,
+                    (int)$reservation['id']
+                ]);
+
+                if ($isServed) $totalChargedCents += $priceCents;
+            }
+
+            $actualCount = count($servedIds);
+            $plannedCount = count($reservations);
+            $mealRecordStmt = $pdo->prepare(
+                'INSERT INTO meal_records
+                    (mess_id, meal_date, meal_type, planned_count, actual_count, recorded_by)
+                 VALUES (?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                    planned_count = VALUES(planned_count),
+                    actual_count = VALUES(actual_count),
+                    recorded_by = VALUES(recorded_by)'
+            );
+            $mealRecordStmt->execute([
+                (int)$mess['id'], $mealDate, $mealType,
+                $plannedCount, $actualCount, (int)$u['id']
+            ]);
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+        json_response([
+            'ok' => true,
+            'served_count' => count($servedIds),
+            'planned_count' => count($reservations),
+            'total_charged' => number_format($totalChargedCents / 100, 2, '.', '')
+        ]);
+    }
+
     if ($method === 'POST' && $path === '/meal-plans') {
         $u = auth_user(['student']);
         $mm = active_membership((int)$u['id']);
-
-        if (!$mm) {
-            json_response(['error' => 'Join a mess first'], 409);
-        }
+        if (!$mm) json_response(['error' => 'Join a mess first.'], 409);
 
         require_fields($data, ['plan_date']);
 
         // Use Bangladesh time for the meal-plan deadline.
         $timezone = new DateTimeZone('Asia/Dhaka');
         $dateString = (string)$data['plan_date'];
-
-        // Validate the selected meal date.
-        $mealDate = DateTimeImmutable::createFromFormat(
-            '!Y-m-d',
-            $dateString,
-            $timezone
-        );
-
+        $mealDate = DateTimeImmutable::createFromFormat('!Y-m-d', $dateString, $timezone);
         if (!$mealDate || $mealDate->format('Y-m-d') !== $dateString) {
             json_response(['error' => 'Invalid meal date. Use YYYY-MM-DD.'], 422);
         }
@@ -1685,32 +1906,180 @@ try {
         // Deadline: 9:00 PM on the day before the meal.
         $deadline = $mealDate->modify('-1 day')->setTime(21, 0, 0);
         $now = new DateTimeImmutable('now', $timezone);
-
         if ($now >= $deadline) {
             json_response([
                 'error' => 'Meal-plan deadline has passed. Plans must be submitted by 9:00 PM on the previous day. Contact your manager for changes.'
             ], 409);
         }
 
-        $stmt = db()->prepare(
-            'INSERT INTO meal_plans
-            (membership_id, plan_date, breakfast, lunch, dinner)
-            VALUES (?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE
-            breakfast = VALUES(breakfast),
-            lunch = VALUES(lunch),
-            dinner = VALUES(dinner)'
+        $selectedMeals = [];
+        foreach (['breakfast', 'lunch', 'dinner'] as $mealType) {
+            $raw = $data[$mealType] ?? 0;
+            if (is_bool($raw)) {
+                $selectedMeals[$mealType] = $raw;
+            } elseif (in_array(trim((string)$raw), ['0', '1'], true)) {
+                $selectedMeals[$mealType] = trim((string)$raw) === '1';
+            } else {
+                json_response(['error' => 'Meal selections must be either 0 or 1.'], 422);
+            }
+        }
+
+        $managerStmt = db()->prepare('SELECT manager_id FROM messes WHERE id = ? LIMIT 1');
+        $managerStmt->execute([(int)$mm['mess_id']]);
+        $managerId = (int)$managerStmt->fetchColumn();
+        ensure_meal_finance_schema((int)$mm['mess_id'], $managerId);
+
+        $priceStmt = db()->prepare(
+            'SELECT meal_type, price FROM mess_meal_prices WHERE mess_id = ?'
         );
+        $priceStmt->execute([(int)$mm['mess_id']]);
+        $priceCents = [];
+        foreach ($priceStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $priceCents[(string)$row['meal_type']] = (int)round((float)$row['price'] * 100);
+        }
 
-        $stmt->execute([
-            $mm['id'],
-            $dateString,
-            (int)($data['breakfast'] ?? 0),
-            (int)($data['lunch'] ?? 0),
-            (int)($data['dinner'] ?? 0)
-        ]);
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $planLock = $pdo->prepare(
+                'SELECT id FROM meal_plans WHERE membership_id = ? AND plan_date = ? FOR UPDATE'
+            );
+            $planLock->execute([(int)$mm['id'], $dateString]);
 
-        json_response(['ok' => true]);
+            $pdo->prepare('INSERT IGNORE INTO meal_wallets (membership_id) VALUES (?)')
+                ->execute([(int)$mm['id']]);
+            $walletStmt = $pdo->prepare(
+                'SELECT id, balance, reserved_balance
+                 FROM meal_wallets WHERE membership_id = ? FOR UPDATE'
+            );
+            $walletStmt->execute([(int)$mm['id']]);
+            $wallet = $walletStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$wallet) throw new RuntimeException('Could not load your meal wallet.');
+
+            $balanceCents = (int)round((float)$wallet['balance'] * 100);
+            $reservedCents = (int)round((float)$wallet['reserved_balance'] * 100);
+            $walletId = (int)$wallet['id'];
+
+            $reservationLock = $pdo->prepare(
+                'SELECT id, price, status FROM meal_reservations
+                 WHERE membership_id = ? AND meal_date = ? AND meal_type = ? FOR UPDATE'
+            );
+            $insertReservation = $pdo->prepare(
+                'INSERT INTO meal_reservations
+                    (mess_id, membership_id, wallet_id, meal_date, meal_type, price, status)
+                 VALUES (?, ?, ?, ?, ?, ?, "reserved")'
+            );
+            $updateReservation = $pdo->prepare(
+                'UPDATE meal_reservations
+                 SET price = ?, status = "reserved", served_at = NULL, finalized_at = NULL
+                 WHERE id = ?'
+            );
+            $updateWallet = $pdo->prepare(
+                'UPDATE meal_wallets SET reserved_balance = ? WHERE id = ?'
+            );
+            $insertTransaction = $pdo->prepare(
+                'INSERT INTO meal_wallet_transactions
+                    (wallet_id, transaction_type, amount, balance_after, reserved_balance_after, note, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            );
+
+            foreach (['breakfast', 'lunch', 'dinner'] as $mealType) {
+                $reservationLock->execute([(int)$mm['id'], $dateString, $mealType]);
+                $reservation = $reservationLock->fetch(PDO::FETCH_ASSOC);
+
+                if ($selectedMeals[$mealType]) {
+                    if ($reservation && $reservation['status'] === 'reserved') {
+                        // Keep the original price snapshot for an existing reservation.
+                        continue;
+                    }
+                    if ($reservation && $reservation['status'] === 'charged') {
+                        $pdo->rollBack();
+                        json_response(['error' => 'This meal has already been charged and cannot be changed.'], 409);
+                    }
+
+                    $cost = $priceCents[$mealType] ?? 0;
+                    $availableCents = $balanceCents - $reservedCents;
+                    if ($availableCents < $cost) {
+                        $pdo->rollBack();
+                        json_response([
+                            'error' => 'Insufficient available meal balance for ' . $mealType .
+                                '. Required: ৳' . number_format($cost / 100, 2) .
+                                '; available: ৳' . number_format(max(0, $availableCents) / 100, 2) . '.'
+                        ], 409);
+                    }
+
+                    $reservedCents += $cost;
+                    $newReserved = number_format($reservedCents / 100, 2, '.', '');
+                    if ($reservation) {
+                        $updateReservation->execute([
+                            number_format($cost / 100, 2, '.', ''),
+                            (int)$reservation['id']
+                        ]);
+                    } else {
+                        $insertReservation->execute([
+                            (int)$mm['mess_id'], (int)$mm['id'], $walletId,
+                            $dateString, $mealType,
+                            number_format($cost / 100, 2, '.', '')
+                        ]);
+                    }
+                    $updateWallet->execute([$newReserved, $walletId]);
+                    $insertTransaction->execute([
+                        $walletId, 'reservation',
+                        number_format($cost / 100, 2, '.', ''),
+                        number_format($balanceCents / 100, 2, '.', ''),
+                        $newReserved,
+                        'Reserved for ' . $mealType . ' on ' . $dateString,
+                        (int)$u['id']
+                    ]);
+                } elseif ($reservation && $reservation['status'] === 'reserved') {
+                    $releaseCents = (int)round((float)$reservation['price'] * 100);
+                    $reservedCents = max(0, $reservedCents - $releaseCents);
+                    $newReserved = number_format($reservedCents / 100, 2, '.', '');
+                    $pdo->prepare(
+                        'UPDATE meal_reservations
+                         SET status = "released", finalized_at = CURRENT_TIMESTAMP
+                         WHERE id = ?'
+                    )->execute([(int)$reservation['id']]);
+                    $updateWallet->execute([$newReserved, $walletId]);
+                    $insertTransaction->execute([
+                        $walletId, 'release',
+                        number_format($releaseCents / 100, 2, '.', ''),
+                        number_format($balanceCents / 100, 2, '.', ''),
+                        $newReserved,
+                        'Released ' . $mealType . ' reservation for ' . $dateString,
+                        (int)$u['id']
+                    ]);
+                }
+            }
+
+            $planSave = $pdo->prepare(
+                'INSERT INTO meal_plans
+                    (membership_id, plan_date, breakfast, lunch, dinner)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                    breakfast = VALUES(breakfast),
+                    lunch = VALUES(lunch),
+                    dinner = VALUES(dinner)'
+            );
+            $planSave->execute([
+                (int)$mm['id'], $dateString,
+                $selectedMeals['breakfast'] ? 1 : 0,
+                $selectedMeals['lunch'] ? 1 : 0,
+                $selectedMeals['dinner'] ? 1 : 0
+            ]);
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+        $walletAfterStmt = $pdo->prepare(
+            'SELECT balance, reserved_balance, (balance - reserved_balance) AS available_balance
+             FROM meal_wallets WHERE id = ? LIMIT 1'
+        );
+        $walletAfterStmt->execute([$walletId]);
+        json_response(['ok' => true, 'wallet' => $walletAfterStmt->fetch()]);
     }
     if ($method === 'GET' && $path === '/meal-plans') {
         $u=auth_user();
@@ -2274,6 +2643,19 @@ if (
             json_response([
                 'error' => 'Actual meal counts can only be saved on or after the meal date.'
             ], 422);
+        }
+
+        if (!in_array((string)($data['meal_type'] ?? ''), ['breakfast', 'lunch', 'dinner'], true)) {
+            json_response(['error' => 'Invalid meal type.'], 422);
+        }
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+        $confirmationStmt = db()->prepare(
+            'SELECT id FROM meal_serving_confirmations
+             WHERE mess_id = ? AND meal_date = ? AND meal_type = ? LIMIT 1'
+        );
+        $confirmationStmt->execute([(int)$mess['id'], $mealDate, (string)$data['meal_type']]);
+        if ($confirmationStmt->fetch()) {
+            json_response(['error' => 'This meal has prepaid serving records. Use Meals & menu → Confirm servings to preserve wallet history.'], 409);
         }
 
         $actualCount = filter_var(
