@@ -70,6 +70,29 @@ function ensure_meal_finance_schema(int $messId, int $managerId): void {
         FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
     ) ENGINE=InnoDB');
 
+    $pdo->exec('CREATE TABLE IF NOT EXISTS meal_wallet_topup_requests (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        mess_id BIGINT UNSIGNED NOT NULL,
+        membership_id BIGINT UNSIGNED NOT NULL,
+        wallet_id BIGINT UNSIGNED NOT NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        payment_method ENUM("cash", "bkash", "nagad", "other") NOT NULL,
+        transaction_id VARCHAR(100) NULL,
+        student_note VARCHAR(255) NULL,
+        status ENUM("pending", "approved", "rejected") NOT NULL DEFAULT "pending",
+        review_note VARCHAR(255) NULL,
+        reviewed_by BIGINT UNSIGNED NULL,
+        reviewed_at TIMESTAMP NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_meal_wallet_topups_mess_status (mess_id, status, created_at),
+        INDEX idx_meal_wallet_topups_membership (membership_id, created_at),
+        UNIQUE KEY uniq_meal_wallet_topup_transaction (mess_id, transaction_id),
+        FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+        FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE,
+        FOREIGN KEY (wallet_id) REFERENCES meal_wallets(id) ON DELETE CASCADE,
+        FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB');
+
     $pdo->exec('CREATE TABLE IF NOT EXISTS meal_reservations (
         id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         mess_id BIGINT UNSIGNED NOT NULL,
@@ -1661,6 +1684,204 @@ try {
         json_response(['ok' => true, 'new_balance' => $newBalance], 201);
     }
 
+    if ($method === 'GET' && $path === '/meal-wallet-topup-requests') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+
+        $stmt = db()->prepare(
+            'SELECT r.id, r.membership_id, r.amount, r.payment_method,
+                    r.transaction_id, r.student_note, r.status, r.created_at,
+                    r.reviewed_at, r.review_note, u.full_name, u.login_id,
+                    mm.room_label
+             FROM meal_wallet_topup_requests r
+             JOIN memberships mm ON mm.id = r.membership_id
+             JOIN users u ON u.id = mm.user_id
+             WHERE r.mess_id = ?
+             ORDER BY CASE WHEN r.status = "pending" THEN 0 ELSE 1 END,
+                      r.id DESC
+             LIMIT 100'
+        );
+        $stmt->execute([(int)$mess['id']]);
+        json_response(['requests' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    }
+
+    if ($method === 'POST' && preg_match('#^/meal-wallet-topup-requests/(\\d+)/review$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['decision']);
+        $decision = strtolower(trim((string)$data['decision']));
+        if (!in_array($decision, ['approved', 'rejected'], true)) {
+            json_response(['error' => 'Choose approve or reject.'], 422);
+        }
+        $reviewNote = trim((string)($data['review_note'] ?? ''));
+        if (strlen($reviewNote) > 255) {
+            json_response(['error' => 'Review note must be 255 characters or fewer.'], 422);
+        }
+
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $requestStmt = $pdo->prepare(
+                'SELECT id, membership_id, wallet_id, amount, payment_method,
+                        transaction_id, status
+                 FROM meal_wallet_topup_requests
+                 WHERE id = ? AND mess_id = ?
+                 FOR UPDATE'
+            );
+            $requestStmt->execute([(int)$m[1], (int)$mess['id']]);
+            $request = $requestStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$request) {
+                $pdo->rollBack();
+                json_response(['error' => 'Top-up request not found.'], 404);
+            }
+            if ($request['status'] !== 'pending') {
+                $pdo->rollBack();
+                json_response(['error' => 'This top-up request has already been reviewed.'], 409);
+            }
+
+            $newBalance = null;
+            if ($decision === 'approved') {
+                $walletStmt = $pdo->prepare(
+                    'SELECT id, membership_id, balance, reserved_balance
+                     FROM meal_wallets WHERE id = ? FOR UPDATE'
+                );
+                $walletStmt->execute([(int)$request['wallet_id']]);
+                $wallet = $walletStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$wallet || (int)$wallet['membership_id'] !== (int)$request['membership_id']) {
+                    throw new RuntimeException('The student wallet could not be verified.');
+                }
+
+                $amountCents = (int)round((float)$request['amount'] * 100);
+                $balanceCents = (int)round((float)$wallet['balance'] * 100);
+                $newBalance = number_format(($balanceCents + $amountCents) / 100, 2, '.', '');
+                $pdo->prepare('UPDATE meal_wallets SET balance = ? WHERE id = ?')
+                    ->execute([$newBalance, (int)$wallet['id']]);
+
+                $description = 'Approved top-up request #' . (int)$request['id']
+                    . ' via ' . $request['payment_method'];
+                if (!empty($request['transaction_id'])) {
+                    $description .= ' (Transaction ID: ' . $request['transaction_id'] . ')';
+                }
+                $pdo->prepare(
+                    'INSERT INTO meal_wallet_transactions
+                        (wallet_id, transaction_type, amount, balance_after,
+                         reserved_balance_after, note, created_by)
+                     VALUES (?, "top_up", ?, ?, ?, ?, ?)'
+                )->execute([
+                    (int)$wallet['id'],
+                    number_format($amountCents / 100, 2, '.', ''),
+                    $newBalance,
+                    $wallet['reserved_balance'],
+                    $description,
+                    (int)$u['id']
+                ]);
+            }
+
+            $pdo->prepare(
+                'UPDATE meal_wallet_topup_requests
+                 SET status = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP,
+                     review_note = ?
+                 WHERE id = ?'
+            )->execute([
+                $decision,
+                (int)$u['id'],
+                $reviewNote === '' ? null : $reviewNote,
+                (int)$request['id']
+            ]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+        json_response([
+            'ok' => true,
+            'status' => $decision,
+            'new_balance' => $newBalance
+        ]);
+    }
+
+    if ($method === 'POST' && $path === '/meal-wallet/top-up-requests') {
+        $u = auth_user(['student']);
+        $membership = active_membership((int)$u['id']);
+        if (!$membership) json_response(['error' => 'Join a mess first.'], 409);
+        require_fields($data, ['amount', 'payment_method']);
+
+        $amountInput = $data['amount'];
+        if (!is_numeric($amountInput) || !is_finite((float)$amountInput) ||
+            (float)$amountInput < 0.01 || (float)$amountInput > 1000000) {
+            json_response(['error' => 'Top-up amount must be between ৳0.01 and ৳1,000,000.'], 422);
+        }
+        $paymentMethod = strtolower(trim((string)$data['payment_method']));
+        if (!in_array($paymentMethod, ['cash', 'bkash', 'nagad', 'other'], true)) {
+            json_response(['error' => 'Choose a valid payment method.'], 422);
+        }
+        $transactionId = trim((string)($data['transaction_id'] ?? ''));
+        if (strlen($transactionId) > 100) {
+            json_response(['error' => 'Transaction ID must be 100 characters or fewer.'], 422);
+        }
+        if (in_array($paymentMethod, ['bkash', 'nagad'], true) && $transactionId === '') {
+            json_response(['error' => 'Enter the transaction ID for this payment.'], 422);
+        }
+        $studentNote = trim((string)($data['student_note'] ?? ''));
+        if (strlen($studentNote) > 255) {
+            json_response(['error' => 'Note must be 255 characters or fewer.'], 422);
+        }
+
+        $managerStmt = db()->prepare('SELECT manager_id FROM messes WHERE id = ? LIMIT 1');
+        $managerStmt->execute([(int)$membership['mess_id']]);
+        $managerId = (int)$managerStmt->fetchColumn();
+        ensure_meal_finance_schema((int)$membership['mess_id'], $managerId);
+
+        $amountCents = (int)round((float)$amountInput * 100);
+        if ($amountCents < 1) {
+            json_response(['error' => 'Top-up amount must be at least ৳0.01.'], 422);
+        }
+        $amount = number_format($amountCents / 100, 2, '.', '');
+        $pdo = db();
+        $pdo->prepare('INSERT IGNORE INTO meal_wallets (membership_id) VALUES (?)')
+            ->execute([(int)$membership['id']]);
+        $walletStmt = $pdo->prepare(
+            'SELECT id FROM meal_wallets WHERE membership_id = ? LIMIT 1'
+        );
+        $walletStmt->execute([(int)$membership['id']]);
+        $walletId = (int)$walletStmt->fetchColumn();
+        if ($walletId <= 0) {
+            throw new RuntimeException('Could not load your meal wallet.');
+        }
+
+        $insert = $pdo->prepare(
+            'INSERT INTO meal_wallet_topup_requests
+                (mess_id, membership_id, wallet_id, amount, payment_method,
+                 transaction_id, student_note)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        try {
+            $insert->execute([
+                (int)$membership['mess_id'],
+                (int)$membership['id'],
+                $walletId,
+                $amount,
+                $paymentMethod,
+                $transactionId === '' ? null : $transactionId,
+                $studentNote === '' ? null : $studentNote
+            ]);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? 0) === 1062) {
+                json_response(['error' => 'This transaction ID has already been submitted for this mess.'], 409);
+            }
+            throw $e;
+        }
+        json_response([
+            'ok' => true,
+            'request_id' => (int)$pdo->lastInsertId(),
+            'status' => 'pending',
+            'amount' => $amount
+        ], 201);
+    }
+
     if ($method === 'GET' && $path === '/meal-wallet') {
         $u = auth_user(['student']);
         $membership = active_membership((int)$u['id']);
@@ -1687,7 +1908,20 @@ try {
              LIMIT 50'
         );
         $historyStmt->execute([(int)$wallet['id']]);
-        json_response(['wallet' => $wallet, 'transactions' => $historyStmt->fetchAll()]);
+        $requestsStmt = db()->prepare(
+            'SELECT id, amount, payment_method, transaction_id, student_note,
+                    status, review_note, created_at, reviewed_at
+             FROM meal_wallet_topup_requests
+             WHERE membership_id = ?
+             ORDER BY id DESC
+             LIMIT 20'
+        );
+        $requestsStmt->execute([(int)$membership['id']]);
+        json_response([
+            'wallet' => $wallet,
+            'transactions' => $historyStmt->fetchAll(),
+            'topup_requests' => $requestsStmt->fetchAll()
+        ]);
     }
 
     if ($method === 'GET' && $path === '/meal-reservations') {
