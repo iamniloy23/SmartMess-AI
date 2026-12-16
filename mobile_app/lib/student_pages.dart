@@ -479,6 +479,8 @@ class _StudentHomePageState extends State<StudentHomePage> {
   List<Map<String, dynamic>> rentPayments = [];
   List<Map<String, dynamic>> cleaningDuties = [];
   List<Map<String, dynamic>> mealPlans = [];
+  List<Map<String, dynamic>> menus = [];
+  List<Map<String, dynamic>> weeklyMenuTemplates = [];
 
   final Map<String, String> _requestErrors = {};
 
@@ -534,6 +536,8 @@ class _StudentHomePageState extends State<StudentHomePage> {
           rentPayments = [];
           cleaningDuties = [];
           mealPlans = [];
+          menus = [];
+          weeklyMenuTemplates = [];
           _requestErrors.clear();
         });
       }
@@ -552,6 +556,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
       _safeGet('/rent-payments'),
       _safeGet('/cleaning-duties'),
       _safeGet('/meal-plans'),
+      _safeGet('/menus'),
     ]);
 
     if (!mounted) return;
@@ -568,6 +573,8 @@ class _StudentHomePageState extends State<StudentHomePage> {
       rentPayments = _records(responses[3], 'payments');
       cleaningDuties = _records(responses[4], 'duties');
       mealPlans = _records(responses[5], 'plans');
+      menus = _records(responses[6], 'menus');
+      weeklyMenuTemplates = _records(responses[6], 'weekly_templates');
       loading = false;
     });
   }
@@ -665,6 +672,31 @@ class _StudentHomePageState extends State<StudentHomePage> {
     return null;
   }
 
+  Map<String, dynamic>? get _todayMenu {
+    final today = _dateKey(DateTime.now().toIso8601String());
+
+    for (final menu in menus) {
+      if (_dateKey(menu['menu_date']) == today) return menu;
+    }
+
+    // Weekly templates use Sunday=0 through Saturday=6.
+    final weekday = DateTime.now().weekday % 7;
+    for (final template in weeklyMenuTemplates) {
+      if (int.tryParse(template['weekday']?.toString() ?? '') == weekday) {
+        return template;
+      }
+    }
+
+    return null;
+  }
+
+  String _todayMenuItem(String mealType) {
+    final item = _todayMenu?[mealType]?.toString().trim() ?? '';
+    if (item.isNotEmpty) return item;
+    if (_requestErrors.containsKey('/menus')) return 'Menu unavailable';
+    return 'Not published yet';
+  }
+
   bool _mealIsOn(Map<String, dynamic>? plan, String mealType) {
     final value = plan?['$mealType'];
     return value == true ||
@@ -733,17 +765,12 @@ class _StudentHomePageState extends State<StudentHomePage> {
               children: [
                 if (plan == null) ...[
                   const Text(
-                    "You haven't saved a meal plan for today yet.",
+                    "You haven't saved a meal plan for today yet. All meals are currently OFF.",
                     style: TextStyle(color: smMuted),
                   ),
                   const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: () =>
-                        Navigator.of(dialogContext).pop('open_plan_meals'),
-                    child: const Text('Open Plan Meals'),
-                  ),
-                ] else ...[
-                  for (var index = 0; index < mealTypes.length; index++) ...[
+                ],
+                for (var index = 0; index < mealTypes.length; index++) ...[
                     Builder(
                       builder: (context) {
                         final mealType = mealTypes[index];
@@ -798,6 +825,15 @@ class _StudentHomePageState extends State<StudentHomePage> {
                                       ],
                                     ),
                                     const SizedBox(height: 4),
+                                    Text(
+                                      _todayMenuItem(mealType),
+                                      style: const TextStyle(
+                                        color: smInk,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
                                     Text(
                                       detail,
                                       style: const TextStyle(
@@ -1009,32 +1045,15 @@ class _StudentHomePageState extends State<StudentHomePage> {
           ),
           const SizedBox(height: 14),
           if (hasMess) ...[
-            _DashboardActionCard(
-              icon: Icons.restaurant_menu_outlined,
-              title: "Today's meal plan",
-              value: loading ? 'Loading...' : _todayMealSummary,
-              description: _requestErrors.containsKey('/meal-plans')
-                  ? 'Could not load today’s plan. Pull down to retry.'
-                  : _todayMealPlan == null
-                      ? 'No meal plan has been saved for today.'
-                      : 'Tap to view meal status. You can rate meals after they are confirmed as served.',
-              status: loading
-                  ? 'Loading'
-                  : _requestErrors.containsKey('/meal-plans')
-                      ? 'Unavailable'
-                      : _todayMealPlan == null
-                          ? 'Not set'
-                          : '${[
-                              'breakfast',
-                              'lunch',
-                              'dinner',
-                            ].where((mealType) => _mealIsOn(_todayMealPlan, mealType)).length} selected',
-              statusColor: loading || _requestErrors.containsKey('/meal-plans')
-                  ? _neutralColor
-                  : _todayMealPlan == null
-                      ? _neutralColor
-                      : _paidColor,
-              actionLabel: 'View today’s meals',
+            _TodayMealDashboardCard(
+              loading: loading,
+              hasPlan: _todayMealPlan != null,
+              breakfastMenu: _todayMenuItem('breakfast'),
+              lunchMenu: _todayMenuItem('lunch'),
+              dinnerMenu: _todayMenuItem('dinner'),
+              breakfastOn: _mealIsOn(_todayMealPlan, 'breakfast'),
+              lunchOn: _mealIsOn(_todayMealPlan, 'lunch'),
+              dinnerOn: _mealIsOn(_todayMealPlan, 'dinner'),
               onTap: _showTodayMealDetails,
             ),
             const SizedBox(height: 12),
@@ -1175,6 +1194,131 @@ class _StudentHomePageState extends State<StudentHomePage> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _TodayMealDashboardCard extends StatelessWidget {
+  final bool loading;
+  final bool hasPlan;
+  final String breakfastMenu;
+  final String lunchMenu;
+  final String dinnerMenu;
+  final bool breakfastOn;
+  final bool lunchOn;
+  final bool dinnerOn;
+  final VoidCallback onTap;
+
+  const _TodayMealDashboardCard({
+    required this.loading,
+    required this.hasPlan,
+    required this.breakfastMenu,
+    required this.lunchMenu,
+    required this.dinnerMenu,
+    required this.breakfastOn,
+    required this.lunchOn,
+    required this.dinnerOn,
+    required this.onTap,
+  });
+
+  Widget _mealRow(String label, String menuItem, bool isOn) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '$label – $menuItem',
+              style: const TextStyle(
+                color: smInk,
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          StatusPill(
+            isOn ? 'ON' : 'OFF',
+            color: isOn
+                ? const Color(0xFFDDF2E8)
+                : const Color(0xFFE8EFEC),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEAF5EF),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const Icon(
+                      Icons.restaurant_menu_outlined,
+                      color: smGreen,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      "Today's Meal",
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, color: smMuted),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _mealRow(
+                'Breakfast',
+                loading ? 'Loading...' : breakfastMenu,
+                breakfastOn,
+              ),
+              const Divider(height: 1),
+              _mealRow(
+                'Lunch',
+                loading ? 'Loading...' : lunchMenu,
+                lunchOn,
+              ),
+              const Divider(height: 1),
+              _mealRow(
+                'Dinner',
+                loading ? 'Loading...' : dinnerMenu,
+                dinnerOn,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                loading
+                    ? 'Loading today’s meal plan...'
+                    : hasPlan
+                        ? 'Tap to view meal details and rate meals you selected after they are confirmed as served.'
+                        : 'No meal plan saved for today. Tap to view today’s menu.',
+                style: const TextStyle(
+                  color: smMuted,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
