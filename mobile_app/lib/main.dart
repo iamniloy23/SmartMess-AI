@@ -3,10 +3,18 @@ import 'api_client.dart';
 import 'student_pages.dart';
 import 'guard_page.dart';
 
-void main() => runApp(const SmartMessApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const SmartMessApp());
+}
 
 class SmartMessApp extends StatelessWidget {
-  const SmartMessApp({super.key});
+  const SmartMessApp({
+    super.key,
+    this.restoreSession = true,
+  });
+
+  final bool restoreSession;
 
   @override
   Widget build(BuildContext context) {
@@ -73,9 +81,203 @@ class SmartMessApp extends StatelessWidget {
                   const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
         ),
       ),
-      home: const LoginPage(),
+      home: AuthGate(restoreSession: restoreSession),
     );
   }
+}
+
+
+/// Restores a saved session before deciding which app screen to show.
+class AuthGate extends StatefulWidget {
+  const AuthGate({
+    super.key,
+    this.restoreSession = true,
+  });
+
+  final bool restoreSession;
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  Widget? _destination;
+  bool _loading = true;
+  String? _restoreError;
+
+  @override
+  void initState() {
+    super.initState();
+
+    if (widget.restoreSession) {
+      _restoreSession();
+    } else {
+      _loading = false;
+      _destination = const LoginPage();
+    }
+  }
+
+  Future<void> _restoreSession() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _restoreError = null;
+      });
+    }
+
+    try {
+      await smartMessApi.restoreToken();
+
+      if (smartMessApi.token == null || smartMessApi.token!.isEmpty) {
+        _showDestination(const LoginPage());
+        return;
+      }
+
+      final profile = await smartMessApi.get('/me');
+      final rawUser = profile['user'];
+
+      if (rawUser is! Map) {
+        throw const FormatException('The server returned an invalid user profile.');
+      }
+
+      final user = Map<String, dynamic>.from(rawUser);
+      final rawMembership = profile['membership'];
+      final membership = rawMembership is Map
+          ? Map<String, dynamic>.from(rawMembership)
+          : null;
+
+      final role = user['role']?.toString();
+      late final Widget destination;
+
+      if (role == 'student') {
+        destination = StudentShell(
+          user: user,
+          membership: membership,
+          onLogout: _logout,
+        );
+      } else if (role == 'guard') {
+        destination = GuardPage(onLogout: _logout);
+      } else {
+        await smartMessApi.clearToken();
+        destination = const LoginPage();
+      }
+
+      _showDestination(destination);
+    } on SmartMessApiException catch (error) {
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        await smartMessApi.clearToken();
+        _showDestination(const LoginPage());
+      } else {
+        _showRestoreError();
+      }
+    } catch (_) {
+      _showRestoreError();
+    }
+  }
+
+  void _showDestination(Widget destination) {
+    if (!mounted) return;
+    setState(() {
+      _destination = destination;
+      _restoreError = null;
+      _loading = false;
+    });
+  }
+
+  void _showRestoreError() {
+    if (!mounted) return;
+    setState(() {
+      _restoreError =
+          'We could not connect to SmartMess to restore your session. '
+          'Check your internet connection and try again.';
+      _loading = false;
+    });
+  }
+
+  Future<void> _startLoginAgain() async {
+    try {
+      await smartMessApi.clearToken();
+    } catch (_) {
+      // Continue to the login screen even if secure storage reports an error.
+    }
+    _showDestination(const LoginPage());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    if (_restoreError != null) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(26),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.cloud_off_outlined,
+                      size: 46,
+                      color: Color(0xFF687771),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Unable to restore your session',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _restoreError!,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: _restoreSession,
+                      child: const Text('Try again'),
+                    ),
+                    TextButton(
+                      onPressed: _startLoginAgain,
+                      child: const Text('Back to login'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return _destination ?? const LoginPage();
+  }
+}
+
+Future<void> _logout(BuildContext context) async {
+  try {
+    await smartMessApi.logout();
+  } catch (_) {
+    // The local token is cleared even when the server cannot be reached.
+  }
+
+  if (!context.mounted) return;
+
+  Navigator.of(context).pushAndRemoveUntil(
+    MaterialPageRoute(builder: (_) => const LoginPage()),
+    (route) => false,
+  );
 }
 
 class LoginPage extends StatefulWidget {
@@ -125,7 +327,7 @@ class _LoginPageState extends State<LoginPage> {
 
       // Prevent a user from entering the wrong role interface.
       if (user['role'] != requiredRole) {
-        smartMessApi.clearToken();
+        await smartMessApi.clearToken();
 
         throw Exception(
           'This account belongs to ${user['role']}. '
@@ -138,7 +340,7 @@ class _LoginPageState extends State<LoginPage> {
 
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
-            builder: (_) => const GuardPage(),
+            builder: (_) => GuardPage(onLogout: _logout),
           ),
         );
       } else {
@@ -158,11 +360,13 @@ class _LoginPageState extends State<LoginPage> {
             builder: (_) => StudentShell(
               user: user,
               membership: membership,
+              onLogout: _logout,
             ),
           ),
         );
       }
     } catch (error) {
+      await smartMessApi.clearToken();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -334,6 +538,7 @@ class _RegisterPageState extends State<RegisterPage> {
           builder: (_) => StudentShell(
             user: user,
             membership: null,
+            onLogout: _logout,
           ),
         ),
       );

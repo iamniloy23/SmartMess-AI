@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import 'api_client.dart';
 
 class GuardPage extends StatefulWidget {
-  const GuardPage({super.key});
+  final Future<void> Function(BuildContext context) onLogout;
+
+  const GuardPage({
+    super.key,
+    required this.onLogout,
+  });
 
   @override
   State<GuardPage> createState() => _GuardPageState();
@@ -523,6 +528,11 @@ class _GuardPageState extends State<GuardPage> {
             tooltip: 'Refresh records',
             onPressed: loading ? null : () => _loadData(),
             icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
+            tooltip: 'Log out',
+            onPressed: () => widget.onLogout(context),
+            icon: const Icon(Icons.logout),
           ),
         ],
       ),
