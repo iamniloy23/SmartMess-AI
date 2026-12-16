@@ -3668,8 +3668,9 @@ app.addEventListener('submit', async e => {
     const mealType = String(formData.get('meal_type') || '');
     const servedMembers = formData.getAll('served_members').map(value => Number(value));
 
+    let result;
     try {
-      const result = await window.smartMessApi.request(
+      result = await window.smartMessApi.request(
         '/meal-reservations/confirm',
         {
           method: 'POST',
@@ -3680,22 +3681,50 @@ app.addEventListener('submit', async e => {
           }
         }
       );
+    } catch (error) {
+      notice('Could not confirm meal servings: ' + error.message);
+      return;
+    }
 
-      mealServingDate = mealDate;
-      mealServingType = mealType;
+    // The POST succeeded. Keep that success separate from any later page-refresh
+    // failure so the manager is never told to retry an already completed charge.
+    mealServingDate = mealDate;
+    mealServingType = mealType;
+    let refreshError = null;
+
+    try {
       await loadManagerData();
+    } catch (error) {
+      refreshError = error;
+    }
+
+    try {
       const refreshed = await window.smartMessApi.request(
         `/meal-reservations?meal_date=${encodeURIComponent(mealDate)}&meal_type=${encodeURIComponent(mealType)}`
       );
       mealServingRoster = refreshed.reservations || [];
       mealServingConfirmation = refreshed.confirmation || null;
-      render();
-      notice(
-        `${result.served_count} ${mealType} serving(s) confirmed. Total student charges: ${money(result.total_charged)}. Unserved reservations were released.`
-      );
     } catch (error) {
-      notice('Could not confirm meal servings: ' + error.message);
+      refreshError = refreshError
+        ? new Error(`${refreshError.message}; reservation refresh also failed: ${error.message}`)
+        : error;
+      mealServingConfirmation = {
+        meal_date: mealDate,
+        meal_type: mealType,
+        served_count: result.served_count
+      };
     }
+
+    render();
+    const successMessage =
+      `${result.served_count} ${mealType} serving(s) confirmed. ` +
+      `Total student charges: ${money(result.total_charged)}. Unserved reservations were released.`;
+
+    notice(
+      refreshError
+        ? `${successMessage} The confirmation succeeded, but the page could not fully refresh. Reload the page. Refresh error: ${refreshError.message}`
+        : successMessage
+    );
     return;
   }
 
