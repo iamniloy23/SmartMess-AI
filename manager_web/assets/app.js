@@ -1752,19 +1752,30 @@ function cleaning() {
         if (cleaningScopeType === 'floor') return Number(member[12]) === Number(cleaningFloorId);
         return true;
     });
+    const completedDuties = cleaningDuties.filter(duty => Boolean(duty.completed_at)).length;
+    const pendingDuties = cleaningDuties.length - completedDuties;
     const dutyRows = renderLimitedTableRows(
         cleaningDuties, 'cleaning-assignments',
         duty => {
             const date = String(duty.duty_date || '').slice(0, 10);
             const displayDate = date ? new Date(`${date}T00:00:00`).toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric'}) : '—';
             const student = allActiveMembers.find(member => Number(member[5]) === Number(duty.membership_id));
+            const completed = Boolean(duty.completed_at);
+            const completedRaw = String(duty.completed_at || '');
+            const completedDate = completed
+                ? new Date(completedRaw.includes('T') ? completedRaw : `${completedRaw.replace(' ', 'T')}Z`)
+                : null;
+            const completedLabel = completedDate && !Number.isNaN(completedDate.getTime())
+                ? completedDate.toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})
+                : '';
             return `<tr>
                 <td>${esc(displayDate)}</td><td><strong>${esc(duty.duty_name)}</strong></td>
                 <td>${esc(duty.scope_label || 'Whole mess')}</td><td>${esc(duty.full_name || student?.[0] || 'Unknown')}</td>
                 <td>${esc(student?.[1] || '—')}</td>
+                <td>${completed ? pill('Completed','green') : pill('Not completed','amber')}${completedLabel ? `<div class="subtle" style="font-size:11px;margin-top:4px">${esc(completedLabel)}</div>` : ''}</td>
             </tr>`;
         },
-        5, '<tr><td colspan="5" style="text-align:center;padding:20px">No cleaning duties assigned yet.</td></tr>'
+        6, '<tr><td colspan="6" style="text-align:center;padding:20px">No cleaning duties assigned yet.</td></tr>'
     );
     const memberOptions = activeMembers.map(member => `<option value="${Number(member[5])}">${esc(member[0])} · ${esc(member[1])}</option>`).join('');
 
@@ -1791,12 +1802,14 @@ function cleaning() {
                 <div class="stat-value">${cleaningDuties.length}</div><p class="subtle">Total cleaning assignments in your mess.</p>
                 <div class="rowline"><span>Active students</span><strong>${allActiveMembers.length}</strong></div>
                 <div class="rowline"><span>Assigned duties</span><strong>${cleaningDuties.length}</strong></div>
+                <div class="rowline"><span>Completed duties</span><strong>${completedDuties}</strong></div>
+                <div class="rowline"><span>Not completed</span><strong>${pendingDuties}</strong></div>
             </section>
         </div>
         <section class="card" style="margin-top:14px">
             <h2>All Cleaning Assignments</h2>
             <div class="table-wrap"><table>
-                <thead><tr><th>Date</th><th>Cleaning task</th><th>Area</th><th>Assigned student</th><th>Student ID</th></tr></thead>
+                <thead><tr><th>Date</th><th>Cleaning task</th><th>Area</th><th>Assigned student</th><th>Student ID</th><th>Completion</th></tr></thead>
                 <tbody>${dutyRows}</tbody>
             </table></div>
         </section>

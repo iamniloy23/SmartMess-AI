@@ -4686,9 +4686,30 @@ class CleaningDutyPage extends StatefulWidget {
 
 class _CleaningDutyPageState extends State<CleaningDutyPage> {
   List<Map<String, dynamic>> duties = [];
+  final Set<int> _completingDutyIds = {};
 
   bool loading = true;
   String? errorMessage;
+
+  static const List<String> _months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  String get _currentMonthLabel {
+    final now = DateTime.now();
+    return '${_months[now.month - 1]} ${now.year}';
+  }
 
   @override
   void initState() {
@@ -4747,53 +4768,82 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
       'Sunday',
     ];
 
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
-
     return '${weekdays[date.weekday - 1]}, '
-        '${date.day} ${months[date.month - 1]} ${date.year}';
+        '${date.day} ${_months[date.month - 1]} ${date.year}';
   }
 
-  bool _isMyDuty(Map<String, dynamic> duty) {
-    final myMembershipId = widget.membership?['id']?.toString();
-    final assignedMembershipId = duty['membership_id']?.toString();
-
-    return myMembershipId != null &&
-        assignedMembershipId != null &&
-        myMembershipId == assignedMembershipId;
+  bool _isCompleted(Map<String, dynamic> duty) {
+    final completedAt = duty['completed_at'];
+    return completedAt != null && completedAt.toString().trim().isNotEmpty;
   }
 
-  List<Map<String, dynamic>> get myDuties {
-    return duties.where(_isMyDuty).toList();
+  int? _dutyId(Map<String, dynamic> duty) {
+    return int.tryParse(duty['id']?.toString() ?? '');
   }
 
-  Widget _dutyCard(
-    Map<String, dynamic> duty, {
-    bool highlight = false,
-  }) {
-    final assignedName = duty['full_name']?.toString().trim() ?? '';
+  Future<void> _markDutyCompleted(Map<String, dynamic> duty) async {
+    final dutyId = _dutyId(duty);
+    if (dutyId == null ||
+        _isCompleted(duty) ||
+        _completingDutyIds.contains(dutyId)) {
+      return;
+    }
 
-    final isMine = _isMyDuty(duty);
+    setState(() {
+      _completingDutyIds.add(dutyId);
+    });
+
+    try {
+      final result = await smartMessApi.post(
+        '/cleaning-duties/$dutyId/complete',
+        {},
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        final index = duties.indexWhere(
+          (item) => _dutyId(item) == dutyId,
+        );
+        if (index >= 0) {
+          duties[index]['completed_at'] = result['completed_at'] ??
+              DateTime.now().toIso8601String();
+        }
+        _completingDutyIds.remove(dutyId);
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cleaning duty marked as completed.'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _completingDutyIds.remove(dutyId);
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not update cleaning duty: $error'),
+        ),
+      );
+    }
+  }
+
+  Widget _dutyCard(Map<String, dynamic> duty) {
+    final completed = _isCompleted(duty);
+    final dutyId = _dutyId(duty);
+    final updating = dutyId != null && _completingDutyIds.contains(dutyId);
 
     return Card(
-      color: isMine ? const Color(0xFFEAF5EF) : null,
+      color: completed ? const Color(0xFFEAF5EF) : null,
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Container(
               padding: const EdgeInsets.all(11),
@@ -4835,24 +4885,45 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    assignedName.isEmpty
-                        ? 'Not assigned'
-                        : 'Assigned to: $assignedName',
-                    style: const TextStyle(
-                      color: smMuted,
-                      fontSize: 13,
-                    ),
+                  const SizedBox(height: 8),
+                  StatusPill(
+                    completed ? 'Completed' : 'Pending',
+                    color: completed
+                        ? const Color(0xFFDDF2E8)
+                        : const Color(0xFFFFF0D4),
                   ),
                 ],
               ),
             ),
-            if (isMine)
-              const StatusPill(
-                'You',
-                color: Color(0xFFDDF2E8),
-              ),
+            const SizedBox(width: 8),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Checkbox(
+                  value: completed,
+                  activeColor: smGreen,
+                  onChanged: completed || updating || dutyId == null
+                      ? null
+                      : (checked) {
+                          if (checked == true) {
+                            _markDutyCompleted(duty);
+                          }
+                        },
+                ),
+                Text(
+                  updating
+                      ? 'Saving'
+                      : completed
+                          ? 'Done'
+                          : 'Mark done',
+                  style: const TextStyle(
+                    color: smMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -4866,7 +4937,7 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Join a mess to view its cleaning schedule.',
+            'Join a mess to view your cleaning duties.',
             textAlign: TextAlign.center,
           ),
         ),
@@ -4909,6 +4980,9 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
       );
     }
 
+    final completedCount = duties.where(_isCompleted).length;
+    final pendingCount = duties.length - completedCount;
+
     return RefreshIndicator(
       color: smGreen,
       onRefresh: () => _loadDuties(showLoader: false),
@@ -4920,34 +4994,41 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Cleaning schedule',
+                  'Your cleaning duties',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 18,
                   ),
                 ),
                 const SizedBox(height: 6),
+                Text(
+                  _currentMonthLabel,
+                  style: const TextStyle(
+                    color: smGreen,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
                 const Text(
-                  'Check your assigned responsibilities and '
-                  'the cleaning schedule of your mess.',
+                  'Only your assigned duties for the current month are shown here.',
                   style: TextStyle(color: smMuted),
                 ),
-                const SizedBox(height: 15),
+                const SizedBox(height: 14),
                 Row(
                   children: [
                     Expanded(
                       child: Text(
-                        'Total duties: ${duties.length}',
+                        'Completed: $completedCount / ${duties.length}',
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                     Text(
-                      'Your duties: ${myDuties.length}',
+                      'Pending: $pendingCount',
                       style: const TextStyle(
-                        color: smGreen,
-                        fontWeight: FontWeight.bold,
+                        color: smMuted,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
@@ -4955,16 +5036,8 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
               ],
             ),
           ),
-          const SizedBox(height: 20),
-          const Text(
-            'Your assigned duties',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 10),
-          if (myDuties.isEmpty)
+          const SizedBox(height: 18),
+          if (duties.isEmpty)
             const InfoCard(
               child: Column(
                 children: [
@@ -4975,7 +5048,7 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
                   ),
                   SizedBox(height: 10),
                   Text(
-                    'No duties assigned to you yet.',
+                    'No duties assigned this month.',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                     ),
@@ -4990,32 +5063,12 @@ class _CleaningDutyPageState extends State<CleaningDutyPage> {
               ),
             )
           else
-            ...myDuties.map(
-              (duty) => _dutyCard(duty, highlight: true),
-            ),
-          const SizedBox(height: 20),
-          const Text(
-            'Complete mess schedule',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 10),
-          if (duties.isEmpty)
-            const InfoCard(
-              child: Text(
-                'No cleaning schedule has been published yet.',
-                style: TextStyle(color: smMuted),
-              ),
-            )
-          else
-            ...duties.map((duty) => _dutyCard(duty)),
+            ...duties.map(_dutyCard),
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => _loadDuties(),
             icon: const Icon(Icons.refresh),
-            label: const Text('Refresh schedule'),
+            label: const Text('Refresh duties'),
           ),
         ],
       ),

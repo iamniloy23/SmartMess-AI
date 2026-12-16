@@ -311,6 +311,7 @@ CREATE TABLE cleaning_duties (
   block_id BIGINT UNSIGNED NULL,
   floor_id BIGINT UNSIGNED NULL,
   scope_label_snapshot VARCHAR(180) NULL,
+  completed_at TIMESTAMP NULL DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (mess_id) REFERENCES messes(id),
   FOREIGN KEY (membership_id) REFERENCES memberships(id),

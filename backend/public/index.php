@@ -223,7 +223,7 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
     $columns = [
         'memberships' => ['block_id' => 'BIGINT UNSIGNED NULL', 'floor_id' => 'BIGINT UNSIGNED NULL'],
         'expenses' => ['scope_type' => 'VARCHAR(12) NOT NULL DEFAULT "mess"', 'block_id' => 'BIGINT UNSIGNED NULL', 'floor_id' => 'BIGINT UNSIGNED NULL', 'scope_label_snapshot' => 'VARCHAR(180) NULL'],
-        'cleaning_duties' => ['scope_type' => 'VARCHAR(12) NOT NULL DEFAULT "mess"', 'block_id' => 'BIGINT UNSIGNED NULL', 'floor_id' => 'BIGINT UNSIGNED NULL', 'scope_label_snapshot' => 'VARCHAR(180) NULL']
+        'cleaning_duties' => ['scope_type' => 'VARCHAR(12) NOT NULL DEFAULT "mess"', 'block_id' => 'BIGINT UNSIGNED NULL', 'floor_id' => 'BIGINT UNSIGNED NULL', 'scope_label_snapshot' => 'VARCHAR(180) NULL', 'completed_at' => 'TIMESTAMP NULL DEFAULT NULL']
     ];
     foreach ($columns as $table => $tableColumns) {
         foreach ($tableColumns as $column => $definition) {
@@ -3095,8 +3095,18 @@ try {
         $mm = active_membership((int)$u['id']);
         if ($u['role'] === 'manager') {
             $mess = manager_mess((int)$u['id']);
+            $whereClause = 'WHERE cd.mess_id = ?';
+            $params = [(int)$mess['id']];
         } elseif ($mm) {
             $mess = ['id' => $mm['mess_id']];
+            $timezone = new DateTimeZone('Asia/Dhaka');
+            $monthStart = (new DateTimeImmutable('first day of this month', $timezone))->format('Y-m-d');
+            $nextMonth = (new DateTimeImmutable('first day of next month', $timezone))->format('Y-m-d');
+            $whereClause = 'WHERE cd.mess_id = ?
+                            AND cd.membership_id = ?
+                            AND cd.duty_date >= ?
+                            AND cd.duty_date < ?';
+            $params = [(int)$mess['id'], (int)$mm['id'], $monthStart, $nextMonth];
         } else {
             json_response(['duties' => []]);
         }
@@ -3115,607 +3125,63 @@ try {
              LEFT JOIN users u ON u.id = mm.user_id
              LEFT JOIN mess_blocks b ON b.id = cd.block_id
              LEFT JOIN mess_floors f ON f.id = cd.floor_id
-             WHERE cd.mess_id = ?
+             ' . $whereClause . '
              ORDER BY cd.duty_date DESC, cd.id DESC'
         );
-        $stmt->execute([$mess['id']]);
+        $stmt->execute($params);
         json_response(['duties' => $stmt->fetchAll()]);
     }
 
-    if ($method === 'GET' && $path === '/rent-payments') {
-        $u=auth_user();
-        if($u['role']==='manager'){$mess=manager_mess((int)$u['id']);$sql='SELECT rp.*,u.full_name,u.login_id FROM rent_payments rp JOIN memberships mm ON mm.id=rp.membership_id JOIN users u ON u.id=mm.user_id WHERE mm.mess_id=? ORDER BY rp.created_at DESC';$params=[$mess['id']];}
-        else {$mm=active_membership((int)$u['id']);if(!$mm)json_response(['payments'=>[]]);$sql='SELECT * FROM rent_payments WHERE membership_id=? ORDER BY created_at DESC';$params=[$mm['id']];}
-        $stmt=db()->prepare($sql);$stmt->execute($params);json_response(['payments'=>$stmt->fetchAll()]);
-    }
-    if ($method === 'GET' && $path === '/issues') {
-        $u = auth_user();
-
-        if ($u['role'] === 'manager') {
-            $mess = manager_mess((int)$u['id']);
-
-            // Keep the manager's existing issue list unchanged.
-            $sql = 'SELECT i.*, u.full_name
-                    FROM issues i
-                    JOIN memberships mm ON mm.id = i.membership_id
-                    JOIN users u ON u.id = mm.user_id
-                    WHERE i.mess_id = ?
-                    ORDER BY i.created_at DESC';
-
-            $params = [$mess['id']];
-        } else {
-            $mm = active_membership((int)$u['id']);
-
-            if (!$mm) {
-                json_response(['issues' => []]);
-            }
-
-            // Students see their own reports and the latest manager reply.
-            $sql = 'SELECT
-                        i.*,
-                        (
-                            SELECT ir.reply
-                            FROM issue_replies ir
-                            WHERE ir.issue_id = i.id
-                            ORDER BY ir.id DESC
-                            LIMIT 1
-                        ) AS manager_reply
-                    FROM issues i
-                    WHERE i.membership_id = ?
-                    ORDER BY i.created_at DESC';
-
-            $params = [$mm['id']];
-        }
-
-        $stmt = db()->prepare($sql);
-        $stmt->execute($params);
-
-        json_response(['issues' => $stmt->fetchAll()]);
-    }
-    // Get notifications for the authenticated user.
-    if ($method === 'GET' && $path === '/notifications') {
-        $u = auth_user();
-
-        $stmt = db()->prepare(
-            'SELECT *
-            FROM notifications
-            WHERE user_id = ?
-            ORDER BY created_at DESC
-            LIMIT 100'
-        );
-
-        $stmt->execute([$u['id']]);
-
-        json_response([
-            'notifications' => $stmt->fetchAll()
-        ]);
-    }
-
-// Mark one notification as read.
-// A user can only mark their own notification as read.
-if (
-    $method === 'POST' &&
-    preg_match('#^/notifications/(\d+)/read$#', $path, $m)
-) {
-    $u = auth_user();
-
-    $notificationId = (int)$m[1];
-
-    $stmt = db()->prepare(
-        'SELECT id
-         FROM notifications
-         WHERE id = ? AND user_id = ?
-         LIMIT 1'
-    );
-
-    $stmt->execute([
-        $notificationId,
-        $u['id']
-    ]);
-
-    $notification = $stmt->fetch();
-
-    if (!$notification) {
-        json_response([
-            'error' => 'Notification not found'
-        ], 404);
-    }
-
-    $stmt = db()->prepare(
-        'UPDATE notifications
-         SET read_at = COALESCE(read_at, NOW())
-         WHERE id = ? AND user_id = ?'
-    );
-
-    $stmt->execute([
-        $notificationId,
-        $u['id']
-    ]);
-
-    json_response([
-        'ok' => true,
-        'notification_id' => $notificationId
-    ]);
-}
-        // Active students assigned to the authenticated guard's mess.
-    if ($method === 'GET' && $path === '/guard/members') {
-        $u = auth_user(['guard']);
-
-        $staffStmt = db()->prepare(
-            'SELECT mess_id
-             FROM mess_staff
-             WHERE user_id = ? AND staff_role = "guard"
-             LIMIT 1'
-        );
-
-        $staffStmt->execute([$u['id']]);
-        $staff = $staffStmt->fetch();
-
-        if (!$staff) {
-            json_response([
-                'error' => 'Guard is not assigned to a mess.'
-            ], 403);
-        }
-
-        $stmt = db()->prepare(
-            'SELECT
-                mm.id AS membership_id,
-                u.full_name,
-                u.login_id,
-                mm.room_label
-             FROM memberships mm
-             JOIN users u ON u.id = mm.user_id
-             WHERE mm.mess_id = ?
-               AND mm.status = "active"
-             ORDER BY u.full_name'
-        );
-
-        $stmt->execute([$staff['mess_id']]);
-
-        json_response([
-            'members' => $stmt->fetchAll()
-        ]);
-    }
-    if ($method === 'GET' && $path === '/gate-events') {
-        $u = auth_user(['manager', 'guard', 'student']);
-
-        if ($u['role'] === 'manager') {
-            $mess = manager_mess((int)$u['id']);
-            $where = 'er.mess_id = ?';
-            $params = [$mess['id']];
-        } elseif ($u['role'] === 'guard') {
-            $stmt = db()->prepare(
-                'SELECT mess_id FROM mess_staff
-                WHERE user_id = ? AND staff_role = "guard"
-                LIMIT 1'
-            );
-            $stmt->execute([$u['id']]);
-            $row = $stmt->fetch();
-
-            if (!$row) {
-                json_response(['records' => []]);
-            }
-
-            $where = 'er.mess_id = ?';
-            $params = [$row['mess_id']];
-        } else {
-            // Students can see only records belonging to their own active membership.
-            $membership = active_membership((int)$u['id']);
-
-            if (!$membership) {
-                json_response(['records' => []]);
-            }
-
-            $where = 'er.membership_id = ?';
-            $params = [$membership['id']];
-        }
-
-        $stmt = db()->prepare(
-            'SELECT
-                er.*,
-                u.full_name AS student_name,
-                gu.full_name AS guard_name
-            FROM entry_exit_records er
-            JOIN memberships mm ON mm.id = er.membership_id
-            JOIN users u ON u.id = mm.user_id
-            JOIN users gu ON gu.id = er.recorded_by
-            WHERE ' . $where . '
-            ORDER BY er.occurred_at DESC
-            '
-        );
-
-        $stmt->execute($params);
-
-        json_response(['records' => $stmt->fetchAll()]);
-    }
-            // Manager-only audit history for gate-event corrections.
-    if ($method === 'GET' && $path === '/gate-events/audit') {
-        $u = auth_user(['manager']);
-        $mess = manager_mess((int)$u['id']);
-
-        $stmt = db()->prepare(
-            'SELECT
-                al.id,
-                al.entity_id AS record_id,
-                al.old_value,
-                al.new_value,
-                al.reason,
-                al.created_at,
-                actor.full_name AS actor_name,
-                student.full_name AS student_name
-             FROM audit_logs al
-             JOIN entry_exit_records er
-                ON er.id = al.entity_id
-             JOIN messes me
-                ON me.id = er.mess_id
-             JOIN users actor
-                ON actor.id = al.actor_id
-             JOIN memberships mm
-                ON mm.id = er.membership_id
-             JOIN users student
-                ON student.id = mm.user_id
-             WHERE me.id = ?
-               AND al.entity_type = "entry_exit_record"
-               AND al.action = "correct"
-             ORDER BY al.created_at DESC
-             '
-        );
-
-        $stmt->execute([$mess['id']]);
-
-        json_response([
-            'audit_logs' => $stmt->fetchAll()
-        ]);
-    }
-    if ($method === 'GET' && $path === '/predictions') {
-        $u=auth_user(['manager','kitchen']);
-        if($u['role']==='manager')$mess=manager_mess((int)$u['id']);else {$stmt=db()->prepare('SELECT mess_id FROM mess_staff WHERE user_id=? AND staff_role="kitchen" LIMIT 1');$stmt->execute([$u['id']]);$row=$stmt->fetch();if(!$row)json_response(['predictions'=>[]]);$mess=['id'=>$row['mess_id']];}
-        $stmt=db()->prepare('SELECT * FROM predictions WHERE mess_id=? ORDER BY target_date DESC');$stmt->execute([$mess['id']]);json_response(['predictions'=>$stmt->fetchAll()]);
-    }
-
-    // Generate AI predictions for breakfast, lunch and dinner.
-    if ($method === 'POST' && $path === '/predictions/generate') {
-        $u = auth_user(['manager']);
-        $mess = manager_mess((int)$u['id']);
-
-        require_fields($data, ['target_date']);
-
-        $targetDate = (string)$data['target_date'];
-        $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $targetDate);
-
-        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $targetDate) {
-            json_response(['error' => 'Invalid target date. Use YYYY-MM-DD.'], 422);
-        }
-
-        $pdo = db();
-
-        // Count active members.
-        $memberStmt = $pdo->prepare(
-            'SELECT COUNT(*) FROM memberships
-             WHERE mess_id = ? AND status = "active"'
-        );
-        $memberStmt->execute([$mess['id']]);
-        $activeMembers = (int)$memberStmt->fetchColumn();
-
-        if ($activeMembers < 1) {
-            json_response(['error' => 'Your mess has no active members.'], 409);
-        }
-
-        // Count students who planned each meal on the target date.
-        $planStmt = $pdo->prepare(
-            'SELECT
-                COALESCE(SUM(mp.breakfast), 0) AS breakfast_count,
-                COALESCE(SUM(mp.lunch), 0) AS lunch_count,
-                COALESCE(SUM(mp.dinner), 0) AS dinner_count
-             FROM meal_plans mp
-             JOIN memberships mm ON mm.id = mp.membership_id
-             WHERE mm.mess_id = ?
-               AND mm.status = "active"
-               AND mp.plan_date = ?'
-        );
-        $planStmt->execute([$mess['id'], $targetDate]);
-        $planned = $planStmt->fetch() ?: [];
-
-        // Get historical meals that have actual counts.
-        $historyStmt = $pdo->prepare(
-            'SELECT meal_date, meal_type, planned_count, actual_count
-             FROM meal_records
-             WHERE mess_id = ?
-               AND meal_date < ?
-               AND actual_count IS NOT NULL
-             ORDER BY meal_date DESC
-             LIMIT 180'
-        );
-        $historyStmt->execute([$mess['id'], $targetDate]);
-        $historyRows = $historyStmt->fetchAll();
-
-        $history = [];
-
-        foreach ($historyRows as $row) {
-            $history[] = [
-                'meal_date' => $row['meal_date'],
-                'meal_type' => $row['meal_type'],
-                'planned_count' => (int)$row['planned_count'],
-                'actual_count' => (int)$row['actual_count'],
-                'active_members' => $activeMembers
-            ];
-        }
-
-        // Python AI service address.
-        $aiBaseUrl = rtrim(
-            getenv('AI_SERVICE_URL') ?: 'http://127.0.0.1:8001',
-            '/'
-        );
-
-        $saveStmt = $pdo->prepare(
-            'INSERT INTO predictions
-             (mess_id, target_date, meal_type, planned_count,
-              predicted_count, range_low, range_high, model_label)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-                planned_count = VALUES(planned_count),
-                predicted_count = VALUES(predicted_count),
-                range_low = VALUES(range_low),
-                range_high = VALUES(range_high),
-                model_label = VALUES(model_label)'
-        );
-
-        $results = [];
-
-        foreach (['breakfast', 'lunch', 'dinner'] as $mealType) {
-            $plannedCount = (int)($planned[$mealType . '_count'] ?? 0);
-
-            $payload = [
-                'target_date' => $targetDate,
-                'meal_type' => $mealType,
-                'planned_count' => $plannedCount,
-                'active_members' => $activeMembers,
-                'history' => $history
-            ];
-
-            $ch = curl_init($aiBaseUrl . '/predict');
-
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => json_encode($payload),
-                CURLOPT_HTTPHEADER => [
-                    'Content-Type: application/json',
-                    'Accept: application/json'
-                ],
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_CONNECTTIMEOUT => 3,
-                CURLOPT_TIMEOUT => 20
-            ]);
-
-            $response = curl_exec($ch);
-            $curlError = curl_error($ch);
-            $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-            curl_close($ch);
-
-            if ($response === false) {
-                json_response([
-                    'error' => 'Could not connect to the Python AI service.',
-                    'detail' => $curlError
-                ], 503);
-            }
-
-            $prediction = json_decode($response, true);
-
-            if (
-                $httpStatus < 200 ||
-                $httpStatus >= 300 ||
-                !is_array($prediction) ||
-                !isset(
-                    $prediction['predicted_count'],
-                    $prediction['range_low'],
-                    $prediction['range_high'],
-                    $prediction['model_label']
-                )
-            ) {
-                json_response([
-                    'error' => 'The AI service returned an invalid prediction.',
-                    'detail' => $response
-                ], 502);
-            }
-
-            // Save the prediction in MySQL.
-            $saveStmt->execute([
-                $mess['id'],
-                $targetDate,
-                $mealType,
-                $plannedCount,
-                $prediction['predicted_count'],
-                $prediction['range_low'],
-                $prediction['range_high'],
-                $prediction['model_label']
-            ]);
-
-            $results[] = $prediction;
-        }
-
-        json_response([
-            'ok' => true,
-            'active_members' => $activeMembers,
-            'predictions' => $results
-        ]);
-    }
-
-    // Return actual meal records for the manager's mess.
-    if ($method === 'GET' && $path === '/meal-records') {
-        $u = auth_user(['manager']);
-        $mess = manager_mess((int)$u['id']);
-
-        $stmt = db()->prepare(
-            'SELECT meal_date, meal_type, planned_count,
-                    actual_count, created_at
-             FROM meal_records
-             WHERE mess_id = ?
-             ORDER BY meal_date DESC, meal_type
-             '
-        );
-
-        $stmt->execute([$mess['id']]);
-
-        json_response([
-            'records' => $stmt->fetchAll()
-        ]);
-    }
-
-    if ($method === 'POST' && $path === '/meal-records/actual') {
-        $u = auth_user(['manager']);
-        $mess = manager_mess((int)$u['id']);
-
-        require_fields($data, ['meal_date', 'meal_type', 'actual_count']);
-
-        $mealDate = (string)$data['meal_date'];
-        $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $mealDate);
-
-        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $mealDate) {
-            json_response(['error' => 'Invalid meal date.'], 422);
-        }
-
-        if ($mealDate > date('Y-m-d')) {
-            json_response([
-                'error' => 'Actual meal counts can only be saved on or after the meal date.'
-            ], 422);
-        }
-
-        if (!in_array((string)($data['meal_type'] ?? ''), ['breakfast', 'lunch', 'dinner'], true)) {
-            json_response(['error' => 'Invalid meal type.'], 422);
-        }
-        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
-        $confirmationStmt = db()->prepare(
-            'SELECT id FROM meal_serving_confirmations
-             WHERE mess_id = ? AND meal_date = ? AND meal_type = ? LIMIT 1'
-        );
-        $confirmationStmt->execute([(int)$mess['id'], $mealDate, (string)$data['meal_type']]);
-        if ($confirmationStmt->fetch()) {
-            json_response(['error' => 'This meal has prepaid serving records. Use Meals & menu → Confirm servings to preserve wallet history.'], 409);
-        }
-
-        $actualCount = filter_var(
-            $data['actual_count'],
-            FILTER_VALIDATE_INT
-        );
-
-        if ($actualCount === false || $actualCount < 0) {
-            json_response(['error' => 'Invalid actual meal count.'], 422);
-        }
-
-        $memberStmt = db()->prepare(
-            'SELECT COUNT(*) FROM memberships
-             WHERE mess_id = ? AND status = "active"'
-        );
-        $memberStmt->execute([$mess['id']]);
-        $activeMembers = (int)$memberStmt->fetchColumn();
-
-        if ($actualCount > $activeMembers) {
-            json_response([
-                'error' => 'Actual meal count cannot exceed active members.'
-            ], 422);
-        }
-
-        $plannedCount = (int)($data['planned_count'] ?? 0);
-
-        $stmt = db()->prepare(
-            'INSERT INTO meal_records
-             (mess_id, meal_date, meal_type, planned_count, actual_count, recorded_by)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-                planned_count = VALUES(planned_count),
-                actual_count = VALUES(actual_count),
-                recorded_by = VALUES(recorded_by)'
-        );
-
-        $stmt->execute([
-            $mess['id'],
-            $mealDate,
-            $data['meal_type'],
-            $plannedCount,
-            $actualCount,
-            $u['id']
-        ]);
-
-        json_response(['ok' => true]);
-    }
-    if ($method === 'POST' && $path === '/ratings') {
+    if ($method === 'POST' && preg_match('#^/cleaning-duties/(\\d+)/complete$#', $path, $m)) {
         $u = auth_user(['student']);
         $mm = active_membership((int)$u['id']);
-
         if (!$mm) {
-            json_response(['error' => 'Join a mess first'], 409);
+            json_response(['error' => 'Join a mess first.'], 409);
         }
 
-        require_fields($data, ['meal_date', 'meal_type', 'rating']);
-
+        ensure_mess_location_schema();
         $timezone = new DateTimeZone('Asia/Dhaka');
-        $mealDateString = trim((string)$data['meal_date']);
-        $mealDate = DateTimeImmutable::createFromFormat(
-            '!Y-m-d',
-            $mealDateString,
-            $timezone
+        $monthStart = (new DateTimeImmutable('first day of this month', $timezone))->format('Y-m-d');
+        $nextMonth = (new DateTimeImmutable('first day of next month', $timezone))->format('Y-m-d');
+
+        $dutyStmt = db()->prepare(
+            'SELECT id, completed_at
+             FROM cleaning_duties
+             WHERE id = ?
+               AND mess_id = ?
+               AND membership_id = ?
+               AND duty_date >= ?
+               AND duty_date < ?
+             LIMIT 1'
         );
-        if (!$mealDate || $mealDate->format('Y-m-d') !== $mealDateString) {
-            json_response(['error' => 'Invalid meal date. Use YYYY-MM-DD.'], 422);
-        }
-
-        $mealType = (string)$data['meal_type'];
-        if (!in_array($mealType, ['breakfast', 'lunch', 'dinner'], true)) {
-            json_response(['error' => 'Invalid meal type.'], 422);
-        }
-
-        $ratingValue = filter_var($data['rating'], FILTER_VALIDATE_INT);
-        if ($ratingValue === false || $ratingValue < 1 || $ratingValue > 5) {
-            json_response(['error' => 'Rating must be a whole number from 1 to 5.'], 422);
-        }
-
-        $today = new DateTimeImmutable('today', $timezone);
-        if ($mealDate > $today) {
-            json_response(['error' => 'You cannot rate a future meal.'], 422);
-        }
-
-        $selectedMealStmt = db()->prepare(
-            "SELECT {$mealType}
-             FROM meal_plans
-             WHERE membership_id = ?
-               AND plan_date = ?
-             LIMIT 1"
-        );
-        $selectedMealStmt->execute([
+        $dutyStmt->execute([
+            (int)$m[1],
+            (int)$mm['mess_id'],
             (int)$mm['id'],
-            $mealDateString
+            $monthStart,
+            $nextMonth
         ]);
-
-        $selectedMeal = $selectedMealStmt->fetchColumn();
-        if ($selectedMeal === false || (int)$selectedMeal !== 1) {
-            json_response([
-                'error' => 'You can only rate meals you selected as ON.'
-            ], 409);
+        $duty = $dutyStmt->fetch();
+        if (!$duty) {
+            json_response(['error' => 'This cleaning duty was not found in your current-month assignments.'], 404);
         }
 
-        $comment = isset($data['comment'])
-            ? trim((string)$data['comment'])
-            : null;
+        if ($duty['completed_at'] === null) {
+            db()->prepare(
+                'UPDATE cleaning_duties
+                 SET completed_at = CURRENT_TIMESTAMP
+                 WHERE id = ? AND completed_at IS NULL'
+            )->execute([(int)$duty['id']]);
+        }
 
-        $stmt = db()->prepare(
-            'INSERT INTO ratings
-            (membership_id, meal_date, meal_type, rating, comment)
-            VALUES (?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE
-            rating = VALUES(rating),
-            comment = VALUES(comment)'
+        $completedStmt = db()->prepare(
+            'SELECT completed_at FROM cleaning_duties WHERE id = ? LIMIT 1'
         );
-
-        $stmt->execute([
-            (int)$mm['id'],
-            $mealDateString,
-            $mealType,
-            $ratingValue,
-            $comment === '' ? null : $comment
+        $completedStmt->execute([(int)$duty['id']]);
+        json_response([
+            'ok' => true,
+            'completed_at' => $completedStmt->fetchColumn()
         ]);
-
-        json_response(['ok' => true]);
     }
 
     if ($method === 'POST' && $path === '/cleaning-duties') {
