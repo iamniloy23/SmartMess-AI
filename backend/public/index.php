@@ -29,6 +29,57 @@ function ensure_weekly_menu_templates_table(): void {
         ) ENGINE=InnoDB'
     );
 }
+function ensure_meal_finance_schema(int $messId, int $managerId): void {
+    $pdo = db();
+
+    $pdo->exec('CREATE TABLE IF NOT EXISTS mess_meal_prices (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        mess_id BIGINT UNSIGNED NOT NULL,
+        meal_type ENUM("breakfast", "lunch", "dinner") NOT NULL,
+        price DECIMAL(10,2) NOT NULL DEFAULT 0,
+        updated_by BIGINT UNSIGNED NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_mess_meal_price (mess_id, meal_type),
+        FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE CASCADE,
+        FOREIGN KEY (updated_by) REFERENCES users(id)
+    ) ENGINE=InnoDB');
+
+    $pdo->exec('CREATE TABLE IF NOT EXISTS meal_wallets (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        membership_id BIGINT UNSIGNED NOT NULL,
+        balance DECIMAL(12,2) NOT NULL DEFAULT 0,
+        reserved_balance DECIMAL(12,2) NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_meal_wallet_membership (membership_id),
+        FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB');
+
+    $pdo->exec('CREATE TABLE IF NOT EXISTS meal_wallet_transactions (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        wallet_id BIGINT UNSIGNED NOT NULL,
+        transaction_type ENUM("top_up", "reservation", "charge", "release", "refund", "adjustment") NOT NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        balance_after DECIMAL(12,2) NOT NULL,
+        reserved_balance_after DECIMAL(12,2) NOT NULL DEFAULT 0,
+        note VARCHAR(255) NULL,
+        created_by BIGINT UNSIGNED NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_meal_wallet_transactions_wallet_date (wallet_id, created_at),
+        FOREIGN KEY (wallet_id) REFERENCES meal_wallets(id) ON DELETE CASCADE,
+        FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB');
+
+    // Seed the suggested starting prices only for meals that do not have a price yet.
+    $seed = $pdo->prepare(
+        'INSERT IGNORE INTO mess_meal_prices (mess_id, meal_type, price, updated_by)
+         VALUES (?, ?, ?, ?)'
+    );
+    foreach (['breakfast' => '30.00', 'lunch' => '50.00', 'dinner' => '40.00'] as $mealType => $price) {
+        $seed->execute([$messId, $mealType, $price, $managerId]);
+    }
+}
+
 function location_column_exists(PDO $pdo, string $table, string $column): bool {
     $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
     $stmt->execute([$table, $column]);
@@ -1417,6 +1468,194 @@ try {
         ]);
     }
 
+
+    if ($method === 'GET' && $path === '/meal-prices') {
+        $u = auth_user(['manager', 'student']);
+        if ($u['role'] === 'manager') {
+            $mess = manager_mess((int)$u['id']);
+            $messId = (int)$mess['id'];
+            $managerId = (int)$u['id'];
+        } else {
+            $membership = active_membership((int)$u['id']);
+            if (!$membership) json_response(['error' => 'Join a mess first.'], 409);
+            $messId = (int)$membership['mess_id'];
+            $managerStmt = db()->prepare('SELECT manager_id FROM messes WHERE id = ? LIMIT 1');
+            $managerStmt->execute([$messId]);
+            $managerId = (int)$managerStmt->fetchColumn();
+        }
+
+        ensure_meal_finance_schema($messId, $managerId);
+        $stmt = db()->prepare(
+            'SELECT meal_type, price, updated_at
+             FROM mess_meal_prices
+             WHERE mess_id = ?
+             ORDER BY FIELD(meal_type, "breakfast", "lunch", "dinner")'
+        );
+        $stmt->execute([$messId]);
+        json_response(['prices' => $stmt->fetchAll()]);
+    }
+
+    if ($method === 'PUT' && $path === '/meal-prices') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['breakfast', 'lunch', 'dinner']);
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+
+        $prices = [];
+        foreach (['breakfast', 'lunch', 'dinner'] as $mealType) {
+            if (!is_numeric($data[$mealType])) {
+                json_response(['error' => ucfirst($mealType) . ' price must be a valid number.'], 422);
+            }
+            $price = (float)$data[$mealType];
+            if (!is_finite($price) || $price < 0 || $price > 1000000) {
+                json_response(['error' => ucfirst($mealType) . ' price must be between 0 and 1,000,000.'], 422);
+            }
+            $prices[$mealType] = number_format(round($price * 100) / 100, 2, '.', '');
+        }
+
+        $stmt = db()->prepare(
+            'INSERT INTO mess_meal_prices (mess_id, meal_type, price, updated_by)
+             VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE price = VALUES(price), updated_by = VALUES(updated_by)'
+        );
+        foreach ($prices as $mealType => $price) {
+            $stmt->execute([(int)$mess['id'], $mealType, $price, (int)$u['id']]);
+        }
+
+        json_response(['ok' => true, 'prices' => $prices]);
+    }
+
+    if ($method === 'GET' && $path === '/meal-wallets') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+
+        $createWallets = db()->prepare(
+            'INSERT IGNORE INTO meal_wallets (membership_id)
+             SELECT id FROM memberships
+             WHERE mess_id = ? AND status = "active"'
+        );
+        $createWallets->execute([(int)$mess['id']]);
+
+        $stmt = db()->prepare(
+            'SELECT
+                mm.id AS membership_id,
+                u.full_name,
+                u.login_id,
+                mm.room_label,
+                mw.id AS wallet_id,
+                mw.balance,
+                mw.reserved_balance,
+                (mw.balance - mw.reserved_balance) AS available_balance
+             FROM memberships mm
+             JOIN users u ON u.id = mm.user_id
+             JOIN meal_wallets mw ON mw.membership_id = mm.id
+             WHERE mm.mess_id = ? AND mm.status = "active"
+             ORDER BY u.full_name, mm.id'
+        );
+        $stmt->execute([(int)$mess['id']]);
+        json_response(['wallets' => $stmt->fetchAll()]);
+    }
+
+    if ($method === 'POST' && preg_match('#^/meal-wallets/(\d+)/top-up$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['amount']);
+        $membershipId = (int)$m[1];
+        $amountInput = $data['amount'];
+        $note = trim((string)($data['note'] ?? ''));
+
+        if (!is_numeric($amountInput) || !is_finite((float)$amountInput) ||
+            (float)$amountInput < 0.01 || (float)$amountInput > 1000000) {
+            json_response(['error' => 'Top-up amount must be between ৳0.01 and ৳1,000,000.'], 422);
+        }
+        if (strlen($note) > 255) {
+            json_response(['error' => 'Note must be 255 characters or fewer.'], 422);
+        }
+
+        ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+        $memberStmt = db()->prepare(
+            'SELECT id FROM memberships
+             WHERE id = ? AND mess_id = ? AND status = "active"
+             LIMIT 1'
+        );
+        $memberStmt->execute([$membershipId, (int)$mess['id']]);
+        if (!$memberStmt->fetch()) {
+            json_response(['error' => 'Active student not found in your mess.'], 404);
+        }
+
+        $amountCents = (int)round((float)$amountInput * 100);
+        $amount = number_format($amountCents / 100, 2, '.', '');
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('INSERT IGNORE INTO meal_wallets (membership_id) VALUES (?)')
+                ->execute([$membershipId]);
+            $walletStmt = $pdo->prepare(
+                'SELECT id, balance, reserved_balance
+                 FROM meal_wallets
+                 WHERE membership_id = ?
+                 FOR UPDATE'
+            );
+            $walletStmt->execute([$membershipId]);
+            $wallet = $walletStmt->fetch();
+            if (!$wallet) {
+                throw new RuntimeException("Could not create the student's meal wallet.");
+            }
+
+            $newBalanceCents = (int)round((float)$wallet['balance'] * 100) + $amountCents;
+            $newBalance = number_format($newBalanceCents / 100, 2, '.', '');
+            $pdo->prepare('UPDATE meal_wallets SET balance = ? WHERE id = ?')
+                ->execute([$newBalance, (int)$wallet['id']]);
+            $pdo->prepare(
+                'INSERT INTO meal_wallet_transactions
+                    (wallet_id, transaction_type, amount, balance_after, reserved_balance_after, note, created_by)
+                 VALUES (?, "top_up", ?, ?, ?, ?, ?)'
+            )->execute([
+                (int)$wallet['id'],
+                $amount,
+                $newBalance,
+                $wallet['reserved_balance'],
+                $note === '' ? null : $note,
+                (int)$u['id']
+            ]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+        json_response(['ok' => true, 'new_balance' => $newBalance], 201);
+    }
+
+    if ($method === 'GET' && $path === '/meal-wallet') {
+        $u = auth_user(['student']);
+        $membership = active_membership((int)$u['id']);
+        if (!$membership) json_response(['error' => 'Join a mess first.'], 409);
+
+        $managerStmt = db()->prepare('SELECT manager_id FROM messes WHERE id = ? LIMIT 1');
+        $managerStmt->execute([(int)$membership['mess_id']]);
+        $managerId = (int)$managerStmt->fetchColumn();
+        ensure_meal_finance_schema((int)$membership['mess_id'], $managerId);
+        db()->prepare('INSERT IGNORE INTO meal_wallets (membership_id) VALUES (?)')
+            ->execute([(int)$membership['id']]);
+
+        $walletStmt = db()->prepare(
+            'SELECT id, balance, reserved_balance, (balance - reserved_balance) AS available_balance
+             FROM meal_wallets WHERE membership_id = ? LIMIT 1'
+        );
+        $walletStmt->execute([(int)$membership['id']]);
+        $wallet = $walletStmt->fetch();
+        $historyStmt = db()->prepare(
+            'SELECT transaction_type, amount, balance_after, note, created_at
+             FROM meal_wallet_transactions
+             WHERE wallet_id = ?
+             ORDER BY id DESC
+             LIMIT 50'
+        );
+        $historyStmt->execute([(int)$wallet['id']]);
+        json_response(['wallet' => $wallet, 'transactions' => $historyStmt->fetchAll()]);
+    }
 
     if ($method === 'POST' && $path === '/meal-plans') {
         $u = auth_user(['student']);

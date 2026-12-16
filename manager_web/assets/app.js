@@ -54,6 +54,8 @@ let weeklyMenuTemplates = [];
 let selectedTemplateDay = new Date().getDay();
 const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 let mealPlans = [];
+let mealPrices = { breakfast: 30, lunch: 50, dinner: 40 };
+let mealWallets = [];
 let staffMembers = [];
 let mealRatings = [];
 let aiPredictions = [];
@@ -120,6 +122,7 @@ const pages=[
     'Rent & payments',
     'Shared bills',
     'Meals & menu',
+    'Meal Finance',
     'Cleaning',
     'Entry / exit',
     'Issues & comments',
@@ -1275,6 +1278,103 @@ function guardManagement() {
         </div>
         `
     );
+}
+
+function mealFinance() {
+    const activeMembers = state.members.filter(member => member[4] === 'Active');
+    const memberOptions = activeMembers.map(member =>
+        `<option value="${Number(member[5])}">${esc(member[0])} · ${esc(member[1])}</option>`
+    ).join('');
+    const walletRows = mealWallets.length
+        ? mealWallets.map(wallet => `
+            <tr>
+                <td><strong>${esc(wallet.full_name)}</strong><div class="subtle">${esc(wallet.login_id || '')}</div></td>
+                <td>${esc(wallet.room_label || '—')}</td>
+                <td>${money(wallet.balance)}</td>
+                <td>${money(wallet.reserved_balance)}</td>
+                <td><strong>${money(wallet.available_balance)}</strong></td>
+            </tr>
+        `).join('')
+        : '<tr><td colspan="5" class="empty">No active students found.</td></tr>';
+
+    return shell('Meal Finance', `
+        <div class="grid stats">
+            <div class="card">
+                <div class="stat-label">Active student wallets</div>
+                <div class="stat-value">${mealWallets.length}</div>
+            </div>
+            <div class="card">
+                <div class="stat-label">Breakfast price</div>
+                <div class="stat-value">${money(mealPrices.breakfast || 0)}</div>
+            </div>
+            <div class="card">
+                <div class="stat-label">Lunch price</div>
+                <div class="stat-value">${money(mealPrices.lunch || 0)}</div>
+            </div>
+            <div class="card">
+                <div class="stat-label">Dinner price</div>
+                <div class="stat-value">${money(mealPrices.dinner || 0)}</div>
+            </div>
+        </div>
+
+        <div class="grid two">
+            <section class="card">
+                <h2>Meal prices</h2>
+                <p class="subtle">Set the price students will pay for each meal. The suggested starting prices are ৳30, ৳50 and ৳40. Future bookings will use the latest saved price; existing bookings will keep their original price once reservation billing is enabled.</p>
+                <form id="mealPricesForm">
+                    <div class="field">
+                        <label>Breakfast price (৳)</label>
+                        <input type="number" name="breakfast" min="0" max="1000000" step="0.01" value="${Number(mealPrices.breakfast || 0).toFixed(2)}" required>
+                    </div>
+                    <div class="field">
+                        <label>Lunch price (৳)</label>
+                        <input type="number" name="lunch" min="0" max="1000000" step="0.01" value="${Number(mealPrices.lunch || 0).toFixed(2)}" required>
+                    </div>
+                    <div class="field">
+                        <label>Dinner price (৳)</label>
+                        <input type="number" name="dinner" min="0" max="1000000" step="0.01" value="${Number(mealPrices.dinner || 0).toFixed(2)}" required>
+                    </div>
+                    <button class="btn" type="submit">Save meal prices</button>
+                </form>
+            </section>
+
+            <section class="card">
+                <h2>Add money to a student wallet</h2>
+                <p class="subtle">Use this when a student gives you cash for meals. This creates a wallet top-up record. Online payment verification will be added in a later phase.</p>
+                <form id="mealTopupForm">
+                    <div class="field">
+                        <label>Student</label>
+                        <select name="membership_id" required ${activeMembers.length ? '' : 'disabled'}>
+                            <option value="">Select a student</option>${memberOptions}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>Amount (৳)</label>
+                        <input type="number" name="amount" min="0.01" max="1000000" step="0.01" placeholder="Example: 500" required>
+                    </div>
+                    <div class="field">
+                        <label>Note (optional)</label>
+                        <input type="text" name="note" maxlength="255" placeholder="Cash received">
+                    </div>
+                    <button class="btn" type="submit" ${activeMembers.length ? '' : 'disabled'}>Add wallet balance</button>
+                </form>
+                ${activeMembers.length ? '' : '<p class="subtle">There are no active students to top up yet.</p>'}
+            </section>
+        </div>
+
+        <section class="card" style="margin-top:14px">
+            <h2>Student meal wallets</h2>
+            <p class="subtle">Available balance is the total wallet balance minus any reserved amount. Reservations and meal deductions will be connected in the next phase.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Student</th><th>Room</th><th>Wallet balance</th><th>Reserved</th><th>Available balance</th></tr>
+                    </thead>
+                    <tbody>${walletRows}</tbody>
+                </table>
+            </div>
+        </section>
+    `);
 }
 
 function cleaning() {
@@ -2668,7 +2768,7 @@ function kitchen() {
         </main>
     `;
 }
-function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='Kitchen monitor'){app.innerHTML=kitchen();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
@@ -2725,7 +2825,9 @@ async function loadManagerData() {
         gateEventResult,
         gateAuditResult,
         cleaningDutyResult,
-        issueResult
+        issueResult,
+        mealPriceResult,
+        mealWalletResult
 
     ] = await Promise.all([
         window.smartMessApi.request(
@@ -2760,7 +2862,23 @@ async function loadManagerData() {
 
         window.smartMessApi.request('/cleaning-duties'),
 
-        window.smartMessApi.request('/issues')
+        window.smartMessApi.request('/issues'),
+
+        window.smartMessApi.request('/meal-prices').catch(error => {
+            if (error.status === 404) {
+                return { prices: [
+                    { meal_type: 'breakfast', price: 30 },
+                    { meal_type: 'lunch', price: 50 },
+                    { meal_type: 'dinner', price: 40 }
+                ] };
+            }
+            throw error;
+        }),
+
+        window.smartMessApi.request('/meal-wallets').catch(error => {
+            if (error.status === 404) return { wallets: [] };
+            throw error;
+        })
     ]);
 
     const statusLabels = {
@@ -2811,6 +2929,16 @@ async function loadManagerData() {
 
     messBlocks = areaResult.blocks || [];
     messFloors = areaResult.floors || [];
+    mealPrices = {
+        breakfast: 30,
+        lunch: 50,
+        dinner: 40,
+        ...(Object.fromEntries((mealPriceResult.prices || []).map(item => [
+            String(item.meal_type),
+            Number(item.price)
+        ])))
+    };
+    mealWallets = mealWalletResult.wallets || [];
 
     // Guard accounts assigned to this manager's mess.
     staffMembers = sortNewestFirst(staffResult.staff || [], ['created_at']);
@@ -4000,6 +4128,57 @@ app.addEventListener('submit', async e => {
       notice('Could not save weekly menu: ' + error.message);
     }
 
+    return;
+  }
+
+  if (form.id === 'mealPricesForm') {
+    const prices = {
+      breakfast: Number(data.breakfast),
+      lunch: Number(data.lunch),
+      dinner: Number(data.dinner)
+    };
+    if (Object.values(prices).some(price => !Number.isFinite(price) || price < 0 || price > 1000000)) {
+      notice('Please enter valid meal prices between ৳0 and ৳1,000,000.');
+      return;
+    }
+
+    try {
+      await window.smartMessApi.request('/meal-prices', {
+        method: 'PUT',
+        body: prices
+      });
+      await loadManagerData();
+      render();
+      notice('Meal prices saved successfully.');
+    } catch (error) {
+      notice('Could not save meal prices: ' + error.message);
+    }
+    return;
+  }
+
+  if (form.id === 'mealTopupForm') {
+    const membershipId = Number(data.membership_id);
+    const amount = Number(data.amount);
+    if (!Number.isInteger(membershipId) || membershipId <= 0 ||
+        !Number.isFinite(amount) || amount < 0.01 || amount > 1000000) {
+      notice('Please select a student and enter a valid top-up amount.');
+      return;
+    }
+
+    try {
+      await window.smartMessApi.request(`/meal-wallets/${membershipId}/top-up`, {
+        method: 'POST',
+        body: {
+          amount,
+          note: String(data.note || '').trim()
+        }
+      });
+      await loadManagerData();
+      render();
+      notice('Student meal wallet topped up successfully.');
+    } catch (error) {
+      notice('Could not add wallet balance: ' + error.message);
+    }
     return;
   }
 
