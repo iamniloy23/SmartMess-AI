@@ -1933,8 +1933,9 @@ class _MealPlanPageState extends State<MealPlanPage> {
   late DateTime date;
 
   List<Map<String, dynamic>> plans = [];
+  List<Map<String, dynamic>> menus = [];
+  List<Map<String, dynamic>> weeklyMenuTemplates = [];
   Map<String, dynamic> wallet = {};
-  List<Map<String, dynamic>> walletTransactions = [];
   List<Map<String, dynamic>> walletTopupRequests = [];
   Map<String, double> mealPrices = {
     'breakfast': 30,
@@ -1950,6 +1951,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
   bool saving = false;
 
   String? errorMessage;
+  String? menuLoadError;
 
   @override
   void initState() {
@@ -2022,23 +2024,37 @@ class _MealPlanPageState extends State<MealPlanPage> {
       (lunch ? _mealPrice('lunch') : 0) +
       (dinner ? _mealPrice('dinner') : 0);
 
-  String _transactionLabel(String type) {
-    switch (type) {
-      case 'top_up':
-        return 'Wallet top-up';
-      case 'reservation':
-        return 'Meal reservation';
-      case 'charge':
-        return 'Meal charge';
-      case 'release':
-        return 'Reservation released';
-      case 'refund':
-        return 'Refund';
-      case 'adjustment':
-        return 'Balance adjustment';
-      default:
-        return type.replaceAll('_', ' ');
+  Map<String, dynamic>? get selectedMenu {
+    final selectedDate = _dateKey(date);
+
+    // Prefer a menu published specifically for this date.
+    for (final menu in menus) {
+      if (menu['menu_date'].toString().startsWith(selectedDate)) {
+        return menu;
+      }
     }
+
+    // Weekly templates use Sunday=0 through Saturday=6.
+    final weekday = date.weekday % 7;
+    for (final template in weeklyMenuTemplates) {
+      if (int.tryParse(template['weekday'].toString()) == weekday) {
+        return {
+          ...template,
+          'menu_date': selectedDate,
+          'is_weekly_template': true,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  String _menuItemText(String mealType) {
+    final item = selectedMenu?[mealType]?.toString().trim() ?? '';
+
+    if (item.isNotEmpty) return item;
+    if (menuLoadError != null) return 'Could not load this date’s menu';
+    return 'Not published for this date';
   }
 
   Map<String, dynamic>? get selectedPlan {
@@ -2078,28 +2094,41 @@ class _MealPlanPageState extends State<MealPlanPage> {
     }
 
     try {
+      final menuFuture = smartMessApi.get('/menus').catchError(
+        (Object error) => <String, dynamic>{
+          '_load_error': error.toString(),
+        },
+      );
+
       final results = await Future.wait([
         smartMessApi.get('/meal-plans'),
         smartMessApi.get('/meal-wallet'),
         smartMessApi.get('/meal-prices'),
+        menuFuture,
       ]);
 
       final result = results[0];
       final walletResult = results[1];
       final priceResult = results[2];
+      final menuResult = results[3];
 
       final records = result['plans'] as List? ?? [];
       final loadedPlans = records
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
       final loadedWallet = Map<String, dynamic>.from(walletResult['wallet'] as Map);
-      final loadedTransactions = (walletResult['transactions'] as List? ?? [])
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .toList();
       final loadedTopupRequests =
           (walletResult['topup_requests'] as List? ?? [])
               .map((item) => Map<String, dynamic>.from(item as Map))
               .toList();
+      final loadedMenus = (menuResult['menus'] as List? ?? [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+      final loadedWeeklyTemplates =
+          (menuResult['weekly_templates'] as List? ?? [])
+              .map((item) => Map<String, dynamic>.from(item as Map))
+              .toList();
+      final loadedMenuError = menuResult['_load_error']?.toString();
 
       final loadedPrices = <String, double>{
         'breakfast': 30,
@@ -2118,8 +2147,10 @@ class _MealPlanPageState extends State<MealPlanPage> {
 
       setState(() {
         plans = loadedPlans;
+        menus = loadedMenus;
+        weeklyMenuTemplates = loadedWeeklyTemplates;
+        menuLoadError = loadedMenuError;
         wallet = loadedWallet;
-        walletTransactions = loadedTransactions;
         walletTopupRequests = loadedTopupRequests;
         mealPrices = loadedPrices;
 
@@ -2553,11 +2584,11 @@ class _MealPlanPageState extends State<MealPlanPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Top-up request history',
+                    'Latest top-up',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  ...walletTopupRequests.take(5).map((request) {
+                  ...walletTopupRequests.take(1).map((request) {
                     final status =
                         request['status']?.toString().toLowerCase() ??
                             'pending';
@@ -2701,6 +2732,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
           // Breakfast
           _mealToggle(
             'Breakfast',
+            _menuItemText('breakfast'),
             '07:00 – 09:00',
             _mealPrice('breakfast'),
             breakfast,
@@ -2712,6 +2744,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
           // Lunch
           _mealToggle(
             'Lunch',
+            _menuItemText('lunch'),
             '12:30 – 14:00',
             _mealPrice('lunch'),
             lunch,
@@ -2723,6 +2756,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
           // Dinner
           _mealToggle(
             'Dinner',
+            _menuItemText('dinner'),
             '19:00 – 21:00',
             _mealPrice('dinner'),
             dinner,
@@ -2789,62 +2823,6 @@ class _MealPlanPageState extends State<MealPlanPage> {
             style: TextStyle(color: smMuted),
           ),
 
-          if (walletTransactions.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            InfoCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Recent wallet activity',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  ...walletTransactions.take(5).map((transaction) {
-                    final type = transaction['transaction_type']?.toString() ?? '';
-                    final amount = _money(transaction['amount']);
-                    final balanceAfter = _money(transaction['balance_after']);
-                    final createdAt = transaction['created_at']?.toString() ?? '';
-                    final dateLabel = createdAt.length >= 10
-                        ? createdAt.substring(0, 10)
-                        : createdAt;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _transactionLabel(type),
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
-                                ),
-                                Text(
-                                  dateLabel,
-                                  style: const TextStyle(color: smMuted, fontSize: 12),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(amount),
-                              Text(
-                                'Balance: $balanceAfter',
-                                style: const TextStyle(color: smMuted, fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -2852,6 +2830,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
 
   Widget _mealToggle(
     String name,
+    String menuItem,
     String time,
     double price,
     bool value,
@@ -2871,6 +2850,18 @@ class _MealPlanPageState extends State<MealPlanPage> {
                     fontSize: 17,
                   ),
                 ),
+                const SizedBox(height: 3),
+                Text(
+                  menuItem,
+                  style: const TextStyle(
+                    color: smGreen,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 3),
                 Text(
                   '$time · ${_money(price)}',
                   style: const TextStyle(color: smMuted),
