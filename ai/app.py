@@ -4,12 +4,14 @@ import base64
 import binascii
 import io
 import re
+import hmac
+import os
 from datetime import date, datetime
 from typing import Literal
 
 import numpy as np
 import pytesseract
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from PIL import Image, ImageEnhance, ImageOps
 from pydantic import BaseModel, Field
 from pytesseract import Output
@@ -280,7 +282,16 @@ def predict(payload: ForecastRequest) -> dict:
 
 
 @app.post("/scan-receipt")
-def scan_receipt(payload: ReceiptScanRequest) -> dict:
+def scan_receipt(
+    payload: ReceiptScanRequest,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    expected_token = os.getenv("AI_SERVICE_TOKEN", "").strip()
+    if not expected_token:
+        raise HTTPException(status_code=503, detail="Receipt scanning is not configured on the AI service.")
+    scheme, _, supplied_token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(supplied_token, expected_token):
+        raise HTTPException(status_code=403, detail="Receipt scanner access is not authorized.")
     try:
         image_bytes = base64.b64decode(payload.image_base64, validate=True)
     except (binascii.Error, ValueError) as exc:
