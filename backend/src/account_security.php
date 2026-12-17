@@ -24,6 +24,16 @@ function sm_otp_index_exists(PDO $pdo, string $table, string $index): bool {
     return (int)$stmt->fetchColumn() > 0;
 }
 
+function sm_otp_unique_column_index_exists(PDO $pdo, string $table, string $column): bool {
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(*) FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+           AND COLUMN_NAME = ? AND NON_UNIQUE = 0'
+    );
+    $stmt->execute([$table, $column]);
+    return (int)$stmt->fetchColumn() > 0;
+}
+
 function sm_otp_ensure_schema(): void {
     static $ready = false;
     if ($ready) return;
@@ -66,11 +76,11 @@ function sm_otp_ensure_schema(): void {
 
     // Enforce unique phone login where existing data permits it. If older data
     // contains duplicates, preserve it and reject ambiguous phone logins.
-    if (!sm_otp_index_exists($pdo, 'users', 'uniq_users_phone_login')) {
+    if (!sm_otp_unique_column_index_exists($pdo, 'users', 'phone')) {
         $duplicates = (int)$pdo->query(
             'SELECT COUNT(*) FROM (
                 SELECT phone FROM users
-                WHERE phone IS NOT NULL AND phone <> ""
+                WHERE phone IS NOT NULL
                 GROUP BY phone HAVING COUNT(*) > 1
             ) duplicate_phones'
         )->fetchColumn();
