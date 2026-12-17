@@ -318,7 +318,7 @@ class _LoginPageState extends State<LoginPage> {
       if (user['role'] != requiredRole) {
         await smartMessApi.clearToken();
         throw Exception(
-          'This account belongs to \${user['role']}. Please select the correct role.',
+          'This account belongs to ${user['role']}. Please select the correct role.',
         );
       }
 
