@@ -52,8 +52,17 @@ function sm_otp_ensure_schema(): void {
         UNIQUE KEY uniq_account_otp_challenge_hash (challenge_id_hash),
         INDEX idx_account_otp_target_created (target_type, target_value, created_at),
         INDEX idx_account_otp_user_created (user_id, purpose, created_at),
+        request_ip VARCHAR(45) NULL,
+        INDEX idx_account_otp_ip_created (request_ip, created_at),
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB');
+
+    if (!sm_otp_column_exists($pdo, 'account_otp_challenges', 'request_ip')) {
+        $pdo->exec('ALTER TABLE account_otp_challenges ADD COLUMN request_ip VARCHAR(45) NULL AFTER failed_attempts');
+    }
+    if (!sm_otp_index_exists($pdo, 'account_otp_challenges', 'idx_account_otp_ip_created')) {
+        $pdo->exec('ALTER TABLE account_otp_challenges ADD INDEX idx_account_otp_ip_created (request_ip, created_at)');
+    }
 
     // Enforce unique phone login where existing data permits it. If older data
     // contains duplicates, preserve it and reject ambiguous phone logins.
@@ -249,6 +258,17 @@ function sm_otp_create_challenge(
     bool $deliver = true
 ): array {
     $pdo = db();
+    $requestIp = substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+    if ($requestIp !== '') {
+        $ipRate = $pdo->prepare(
+            'SELECT COUNT(*) FROM account_otp_challenges
+             WHERE request_ip = ? AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR)'
+        );
+        $ipRate->execute([$requestIp]);
+        if ((int)$ipRate->fetchColumn() >= 20) {
+            throw new RuntimeException('Too many verification requests from this network. Try again later.');
+        }
+    }
     if ($deliver && $target !== null) {
         $rate = $pdo->prepare(
             'SELECT COUNT(*) AS total, MAX(TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP())) AS last_age
@@ -273,8 +293,8 @@ function sm_otp_create_challenge(
 
     $stmt = $pdo->prepare(
         'INSERT INTO account_otp_challenges
-            (challenge_id_hash, user_id, purpose, target_type, target_value, otp_hash, payload_json, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE))'
+            (challenge_id_hash, user_id, purpose, target_type, target_value, otp_hash, payload_json, request_ip, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE))'
     );
     $stmt->execute([
         $tokenHash,
@@ -284,6 +304,7 @@ function sm_otp_create_challenge(
         $target,
         password_hash($code, PASSWORD_DEFAULT),
         $payload === null ? null : json_encode($payload, JSON_UNESCAPED_UNICODE),
+        $requestIp !== '' ? $requestIp : null,
     ]);
 
     $id = (int)$pdo->lastInsertId();
@@ -583,7 +604,11 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
         } catch (Throwable $error) {
             // Do not reveal whether the supplied account exists.
             error_log('[SmartMess OTP] Password-reset delivery was unavailable: ' . $error->getMessage());
-            $challenge = sm_otp_create_challenge('password_reset', $type, null, null, null, false);
+            try {
+                $challenge = sm_otp_create_challenge('password_reset', $type, null, null, null, false);
+            } catch (Throwable $rateError) {
+                json_response(['error' => 'Too many password reset requests. Please try again later.'], 429);
+            }
         }
         json_response([
             'ok' => true,
