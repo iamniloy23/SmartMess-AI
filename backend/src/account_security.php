@@ -372,7 +372,7 @@ function sm_otp_find_user(string $identity): ?array {
     $phone = preg_replace('/\D+/', '', $identity) ?? '';
     $phoneCandidates = [$identity];
     if (str_starts_with($phone, '00880')) {
-        $phoneCandidates[] = substr($phone, 2);
+        $phone = substr($phone, 2);
     }
     if (strlen($phone) === 11 && str_starts_with($phone, '01')) {
         $phoneCandidates[] = '+88' . $phone;
@@ -380,9 +380,6 @@ function sm_otp_find_user(string $identity): ?array {
     } elseif (strlen($phone) === 13 && str_starts_with($phone, '880')) {
         $phoneCandidates[] = '+' . $phone;
         $phoneCandidates[] = '0' . substr($phone, 3);
-    } elseif (strlen($phone) === 14 && str_starts_with($phone, '+880')) {
-        $phoneCandidates[] = substr($phone, 1);
-        $phoneCandidates[] = '0' . substr($phone, 4);
     }
     $phoneCandidates = array_values(array_unique($phoneCandidates));
 
