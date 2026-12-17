@@ -569,7 +569,7 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
                 $phoneMatch = false;
             }
         }
-        $loginIdMatch = $user && hash_equals((string)$user['login_id'], $identity);
+        $loginIdMatch = $user && strcasecmp((string)$user['login_id'], $identity) === 0;
         if (!$user || (!$loginIdMatch && !$emailMatch && !$phoneMatch)
             || !password_verify($password, $user['password_hash'])) {
             json_response(['error' => 'Invalid login credentials.'], 401);
