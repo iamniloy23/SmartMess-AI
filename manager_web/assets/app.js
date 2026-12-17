@@ -254,11 +254,11 @@ function login() {
           <h2>Log in</h2>
 
           <div class="field">
-            <label>Login ID / Email / Phone Number</label>
+            <label>Login ID / Email</label>
             <input
               name="identity"
               type="text"
-              placeholder="Enter your Login ID, email or phone number"
+              placeholder="Enter your Login ID or email address"
               required
             >
           </div>
@@ -326,8 +326,8 @@ function signup() {
           </div>
 
           <div class="field">
-            <label>Email</label>
-            <input name="email" type="email">
+            <label>Email address (required for verification)</label>
+            <input name="email" type="email" required>
           </div>
 
           <div class="field">
@@ -335,13 +335,7 @@ function signup() {
             <input name="phone" type="tel">
           </div>
 
-          <div class="field">
-            <label>Send verification code to</label>
-            <select name="verification_method" required>
-              <option value="email">Email</option>
-              <option value="phone">Phone</option>
-            </select>
-          </div>
+          <p class="subtle">We will send a verification code to your email address. Your phone number is optional and does not require verification.</p>
 
           <div class="field">
             <label>Password (at least 8 characters)</label>
@@ -369,10 +363,10 @@ function signup() {
 
 
 function forgotPasswordPage() {
-  return '<div class="auth-shell"><section class="auth-brand"><div style="font-weight:800">SmartMess AI</div><div style="margin-top:auto"><h1>Account recovery</h1><p>Verify your registered email or phone to reset your password.</p></div></section>' +
+  return '<div class="auth-shell"><section class="auth-brand"><div style="font-weight:800">SmartMess AI</div><div style="margin-top:auto"><h1>Account recovery</h1><p>Reset your password using the email address registered with your account.</p></div></section>' +
     '<section class="auth-form-area"><form class="auth-card" id="forgotPasswordForm"><h2>Forgot password?</h2>' +
-    '<div class="field"><label>Login ID / Email / Phone Number</label><input name="identity" value="' + esc(securityFlow.identity) + '" required></div>' +
-    '<div class="field"><label>Send OTP by</label><select name="method"><option value="email" ' + (securityFlow.contactType === 'email' ? 'selected' : '') + '>Email</option><option value="phone" ' + (securityFlow.contactType === 'phone' ? 'selected' : '') + '>Phone</option></select></div>' +
+    '<div class="field"><label>Login ID / Registered email</label><input name="identity" value="' + esc(securityFlow.identity) + '" required></div>' +
+    '<p class="subtle">We will send a verification code to your registered email address.</p>' +
     '<button class="btn" style="width:100%">Send verification code</button><p class="subtle">For security, the confirmation message is the same whether or not the account exists.</p>' +
     '<p style="text-align:center"><a href="#" data-page="login">Back to login</a></p></form></section></div>';
 }
@@ -384,8 +378,8 @@ function resetPasswordPage() {
     '<button class="btn" style="width:100%">Reset password</button></form></section></div>';
 }
 function registrationVerificationPage() {
-  return '<div class="auth-shell"><section class="auth-brand"><div style="font-weight:800">SmartMess AI</div><div style="margin-top:auto"><h1>Verify your manager account</h1><p>Complete contact verification before creating your account.</p></div></section>' +
-    '<section class="auth-form-area"><form class="auth-card" id="verifyRegistrationForm"><h2>Enter verification code</h2>' +
+  return '<div class="auth-shell"><section class="auth-brand"><div style="font-weight:800">SmartMess AI</div><div style="margin-top:auto"><h1>Verify your manager account</h1><p>Verify your email address before creating your account.</p></div></section>' +
+    '<section class="auth-form-area"><form class="auth-card" id="verifyRegistrationForm"><h2>Enter email verification code</h2>' +
     '<p class="subtle">We sent a six-digit code to ' + esc(securityFlow.maskedDestination) + '. The code expires in 10 minutes.</p>' +
     '<div class="field"><label>Six-digit OTP</label><input name="otp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required></div>' +
     '<button class="btn" style="width:100%">Verify and create account</button><p style="text-align:center"><a href="#" data-action="back-to-login">Back to login</a></p></form></section></div>';
@@ -406,7 +400,7 @@ function accountSettingsPage() {
   if (securityFlow.challengeId) {
     return shell('Verify contact',
       '<section class="card">' +
-        '<h2>Verify new ' + esc(securityFlow.contactType) + '</h2>' +
+        '<h2>Verify new email address</h2>' +
         '<p class="subtle">Enter the six-digit code sent to ' + esc(securityFlow.maskedDestination) + '. The code expires in 10 minutes.</p>' +
         '<form id="verifyContactForm">' +
           '<div class="field"><label>Verification code</label><input name="otp" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></div>' +
@@ -428,16 +422,21 @@ function accountSettingsPage() {
       '</form>' +
     '</section>' +
     '<section class="card" style="margin-top:16px">' +
-      '<h2>Contact information</h2>' +
-      '<p class="subtle">Your email address and phone number can be changed after OTP verification.</p>' +
-      '<div class="rowline"><span>Email address</span><strong>' + esc(user.email || 'Not provided') + '</strong></div>' +
+      '<h2>Email address</h2>' +
+      '<p class="subtle">Your email is used for account verification and password recovery. Changing it requires an OTP sent to the new email address.</p>' +
+      '<div class="rowline"><span>Current email</span><strong>' + esc(user.email || 'Not provided') + '</strong></div>' +
       '<p class="subtle">Email status: ' + contactStatus(user.email, user.email_verified_at) + '</p>' +
-      '<div class="rowline"><span>Phone number</span><strong>' + esc(user.phone || 'Not provided') + '</strong></div>' +
-      '<p class="subtle">Phone status: ' + contactStatus(user.phone, user.phone_verified_at) + '</p>' +
       '<form id="changeContactForm" style="margin-top:18px">' +
-        '<div class="field"><label>Contact type</label><select name="contact_type" required><option value="email">Change email address</option><option value="phone">Change phone number</option></select></div>' +
-        '<div class="field"><label>New email address or phone number</label><input name="value" type="text" autocomplete="off" required></div>' +
-        '<button class="btn" type="submit">Send verification code</button>' +
+        '<div class="field"><label>New email address</label><input name="value" type="email" autocomplete="email" required></div>' +
+        '<button class="btn" type="submit">Send email verification code</button>' +
+      '</form>' +
+    '</section>' +
+    '<section class="card" style="margin-top:16px">' +
+      '<h2>Phone number</h2>' +
+      '<p class="subtle">Phone numbers are optional profile information. They are saved without OTP verification and cannot be used to log in or recover an account.</p>' +
+      '<form id="updateManagerPhoneForm">' +
+        '<div class="field"><label>Phone number</label><input name="value" type="tel" value="' + esc(user.phone || '') + '" autocomplete="tel"></div>' +
+        '<button class="btn" type="submit">Save phone number</button>' +
       '</form>' +
     '</section>' +
     '<section class="card" style="margin-top:16px">' +
@@ -3799,11 +3798,11 @@ app.addEventListener('submit', async e => {
 
   if (form.id === 'forgotPasswordForm') {
     securityFlow.identity = data.identity.trim();
-    securityFlow.contactType = data.method;
+    securityFlow.contactType = 'email';
     try {
       const result = await window.smartMessApi.request('/auth/forgot-password', {
         method: 'POST',
-        body: { identity: securityFlow.identity, method: securityFlow.contactType }
+        body: { identity: securityFlow.identity, method: 'email' }
       });
       securityFlow.challengeId = result.challenge_id;
       state.page = 'reset-password';
@@ -3896,18 +3895,34 @@ app.addEventListener('submit', async e => {
     return;
   }
 
+  if (form.id === 'updateManagerPhoneForm') {
+    try {
+      await window.smartMessApi.request('/me/contact/phone', {
+        method: 'POST',
+        body: { value: String(data.value || '').trim() }
+      });
+      const profile = await window.smartMessApi.request('/me');
+      localStorage.setItem('smartmess_user', JSON.stringify(profile.user));
+      render();
+      notice('Phone number saved without verification. It cannot be used for login or account recovery.');
+    } catch (error) {
+      notice('Could not save phone number: ' + error.message);
+    }
+    return;
+  }
+
   if (form.id === 'changeContactForm') {
-    const type = data.contact_type;
+    const type = 'email';
     try {
       const result = await window.smartMessApi.request('/me/contact/request', {
         method: 'POST',
         body: { contact_type: type, value: data.value.trim() }
       });
       securityFlow.challengeId = result.challenge_id;
-      securityFlow.contactType = type;
+      securityFlow.contactType = 'email';
       securityFlow.maskedDestination = result.masked_destination || '';
       render();
-      notice('Verification code sent to the new ' + type + '.');
+      notice('Verification code sent to the new email address.');
     } catch (error) {
       notice('Could not send verification code: ' + error.message);
     }
@@ -3924,7 +3939,7 @@ app.addEventListener('submit', async e => {
       localStorage.setItem('smartmess_user', JSON.stringify(profile.user));
       securityFlow.challengeId = null;
       render();
-      notice('Contact information updated and verified.');
+      notice('Email address updated and verified.');
     } catch (error) {
       notice('Could not verify contact: ' + error.message);
     }
@@ -4238,7 +4253,6 @@ app.addEventListener('submit', async e => {
             login_id: data.login_id.trim(),
             email: data.email.trim() || null,
             phone: data.phone.trim() || null,
-            verification_method: data.verification_method,
             password: data.password
           }
         }
