@@ -1050,6 +1050,7 @@ try {
         $stmt = db()->prepare(
             'SELECT
                 rp.id,
+                rp.membership_id,
                 rp.bill_month,
                 rp.amount,
                 rp.method,
