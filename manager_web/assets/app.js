@@ -391,21 +391,67 @@ function registrationVerificationPage() {
     '<button class="btn" style="width:100%">Verify and create account</button><p style="text-align:center"><a href="#" data-action="back-to-login">Back to login</a></p></form></section></div>';
 }
 function accountSettingsPage() {
-  const user = JSON.parse(localStorage.getItem('smartmess_user') || '{}');
-  if (securityFlow.challengeId) {
-    return '<section class="card"><h2>Verify new ' + esc(securityFlow.contactType) + '</h2>' +
-      '<p class="subtle">Enter the six-digit code sent to ' + esc(securityFlow.maskedDestination) + '. The code expires in 10 minutes.</p>' +
-      '<form id="verifyContactForm"><div class="field"><label>Verification code</label><input name="otp" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required></div><button class="btn">Verify contact</button>' +
-      '<button type="button" class="btn outline" data-action="cancel-contact-change">Cancel</button></form></section>';
+  let user = {};
+  try {
+    user = JSON.parse(localStorage.getItem('smartmess_user') || '{}') || {};
+  } catch (error) {
+    console.warn('Saved manager profile could not be read:', error);
   }
-  return '<section class="card"><button type="button" class="btn outline small" data-page="Dashboard">Back to dashboard</button><h2>Account settings</h2><p class="subtle">Your Login ID stays the same. Verify a new contact before it replaces the current one.</p>' +
-    '<div class="rowline"><span>Login ID</span><strong>' + esc(user.login_id || '—') + '</strong></div>' +
-    '<div class="rowline"><span>Current email</span><strong>' + esc(user.email || 'Not provided') + '</strong></div>' +
-    '<div class="rowline"><span>Current phone</span><strong>' + esc(user.phone || 'Not provided') + '</strong></div>' +
-    '<form id="changeContactForm" style="margin-top:18px"><div class="field"><label>Contact type</label><select name="contact_type"><option value="email">Change email address</option><option value="phone">Change phone number</option></select></div>' +
-    '<div class="field"><label>New email or phone number</label><input name="value" required></div><button class="btn">Send verification code</button></form></section>';
-}
 
+  const contactStatus = (value, verifiedAt) => {
+    if (!value) return 'Not added';
+    return verifiedAt ? 'Verified' : 'Not verified';
+  };
+
+  if (securityFlow.challengeId) {
+    return shell('Verify contact',
+      '<section class="card">' +
+        '<h2>Verify new ' + esc(securityFlow.contactType) + '</h2>' +
+        '<p class="subtle">Enter the six-digit code sent to ' + esc(securityFlow.maskedDestination) + '. The code expires in 10 minutes.</p>' +
+        '<form id="verifyContactForm">' +
+          '<div class="field"><label>Verification code</label><input name="otp" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></div>' +
+          '<button class="btn" type="submit">Verify contact</button> ' +
+          '<button type="button" class="btn outline" data-action="cancel-contact-change">Cancel</button>' +
+        '</form>' +
+      '</section>'
+    );
+  }
+
+  return shell('Account settings',
+    '<section class="card">' +
+      '<h2>Personal details</h2>' +
+      '<p class="subtle">Update your manager profile. Your Login ID cannot be changed.</p>' +
+      '<form id="updateManagerProfileForm">' +
+        '<div class="field"><label>Full name</label><input name="full_name" type="text" maxlength="120" value="' + esc(user.full_name || '') + '" autocomplete="name" required></div>' +
+        '<div class="field"><label>Login ID</label><input type="text" value="' + esc(user.login_id || '') + '" readonly disabled></div>' +
+        '<button class="btn" type="submit">Save personal details</button>' +
+      '</form>' +
+    '</section>' +
+    '<section class="card" style="margin-top:16px">' +
+      '<h2>Contact information</h2>' +
+      '<p class="subtle">Your email address and phone number can be changed after OTP verification.</p>' +
+      '<div class="rowline"><span>Email address</span><strong>' + esc(user.email || 'Not provided') + '</strong></div>' +
+      '<p class="subtle">Email status: ' + contactStatus(user.email, user.email_verified_at) + '</p>' +
+      '<div class="rowline"><span>Phone number</span><strong>' + esc(user.phone || 'Not provided') + '</strong></div>' +
+      '<p class="subtle">Phone status: ' + contactStatus(user.phone, user.phone_verified_at) + '</p>' +
+      '<form id="changeContactForm" style="margin-top:18px">' +
+        '<div class="field"><label>Contact type</label><select name="contact_type" required><option value="email">Change email address</option><option value="phone">Change phone number</option></select></div>' +
+        '<div class="field"><label>New email address or phone number</label><input name="value" type="text" autocomplete="off" required></div>' +
+        '<button class="btn" type="submit">Send verification code</button>' +
+      '</form>' +
+    '</section>' +
+    '<section class="card" style="margin-top:16px">' +
+      '<h2>Change password</h2>' +
+      '<p class="subtle">Use your current password to set a new password. The new password must contain at least 8 characters.</p>' +
+      '<form id="changeManagerPasswordForm">' +
+        '<div class="field"><label>Current password</label><input name="current_password" type="password" autocomplete="current-password" required></div>' +
+        '<div class="field"><label>New password</label><input name="new_password" type="password" minlength="8" autocomplete="new-password" required></div>' +
+        '<div class="field"><label>Confirm new password</label><input name="confirm_password" type="password" minlength="8" autocomplete="new-password" required></div>' +
+        '<button class="btn" type="submit">Update password</button>' +
+      '</form>' +
+    '</section>'
+  );
+}
 function dashboard() {
     const pendingRequests = state.requests || [];
 
@@ -3355,7 +3401,38 @@ async function restoreManagerSession() {
     }
 }
 
-app.addEventListener('click', async e=>{const p=e.target.closest('[data-page]');if(p){state.page=p.dataset.page==='signup'?'signup':p.dataset.page==='login'?'login':p.dataset.page;if(pages.includes(state.page)&&localStorage.getItem('smartmess_api_token')){localStorage.setItem('smartmess_manager_page',state.page);}render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;
+app.addEventListener('click', async e => {
+    const pageButton = e.target.closest('[data-page]');
+    if (pageButton) {
+        state.page = pageButton.dataset.page === 'signup'
+            ? 'signup'
+            : pageButton.dataset.page === 'login'
+                ? 'login'
+                : pageButton.dataset.page;
+
+        // Refresh the manager's profile whenever Account settings is opened.
+        if (state.page === 'account' && window.smartMessApi && localStorage.getItem('smartmess_api_token')) {
+            try {
+                const profile = await window.smartMessApi.request('/me');
+                if (profile.user) {
+                    localStorage.setItem('smartmess_user', JSON.stringify(profile.user));
+                    state.manager = profile.user.full_name || '';
+                }
+            } catch (error) {
+                console.warn('Could not refresh manager profile:', error);
+            }
+        }
+
+        if (pages.includes(state.page) && localStorage.getItem('smartmess_api_token')) {
+            localStorage.setItem('smartmess_manager_page', state.page);
+        }
+        render();
+        return;
+    }
+
+    const a = e.target.closest('[data-action]');
+    if (!a) return;
+    const action = a.dataset.action;
 const seeMoreAction = action.match(/^toggle-see-more-([a-z0-9-]+)$/);
 if (seeMoreAction) {
     const listKey = seeMoreAction[1];
@@ -3772,6 +3849,49 @@ app.addEventListener('submit', async e => {
       notice(hasMess ? 'Manager account verified successfully.' : 'Account verified. Create your mess to get started.');
     } catch (error) {
       notice('Could not verify account: ' + error.message);
+    }
+    return;
+  }
+
+  if (form.id === 'updateManagerProfileForm') {
+    const fullName = String(data.full_name || '').trim();
+    if (!fullName) {
+      notice('Please enter your full name.');
+      return;
+    }
+    try {
+      await window.smartMessApi.request('/me', {
+        method: 'PUT',
+        body: { full_name: fullName }
+      });
+      const profile = await window.smartMessApi.request('/me');
+      localStorage.setItem('smartmess_user', JSON.stringify(profile.user));
+      state.manager = profile.user.full_name || '';
+      render();
+      notice('Personal details updated successfully.');
+    } catch (error) {
+      notice('Could not update personal details: ' + error.message);
+    }
+    return;
+  }
+
+  if (form.id === 'changeManagerPasswordForm') {
+    if (data.new_password !== data.confirm_password) {
+      notice('The new password and confirmation do not match.');
+      return;
+    }
+    try {
+      const result = await window.smartMessApi.request('/me/change-password', {
+        method: 'POST',
+        body: {
+          current_password: data.current_password,
+          new_password: data.new_password
+        }
+      });
+      form.reset();
+      notice(result.message || 'Password changed successfully.');
+    } catch (error) {
+      notice('Could not change password: ' + error.message);
     }
     return;
   }
