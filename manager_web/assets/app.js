@@ -398,7 +398,7 @@ function accountSettingsPage() {
       '<form id="verifyContactForm"><div class="field"><label>Verification code</label><input name="otp" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required></div><button class="btn">Verify contact</button>' +
       '<button type="button" class="btn outline" data-action="cancel-contact-change">Cancel</button></form></section>';
   }
-  return '<section class="card"><h2>Account settings</h2><p class="subtle">Your Login ID stays the same. Verify a new contact before it replaces the current one.</p>' +
+  return '<section class="card"><button type="button" class="btn outline small" data-page="Dashboard">Back to dashboard</button><h2>Account settings</h2><p class="subtle">Your Login ID stays the same. Verify a new contact before it replaces the current one.</p>' +
     '<div class="rowline"><span>Login ID</span><strong>' + esc(user.login_id || '—') + '</strong></div>' +
     '<div class="rowline"><span>Current email</span><strong>' + esc(user.email || 'Not provided') + '</strong></div>' +
     '<div class="rowline"><span>Current phone</span><strong>' + esc(user.phone || 'Not provided') + '</strong></div>' +
@@ -4129,21 +4129,6 @@ app.addEventListener('submit', async e => {
       state.page = 'verify-registration';
       render();
       return;
-
-      state.manager = result.user.full_name;
-
-      const hasMess = await loadManagerMess();
-
-      state.page = hasMess ? 'Dashboard' : 'Manage mess';
-      localStorage.setItem('smartmess_manager_page', state.page);
-
-      render();
-
-      notice(
-        hasMess
-          ? 'Manager account created successfully!'
-          : 'Manager account created successfully! Create your mess to get started.'
-      );
 
     } catch (error) {
       notice('Registration failed: ' + error.message);
