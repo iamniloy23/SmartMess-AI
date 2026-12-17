@@ -533,6 +533,16 @@ try {
     }
     if ($method === 'GET' && $path === '/me') {
         $u = auth_user();
+
+        // Apply the account-security migration only when a profile is requested,
+        // not on every authenticated API request.
+        sm_otp_ensure_schema();
+        $verificationStmt = db()->prepare(
+            'SELECT email_verified_at, phone_verified_at FROM users WHERE id = ? LIMIT 1'
+        );
+        $verificationStmt->execute([(int)$u['id']]);
+        $u = array_merge($u, $verificationStmt->fetch() ?: []);
+
         unset($u['token_id']);
         $membership = active_membership((int)$u['id']);
 
