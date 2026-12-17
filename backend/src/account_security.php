@@ -348,19 +348,27 @@ function sm_otp_find_user(string $identity): ?array {
     $identity = trim($identity);
     $lower = strtolower($identity);
     $phone = preg_replace('/\D+/', '', $identity) ?? '';
-    $phoneCanonical = $phone;
+    $phoneCandidates = [$identity];
     if (strlen($phone) === 11 && str_starts_with($phone, '01')) {
-        $phoneCanonical = '+88' . $phone;
+        $phoneCandidates[] = '+88' . $phone;
+        $phoneCandidates[] = '88' . $phone;
     } elseif (strlen($phone) === 13 && str_starts_with($phone, '880')) {
-        $phoneCanonical = '+' . $phone;
+        $phoneCandidates[] = '+' . $phone;
+        $phoneCandidates[] = '0' . substr($phone, 3);
+    } elseif (strlen($phone) === 14 && str_starts_with($phone, '+880')) {
+        $phoneCandidates[] = substr($phone, 1);
+        $phoneCandidates[] = '0' . substr($phone, 4);
     }
+    $phoneCandidates = array_values(array_unique($phoneCandidates));
 
-    $stmt = db()->prepare(
-        'SELECT * FROM users
-         WHERE login_id = ? OR email = ? OR phone = ? OR phone = ?
-         ORDER BY id DESC LIMIT 3'
-    );
-    $stmt->execute([$identity, $lower, $identity, $phoneCanonical]);
+    $sql = 'SELECT * FROM users WHERE login_id = ? OR email = ?';
+    $params = [$identity, $lower];
+    foreach ($phoneCandidates as $candidate) {
+        $sql .= ' OR phone = ?';
+        $params[] = $candidate;
+    }
+    $stmt = db()->prepare($sql . ' ORDER BY id DESC LIMIT 3');
+    $stmt->execute($params);
     $users = $stmt->fetchAll();
     return count($users) === 1 ? $users[0] : null;
 }
@@ -382,6 +390,12 @@ function sm_otp_assert_contact_available(string $type, string $value, ?int $excl
 }
 
 function sm_otp_dispatch(string $method, string $path, array $data): bool {
+    $routes = [
+        '/auth/register', '/auth/verify-registration', '/auth/login',
+        '/auth/forgot-password', '/auth/reset-password',
+        '/me/contact/request', '/me/contact/verify',
+    ];
+    if ($method !== 'POST' || !in_array($path, $routes, true)) return false;
     sm_otp_ensure_schema();
 
     if ($method === 'POST' && $path === '/auth/register') {
@@ -507,7 +521,20 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
             json_response(['error' => 'Enter your Login ID, email or phone number and password.'], 422);
         }
         $user = sm_otp_find_user($identity);
-        if (!$user || !password_verify($password, $user['password_hash'])) {
+        $emailMatch = $user && !empty($user['email_verified_at'])
+            && strtolower((string)$user['email']) === strtolower($identity);
+        $phoneMatch = false;
+        if ($user && !empty($user['phone_verified_at'])) {
+            try {
+                $phoneMatch = sm_otp_normalize_contact('phone', $identity)
+                    === sm_otp_normalize_contact('phone', (string)$user['phone']);
+            } catch (Throwable $ignored) {
+                $phoneMatch = false;
+            }
+        }
+        $loginIdMatch = $user && hash_equals((string)$user['login_id'], $identity);
+        if (!$user || (!$loginIdMatch && !$emailMatch && !$phoneMatch)
+            || !password_verify($password, $user['password_hash'])) {
             json_response(['error' => 'Invalid login credentials.'], 401);
         }
         $token = issue_token((int)$user['id']);
