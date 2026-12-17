@@ -738,92 +738,96 @@ class _StudentHomePageState extends State<StudentHomePage> {
     }
 
     final plan = _todayMealPlan;
-    final mealPlan = plan ?? <String, dynamic>{};
+    if (plan == null) {
+      widget.onNavigate('Plan meals');
+      return;
+    }
 
-    final mealToRate = await showDialog<String>(
+    const mealTypes = ['breakfast', 'lunch', 'dinner'];
+    final servedMeals = mealTypes.where((mealType) {
+      final status = plan['${mealType}_reservation_status']
+          ?.toString()
+          .toLowerCase();
+      return _mealIsOn(plan, mealType) && status == 'charged';
+    }).toList();
+
+    // When only one meal has been confirmed as served, take the student
+    // straight to its rating form instead of making them navigate another list.
+    if (servedMeals.length == 1) {
+      await _rateTodayMeal(servedMeals.first);
+      return;
+    }
+
+    final mealToRate = await showModalBottomSheet<String>(
       context: context,
-      builder: (dialogContext) {
-        final mealTypes = ['breakfast', 'lunch', 'dinner'];
-
-        return AlertDialog(
-          title: const Text("Today's meals"),
-          content: SingleChildScrollView(
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (plan == null) ...[
-                  const Text(
-                    "You haven't saved a meal plan for today yet. All meals are currently OFF.",
-                    style: TextStyle(color: smMuted),
-                  ),
-                  const SizedBox(height: 12),
-                ],
+                const Text(
+                  "Today's meals",
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Rate a meal after your manager confirms it was served.',
+                  style: TextStyle(color: smMuted),
+                ),
+                const SizedBox(height: 14),
                 for (var index = 0; index < mealTypes.length; index++) ...[
-                    Builder(
-                      builder: (context) {
-                        final mealType = mealTypes[index];
-                        final isOn = _mealIsOn(mealPlan, mealType);
-                        final reservationStatus =
-                            mealPlan['${mealType}_reservation_status']
-                                ?.toString();
-                        final rating = int.tryParse(
-                          mealPlan['${mealType}_rating']?.toString() ?? '',
-                        );
-                        final wasServed = reservationStatus == 'charged';
+                  Builder(
+                    builder: (context) {
+                      final mealType = mealTypes[index];
+                      final isOn = _mealIsOn(plan, mealType);
+                      final status = plan['${mealType}_reservation_status']
+                          ?.toString()
+                          .toLowerCase();
+                      final wasServed = status == 'charged';
+                      final rating = int.tryParse(
+                        plan['${mealType}_rating']?.toString() ?? '',
+                      );
+                      final label = mealType[0].toUpperCase() +
+                          mealType.substring(1);
 
-                        String detail;
-                        if (!isOn) {
-                          detail = 'You turned this meal OFF.';
-                        } else if (wasServed) {
-                          detail = rating == null
-                              ? 'Selected · Confirmed as served.'
-                              : 'Selected · Your rating: $rating/5';
-                        } else if (reservationStatus == 'released') {
-                          detail = 'Selected · You can still share your rating.';
-                        } else {
-                          detail = 'Selected · You can rate this meal.';
-                        }
-
-                        final mealLabel = mealType[0].toUpperCase() +
-                            mealType.substring(1);
-
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
+                      return Card(
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
                           child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            mealLabel,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ),
-                                        StatusPill(
-                                          isOn ? 'ON' : 'OFF',
-                                          color: isOn ? _paidColor : _neutralColor,
-                                        ),
-                                      ],
+                                    Text(
+                                      label,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
                                       _todayMenuItem(mealType),
                                       style: const TextStyle(
-                                        color: smInk,
+                                        color: smMuted,
                                         fontSize: 13,
-                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                    const SizedBox(height: 3),
+                                    const SizedBox(height: 6),
                                     Text(
-                                      detail,
+                                      !isOn
+                                          ? 'OFF · Not reserved'
+                                          : wasServed
+                                              ? rating == null
+                                                  ? 'Served · Rating not submitted'
+                                                  : 'Served · Your rating: $rating/5'
+                                              : 'ON · Waiting for serving confirmation',
                                       style: const TextStyle(
                                         color: smMuted,
                                         fontSize: 12,
@@ -832,43 +836,35 @@ class _StudentHomePageState extends State<StudentHomePage> {
                                   ],
                                 ),
                               ),
-                              if (isOn) ...[
-                                const SizedBox(width: 8),
+                              const SizedBox(width: 8),
+                              if (wasServed)
                                 OutlinedButton(
-                                  onPressed: () =>
-                                      Navigator.of(dialogContext).pop(mealType),
+                                  onPressed: () => Navigator.of(sheetContext)
+                                      .pop(mealType),
                                   child: Text(
                                     rating == null ? 'Rate' : 'Edit rating',
                                   ),
-                                ),
-                              ],
+                                )
+                              else
+                                const StatusPill('Not served', color: Color(0xFFE8EFEC)),
                             ],
                           ),
-                        );
-                      },
-                    ),
-                    if (index < mealTypes.length - 1)
-                      const Divider(height: 1),
-                  ],
+                        ),
+                      );
+                    },
+                  ),
+                  if (index < mealTypes.length - 1)
+                    const SizedBox(height: 8),
                 ],
+              ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Close'),
-            ),
-          ],
         );
       },
     );
 
-    if (!mounted) return;
-    if (mealToRate == 'open_plan_meals') {
-      widget.onNavigate('Plan meals');
-    } else if (mealToRate != null) {
-      await _rateTodayMeal(mealToRate);
-    }
+    if (!mounted || mealToRate == null) return;
+    await _rateTodayMeal(mealToRate);
   }
 
   Map<String, dynamic>? get _nextCleaningDuty {
@@ -2879,11 +2875,19 @@ class _MealPlanPageState extends State<MealPlanPage> {
     final hasRating = rating != null && rating >= 1 && rating <= 5;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          const Icon(Icons.restaurant, color: smGreen, size: 20),
-          const SizedBox(width: 10),
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF5EF),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: const Icon(Icons.restaurant, color: smGreen, size: 20),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2894,24 +2898,15 @@ class _MealPlanPageState extends State<MealPlanPage> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  hasRating
-                      ? 'Your rating: $rating / 5'
-                      : 'Confirmed as served',
-                  style: const TextStyle(
-                    color: smMuted,
-                    fontSize: 12,
-                  ),
+                  hasRating ? 'Your rating: $rating / 5' : 'Served · Not rated yet',
+                  style: const TextStyle(color: smMuted, fontSize: 12),
                 ),
               ],
             ),
           ),
-          OutlinedButton.icon(
+          OutlinedButton(
             onPressed: () => _rateMeal(mealDate, mealType, plan),
-            icon: Icon(
-              hasRating ? Icons.edit_outlined : Icons.star_border,
-              size: 17,
-            ),
-            label: Text(hasRating ? 'Edit rating' : 'Rate meal'),
+            child: Text(hasRating ? 'Edit rating' : 'Rate meal'),
           ),
         ],
       ),
@@ -2937,7 +2932,7 @@ class _MealPlanPageState extends State<MealPlanPage> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Only meals confirmed as served by your manager appear here.',
+          'Your served meals are grouped by date. You can rate each meal or update your feedback later.',
           style: TextStyle(color: smMuted),
         ),
         const SizedBox(height: 12),
