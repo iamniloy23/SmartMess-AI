@@ -55,6 +55,8 @@ function issue_token(int $userId): string {
 }
 
 function current_user(): ?array {
+    // Account-security columns are added lazily for existing production databases.
+    if (function_exists('sm_otp_ensure_schema')) sm_otp_ensure_schema();
     $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
     if (!preg_match('/Bearer\s+(\S+)/i', $header, $matches)) return null;
     $hash = hash('sha256', $matches[1]);
