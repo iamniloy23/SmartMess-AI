@@ -71,7 +71,6 @@ class SmartMessApiClient {
     String? email,
     String? phone,
     required String password,
-    required String verificationMethod,
   }) {
     return post('/auth/register', {
       'role': 'student',
@@ -80,7 +79,6 @@ class SmartMessApiClient {
       'email': email,
       'phone': phone,
       'password': password,
-      'verification_method': verificationMethod,
     });
   }
 
@@ -98,11 +96,10 @@ class SmartMessApiClient {
 
   Future<Map<String, dynamic>> requestPasswordReset({
     required String identity,
-    required String method,
   }) {
     return post('/auth/forgot-password', {
       'identity': identity,
-      'method': method,
+      'method': 'email',
     });
   }
 
@@ -138,6 +135,10 @@ class SmartMessApiClient {
       'challenge_id': challengeId,
       'otp': otp,
     });
+  }
+
+  Future<Map<String, dynamic>> updatePhoneNumber(String value) {
+    return post('/me/contact/phone', {'value': value});
   }
 
   Future<Map<String, dynamic>> login(

@@ -402,8 +402,8 @@ class _LoginPageState extends State<LoginPage> {
                               controller: _identity,
                               decoration: InputDecoration(
                                 labelText: _role == 'Student'
-                                    ? 'Login ID / Email / Phone Number'
-                                    : 'Guard ID / Email / Phone Number',
+                                    ? 'Login ID / Email'
+                                    : 'Guard ID',
                                 prefixIcon: const Icon(Icons.person_outline),
                               ),
                             ),
@@ -472,7 +472,6 @@ class _RegisterPageState extends State<RegisterPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _otp = TextEditingController();
-  String _verificationMethod = 'email';
   String? _challengeId;
   String _maskedDestination = '';
 
@@ -498,16 +497,8 @@ class _RegisterPageState extends State<RegisterPage> {
       _showMessage('Password must contain at least 8 characters.');
       return;
     }
-    if (_email.text.trim().isEmpty && _phone.text.trim().isEmpty) {
-      _showMessage('Enter an email address or phone number.');
-      return;
-    }
-    if (_verificationMethod == 'email' && _email.text.trim().isEmpty) {
-      _showMessage('Enter the email address you want to verify.');
-      return;
-    }
-    if (_verificationMethod == 'phone' && _phone.text.trim().isEmpty) {
-      _showMessage('Enter the phone number you want to verify.');
+    if (_email.text.trim().isEmpty) {
+      _showMessage('An email address is required for account verification.');
       return;
     }
 
@@ -519,7 +510,6 @@ class _RegisterPageState extends State<RegisterPage> {
         email: _email.text.trim().isEmpty ? null : _email.text.trim(),
         phone: _phone.text.trim().isEmpty ? null : _phone.text.trim(),
         password: _password.text,
-        verificationMethod: _verificationMethod,
       );
       if (!mounted) return;
       setState(() {
@@ -586,16 +576,9 @@ class _RegisterPageState extends State<RegisterPage> {
               const SizedBox(height: 12),
               _field('Password (at least 8 characters)', _password, obscure: true),
               const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                initialValue: _verificationMethod,
-                decoration: const InputDecoration(
-                  labelText: 'Send verification code to',
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'email', child: Text('Email')),
-                  DropdownMenuItem(value: 'phone', child: Text('Phone')),
-                ],
-                onChanged: (value) => setState(() => _verificationMethod = value ?? 'email'),
+              const Text(
+                'A verification code will be sent to your email. Your phone number is optional and does not need verification.',
+                style: TextStyle(color: Color(0xFF66756F)),
               ),
               const SizedBox(height: 20),
               FilledButton(
@@ -604,14 +587,14 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Your account will be created after you verify your email or phone number.',
+                'Your account will be created after you verify your email address.',
                 style: TextStyle(color: Color(0xFF66756F)),
               ),
             ] else ...[
               const Icon(Icons.mark_email_read_outlined, size: 48, color: Color(0xFF08765B)),
               const SizedBox(height: 12),
               const Text(
-                'Verify your contact',
+                'Verify your email address',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
@@ -647,7 +630,6 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   final _identity = TextEditingController();
   final _otp = TextEditingController();
   final _newPassword = TextEditingController();
-  String _method = 'email';
   String? _challengeId;
   bool _loading = false;
 
@@ -661,14 +643,13 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
   Future<void> _requestCode() async {
     if (_identity.text.trim().isEmpty) {
-      _message('Enter your Login ID, email or phone number.');
+      _message('Enter your Login ID or registered email address.');
       return;
     }
     setState(() => _loading = true);
     try {
       final result = await smartMessApi.requestPasswordReset(
         identity: _identity.text.trim(),
-        method: _method,
       );
       if (!mounted) return;
       setState(() => _challengeId = result['challenge_id']?.toString());
@@ -717,22 +698,15 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           padding: const EdgeInsets.all(22),
           children: [
             const Text(
-              'Recover your account using the email address or phone number linked to it.',
+              'Recover your account using the email address linked to it.',
               style: TextStyle(color: Color(0xFF66756F)),
             ),
             const SizedBox(height: 18),
-            _field('Login ID / Email / Phone Number', _identity),
+            _field('Login ID / Registered email', _identity),
             const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _method,
-              decoration: const InputDecoration(labelText: 'Send OTP by'),
-              items: const [
-                DropdownMenuItem(value: 'email', child: Text('Email')),
-                DropdownMenuItem(value: 'phone', child: Text('Phone')),
-              ],
-              onChanged: _challengeId == null
-                  ? (value) => setState(() => _method = value ?? 'email')
-                  : null,
+            const Text(
+              'A verification code will be sent to your registered email address.',
+              style: TextStyle(color: Color(0xFF66756F)),
             ),
             const SizedBox(height: 18),
             if (_challengeId == null)

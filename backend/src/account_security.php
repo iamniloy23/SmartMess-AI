@@ -151,10 +151,6 @@ function sm_otp_email_is_configured(): bool {
         && filter_var((string)getenv('SMTP_FROM_ADDRESS'), FILTER_VALIDATE_EMAIL) !== false;
 }
 
-function sm_otp_phone_is_configured(): bool {
-    return trim((string)getenv('SMS_API_KEY')) !== '';
-}
-
 function sm_otp_send_email(string $to, string $code): void {
     if (!sm_otp_email_is_configured()) {
         throw new RuntimeException('Email OTP delivery is not configured on the server.');
@@ -219,55 +215,11 @@ function sm_otp_send_email(string $to, string $code): void {
     }
 }
 
-function sm_otp_send_phone(string $to, string $code): void {
-    if (!sm_otp_phone_is_configured()) {
-        throw new RuntimeException('SMS OTP delivery is not configured on the server.');
-    }
-    if (!function_exists('curl_init')) {
-        throw new RuntimeException('SMS delivery requires the PHP cURL extension.');
-    }
-
-    $phone = ltrim($to, '+');
-    $message = "Your SmartMess AI verification code is {$code}. It expires in 10 minutes. Do not share it.";
-    $fields = [
-        'api_key' => trim((string)getenv('SMS_API_KEY')),
-        'msg' => $message,
-        'to' => $phone,
-    ];
-    $senderId = trim((string)getenv('SMS_SENDER_ID'));
-    if ($senderId !== '') $fields['sender_id'] = $senderId;
-
-    $url = trim((string)(getenv('SMS_API_URL') ?: 'https://api.sms.net.bd/sendsms'));
-    $curl = curl_init($url);
-    if ($curl === false) throw new RuntimeException('Could not start the SMS delivery connection.');
-    curl_setopt_array($curl, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => http_build_query($fields),
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_TIMEOUT => 20,
-        CURLOPT_HTTPHEADER => ['Accept: application/json'],
-    ]);
-    $response = curl_exec($curl);
-    $httpCode = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
-    $error = curl_error($curl);
-    curl_close($curl);
-
-    if ($response === false || $httpCode < 200 || $httpCode >= 300) {
-        throw new RuntimeException('SMS could not be sent. Check the SMS gateway settings. ' . $error);
-    }
-    $payload = json_decode((string)$response, true);
-    if (!is_array($payload) || (int)($payload['error'] ?? -1) !== 0) {
-        throw new RuntimeException('The SMS gateway rejected the verification message.');
-    }
-}
-
 function sm_otp_send(string $type, string $to, string $code): void {
-    if ($type === 'email') {
-        sm_otp_send_email($to, $code);
-        return;
+    if ($type !== 'email') {
+        throw new RuntimeException('Only email OTP delivery is supported.');
     }
-    sm_otp_send_phone($to, $code);
+    sm_otp_send_email($to, $code);
 }
 
 function sm_otp_create_challenge(
@@ -451,7 +403,7 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
     $routes = [
         '/auth/register', '/auth/verify-registration', '/auth/login',
         '/auth/forgot-password', '/auth/reset-password',
-        '/me/contact/request', '/me/contact/verify',
+        '/me/contact/request', '/me/contact/verify', '/me/contact/phone',
     ];
     if ($method !== 'POST' || !in_array($path, $routes, true)) return false;
     sm_otp_ensure_schema();
@@ -474,28 +426,20 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
 
         $email = trim((string)($data['email'] ?? ''));
         $phone = trim((string)($data['phone'] ?? ''));
-        if ($email === '' && $phone === '') {
-            json_response(['error' => 'Add an email address or phone number for account verification.'], 422);
+        if ($email === '') {
+            json_response(['error' => 'An email address is required for account verification.'], 422);
         }
-        $email = $email === '' ? null : sm_otp_normalize_contact('email', $email);
+        $email = sm_otp_normalize_contact('email', $email);
         $phone = $phone === '' ? null : sm_otp_normalize_contact('phone', $phone);
-        $type = strtolower(trim((string)($data['verification_method'] ?? ($email !== null ? 'email' : 'phone'))));
-        if (($type === 'email' && $email === null) || ($type === 'phone' && $phone === null)) {
-            json_response(['error' => 'Add the contact method selected for verification.'], 422);
-        }
-        if (!in_array($type, ['email', 'phone'], true)) {
-            json_response(['error' => 'Choose email or phone verification.'], 422);
-        }
 
         $existing = db()->prepare('SELECT id FROM users WHERE login_id = ? LIMIT 1');
         $existing->execute([$loginId]);
         if ($existing->fetch()) json_response(['error' => 'This Login ID is already in use.'], 409);
-        if ($email !== null) sm_otp_assert_contact_available('email', $email);
+        sm_otp_assert_contact_available('email', $email);
         if ($phone !== null) sm_otp_assert_contact_available('phone', $phone);
 
-        $target = $type === 'email' ? $email : $phone;
-        if (($type === 'email' && !sm_otp_email_is_configured()) || ($type === 'phone' && !sm_otp_phone_is_configured())) {
-            json_response(['error' => 'The selected OTP delivery method is not configured yet. Please contact the SmartMess administrator.'], 503);
+        if (!sm_otp_email_is_configured()) {
+            json_response(['error' => 'Email OTP delivery is not configured yet. Please contact the SmartMess administrator.'], 503);
         }
 
         $pending = [
@@ -507,13 +451,13 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
             'password_hash' => password_hash($password, PASSWORD_DEFAULT),
         ];
         try {
-            $challenge = sm_otp_create_challenge('registration', $type, $target, null, $pending);
+            $challenge = sm_otp_create_challenge('registration', 'email', $email, null, $pending);
         } catch (Throwable $error) {
             json_response(['error' => $error->getMessage()], 429);
         }
         json_response([
             'verification_required' => true,
-            'message' => 'Enter the verification code sent to your contact.',
+            'message' => 'Enter the verification code sent to your email address.',
             'challenge_id' => $challenge['challenge_id'],
             'masked_destination' => $challenge['masked_destination'],
             'expires_in' => $challenge['expires_in'],
@@ -534,8 +478,9 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
         $pdo->beginTransaction();
         try {
             sm_otp_consume($challenge);
-            $nowEmail = $challenge['target_type'] === 'email' ? gmdate('Y-m-d H:i:s') : null;
-            $nowPhone = $challenge['target_type'] === 'phone' ? gmdate('Y-m-d H:i:s') : null;
+            $nowEmail = gmdate('Y-m-d H:i:s');
+            // Phone numbers are optional profile information and are not verified by OTP.
+            $nowPhone = null;
             $insert = $pdo->prepare(
                 'INSERT INTO users
                     (role, full_name, login_id, email, email_verified_at, phone, phone_verified_at, password_hash)
@@ -576,16 +521,13 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
         $identity = trim((string)($data['identity'] ?? $data['login_id'] ?? ''));
         $password = (string)($data['password'] ?? '');
         if ($identity === '' || $password === '') {
-            json_response(['error' => 'Enter your Login ID, email or phone number and password.'], 422);
+            json_response(['error' => 'Enter your Login ID or email address and password.'], 422);
         }
         $user = sm_otp_find_user($identity);
         $emailMatch = $user && !empty($user['email_verified_at'])
             && strtolower((string)$user['email']) === strtolower($identity);
-        $phoneMatch = $user && !empty($user['phone_verified_at'])
-            && sm_otp_phone_key($identity) !== ''
-            && sm_otp_phone_key($identity) === sm_otp_phone_key((string)$user['phone']);
         $loginIdMatch = $user && strcasecmp((string)$user['login_id'], $identity) === 0;
-        if (!$user || (!$loginIdMatch && !$emailMatch && !$phoneMatch)
+        if (!$user || (!$loginIdMatch && !$emailMatch)
             || !password_verify($password, $user['password_hash'])) {
             json_response(['error' => 'Invalid login credentials.'], 401);
         }
@@ -605,20 +547,18 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
 
     if ($method === 'POST' && $path === '/auth/forgot-password') {
         $identity = trim((string)($data['identity'] ?? ''));
-        $type = strtolower(trim((string)($data['method'] ?? 'email')));
-        if ($identity === '' || !in_array($type, ['email', 'phone'], true)) {
-            json_response(['error' => 'Enter your account ID and choose email or phone verification.'], 422);
+        $type = 'email';
+        if ($identity === '') {
+            json_response(['error' => 'Enter your Login ID or registered email address.'], 422);
         }
-        if (($type === 'email' && !sm_otp_email_is_configured()) || ($type === 'phone' && !sm_otp_phone_is_configured())) {
-            json_response(['error' => 'The selected OTP delivery method is not configured yet. Please contact the SmartMess administrator.'], 503);
+        if (!sm_otp_email_is_configured()) {
+            json_response(['error' => 'Email OTP delivery is not configured yet. Please contact the SmartMess administrator.'], 503);
         }
 
+        // Password recovery always uses the account's registered email address.
+        // The identity may be a Login ID or email; phone numbers are not recovery channels.
         $user = sm_otp_find_user($identity);
-        $target = $user && !empty($user[$type]) ? (string)$user[$type] : null;
-        if ($target !== null && $type === 'phone') {
-            // Normalize legacy Bangladesh numbers before delivering the SMS.
-            $target = sm_otp_normalize_contact('phone', $target);
-        }
+        $target = $user && !empty($user['email']) ? (string)$user['email'] : null;
         try {
             $challenge = sm_otp_create_challenge(
                 'password_reset',
@@ -652,6 +592,9 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
             json_response(['error' => 'New password must contain at least 8 characters.'], 422);
         }
         $challenge = sm_otp_find_challenge((string)$data['challenge_id'], 'password_reset');
+        if (($challenge['target_type'] ?? '') !== 'email') {
+            json_response(['error' => 'Password recovery codes must be sent to your registered email address.'], 422);
+        }
         sm_otp_check_code($challenge, trim((string)$data['otp']));
         if (empty($challenge['user_id'])) {
             json_response(['error' => 'The verification code is invalid or expired.'], 422);
@@ -663,13 +606,8 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
             sm_otp_consume($challenge);
             $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
                 ->execute([password_hash($newPassword, PASSWORD_DEFAULT), (int)$challenge['user_id']]);
-            if ($challenge['target_type'] === 'email') {
-                $pdo->prepare('UPDATE users SET email_verified_at = UTC_TIMESTAMP() WHERE id = ?')
-                    ->execute([(int)$challenge['user_id']]);
-            } else {
-                $pdo->prepare('UPDATE users SET phone_verified_at = UTC_TIMESTAMP() WHERE id = ?')
-                    ->execute([(int)$challenge['user_id']]);
-            }
+            $pdo->prepare('UPDATE users SET email_verified_at = UTC_TIMESTAMP() WHERE id = ?')
+                ->execute([(int)$challenge['user_id']]);
             $pdo->prepare('DELETE FROM api_tokens WHERE user_id = ?')->execute([(int)$challenge['user_id']]);
             $pdo->commit();
         } catch (Throwable $error) {
@@ -682,16 +620,16 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
     if ($method === 'POST' && $path === '/me/contact/request') {
         $user = auth_user();
         $type = strtolower(trim((string)($data['contact_type'] ?? '')));
-        if (!in_array($type, ['email', 'phone'], true)) {
-            json_response(['error' => 'Choose email or phone.'], 422);
+        if ($type !== 'email') {
+            json_response(['error' => 'Only email changes require OTP verification. Update your phone number directly in account settings.'], 422);
         }
         require_fields($data, ['value']);
-        $value = sm_otp_normalize_contact($type, (string)$data['value']);
-        sm_otp_assert_contact_available($type, $value, (int)$user['id']);
-        if (($type === 'email' && !sm_otp_email_is_configured()) || ($type === 'phone' && !sm_otp_phone_is_configured())) {
-            json_response(['error' => 'The selected OTP delivery method is not configured yet. Please contact the SmartMess administrator.'], 503);
+        $value = sm_otp_normalize_contact('email', (string)$data['value']);
+        sm_otp_assert_contact_available('email', $value, (int)$user['id']);
+        if (!sm_otp_email_is_configured()) {
+            json_response(['error' => 'Email OTP delivery is not configured yet. Please contact the SmartMess administrator.'], 503);
         }
-        $purpose = $type === 'email' ? 'change_email' : 'change_phone';
+        $purpose = 'change_email';
         try {
             $challenge = sm_otp_create_challenge($purpose, $type, $value, (int)$user['id']);
         } catch (Throwable $error) {
@@ -710,8 +648,8 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
         $user = auth_user();
         require_fields($data, ['challenge_id', 'otp', 'contact_type']);
         $type = strtolower(trim((string)$data['contact_type']));
-        if (!in_array($type, ['email', 'phone'], true)) json_response(['error' => 'Choose email or phone.'], 422);
-        $purpose = $type === 'email' ? 'change_email' : 'change_phone';
+        if ($type !== 'email') json_response(['error' => 'Only email changes can be verified with OTP.'], 422);
+        $purpose = 'change_email';
         $challenge = sm_otp_find_challenge((string)$data['challenge_id'], $purpose);
         sm_otp_check_code($challenge, trim((string)$data['otp']));
         if ((int)($challenge['user_id'] ?? 0) !== (int)$user['id']) {
@@ -724,19 +662,34 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
         $pdo->beginTransaction();
         try {
             sm_otp_consume($challenge);
-            if ($type === 'email') {
-                $pdo->prepare('UPDATE users SET email = ?, email_verified_at = UTC_TIMESTAMP() WHERE id = ?')
-                    ->execute([$value, (int)$user['id']]);
-            } else {
-                $pdo->prepare('UPDATE users SET phone = ?, phone_verified_at = UTC_TIMESTAMP() WHERE id = ?')
-                    ->execute([$value, (int)$user['id']]);
-            }
+            $pdo->prepare('UPDATE users SET email = ?, email_verified_at = UTC_TIMESTAMP() WHERE id = ?')
+                ->execute([$value, (int)$user['id']]);
             $pdo->commit();
         } catch (Throwable $error) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $error;
         }
-        json_response(['ok' => true, 'message' => ucfirst($type) . ' updated and verified successfully.']);
+        json_response(['ok' => true, 'message' => 'Email updated and verified successfully.']);
+    }
+
+    if ($method === 'POST' && $path === '/me/contact/phone') {
+        $user = auth_user();
+        $rawPhone = trim((string)($data['value'] ?? ''));
+        $phone = $rawPhone === '' ? null : sm_otp_normalize_contact('phone', $rawPhone);
+
+        if ($phone !== null) {
+            sm_otp_assert_contact_available('phone', $phone, (int)$user['id']);
+        }
+
+        db()->prepare('UPDATE users SET phone = ?, phone_verified_at = NULL WHERE id = ?')
+            ->execute([$phone, (int)$user['id']]);
+
+        json_response([
+            'ok' => true,
+            'message' => $phone === null
+                ? 'Phone number removed.'
+                : 'Phone number updated. It is saved as unverified and is not used for login or OTP.',
+        ]);
     }
 
     return false;
