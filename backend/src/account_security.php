@@ -569,7 +569,7 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
         $identity = trim((string)($data['identity'] ?? $data['login_id'] ?? ''));
         $password = (string)($data['password'] ?? '');
         if ($identity === '' || $password === '') {
-            json_response(['error' => 'Enter your Login ID, email or phone number and password.'], 422);
+            json_response(['error' => 'Enter your Login ID or email address and password.'], 422);
         }
         $user = sm_otp_find_user($identity);
         $emailMatch = $user && !empty($user['email_verified_at'])
@@ -598,7 +598,7 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
 
     if ($method === 'POST' && $path === '/auth/forgot-password') {
         $identity = trim((string)($data['identity'] ?? ''));
-        $type = strtolower(trim((string)($data['method'] ?? 'email')));
+        $type = 'email';
         if ($identity === '') {
             json_response(['error' => 'Enter your Login ID or registered email address.'], 422);
         }
@@ -643,6 +643,9 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
             json_response(['error' => 'New password must contain at least 8 characters.'], 422);
         }
         $challenge = sm_otp_find_challenge((string)$data['challenge_id'], 'password_reset');
+        if (($challenge['target_type'] ?? '') !== 'email') {
+            json_response(['error' => 'Password recovery codes must be sent to your registered email address.'], 422);
+        }
         sm_otp_check_code($challenge, trim((string)$data['otp']));
         if (empty($challenge['user_id'])) {
             json_response(['error' => 'The verification code is invalid or expired.'], 422);
