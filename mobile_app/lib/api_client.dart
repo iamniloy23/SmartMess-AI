@@ -71,26 +71,81 @@ class SmartMessApiClient {
     String? email,
     String? phone,
     required String password,
-  }) async {
-    final result = await post('/auth/register', {
+    required String verificationMethod,
+  }) {
+    return post('/auth/register', {
       'role': 'student',
       'full_name': fullName,
       'login_id': loginId,
       'email': email,
       'phone': phone,
       'password': password,
+      'verification_method': verificationMethod,
     });
+  }
 
+  Future<Map<String, dynamic>> verifyRegistration({
+    required String challengeId,
+    required String otp,
+  }) async {
+    final result = await post('/auth/verify-registration', {
+      'challenge_id': challengeId,
+      'otp': otp,
+    });
     await _saveTokenFromResponse(result);
     return result;
   }
 
+  Future<Map<String, dynamic>> requestPasswordReset({
+    required String identity,
+    required String method,
+  }) {
+    return post('/auth/forgot-password', {
+      'identity': identity,
+      'method': method,
+    });
+  }
+
+  Future<Map<String, dynamic>> resetPassword({
+    required String challengeId,
+    required String otp,
+    required String newPassword,
+  }) {
+    return post('/auth/reset-password', {
+      'challenge_id': challengeId,
+      'otp': otp,
+      'new_password': newPassword,
+    });
+  }
+
+  Future<Map<String, dynamic>> requestContactChange({
+    required String contactType,
+    required String value,
+  }) {
+    return post('/me/contact/request', {
+      'contact_type': contactType,
+      'value': value,
+    });
+  }
+
+  Future<Map<String, dynamic>> verifyContactChange({
+    required String contactType,
+    required String challengeId,
+    required String otp,
+  }) {
+    return post('/me/contact/verify', {
+      'contact_type': contactType,
+      'challenge_id': challengeId,
+      'otp': otp,
+    });
+  }
+
   Future<Map<String, dynamic>> login(
-    String loginId,
+    String identity,
     String password,
   ) async {
     final result = await post('/auth/login', {
-      'login_id': loginId,
+      'identity': identity,
       'password': password,
     });
 
