@@ -145,10 +145,10 @@ function sm_otp_mask_contact(string $type, string $value): string {
 }
 
 function sm_otp_email_is_configured(): bool {
-    return trim((string)getenv('SMTP_HOST')) !== ''
-        && trim((string)getenv('SMTP_USER')) !== ''
-        && trim((string)getenv('SMTP_PASS')) !== ''
-        && filter_var((string)getenv('SMTP_FROM_ADDRESS'), FILTER_VALIDATE_EMAIL) !== false;
+    return trim((string)getenv('EMAILJS_SERVICE_ID')) !== ''
+        && trim((string)getenv('EMAILJS_TEMPLATE_ID')) !== ''
+        && trim((string)getenv('EMAILJS_PUBLIC_KEY')) !== ''
+        && trim((string)getenv('EMAILJS_PRIVATE_KEY')) !== '';
 }
 
 function sm_otp_send_email(string $to, string $code): void {
@@ -159,59 +159,55 @@ function sm_otp_send_email(string $to, string $code): void {
         throw new RuntimeException('Email delivery requires the PHP cURL extension.');
     }
 
-    $host = trim((string)getenv('SMTP_HOST'));
-    $port = max(1, (int)(getenv('SMTP_PORT') ?: 587));
-    $encryption = strtolower(trim((string)(getenv('SMTP_ENCRYPTION') ?: 'starttls')));
-    $scheme = $encryption === 'ssl' || $port === 465 ? 'smtps://' : 'smtp://';
-    $from = trim((string)getenv('SMTP_FROM_ADDRESS'));
-    $fromName = trim((string)(getenv('SMTP_FROM_NAME') ?: 'SmartMess AI'));
-    $subject = 'Your SmartMess AI verification code';
-    $bodyText = "Your SmartMess AI verification code is: {$code}\r\n\r\n"
-        . "This code expires in 10 minutes and can only be used once.\r\n"
-        . "Do not share this code with anyone. If you did not request it, ignore this email.";
-
-    $message = 'To: ' . $to . "\r\n"
-        . 'From: ' . $fromName . ' <' . $from . ">\r\n"
-        . 'Subject: ' . $subject . "\r\n"
-        . "MIME-Version: 1.0\r\n"
-        . "Content-Type: text/plain; charset=UTF-8\r\n"
-        . "Content-Transfer-Encoding: 8bit\r\n"
-        . "\r\n" . $bodyText . "\r\n";
-
-    $stream = fopen('php://temp', 'r+');
-    if ($stream === false) throw new RuntimeException('Could not prepare the verification email.');
-    fwrite($stream, $message);
-    rewind($stream);
-
-    $curl = curl_init($scheme . $host . ':' . $port);
-    if ($curl === false) {
-        fclose($stream);
-        throw new RuntimeException('Could not start the email delivery connection.');
+    // EmailJS sends through HTTPS, avoiding SMTP ports that may be blocked by
+    // the hosting provider. Keep the private key exclusively on the backend.
+    $payload = [
+        'service_id' => trim((string)getenv('EMAILJS_SERVICE_ID')),
+        'template_id' => trim((string)getenv('EMAILJS_TEMPLATE_ID')),
+        'user_id' => trim((string)getenv('EMAILJS_PUBLIC_KEY')),
+        'accessToken' => trim((string)getenv('EMAILJS_PRIVATE_KEY')),
+        'template_params' => [
+            'to_email' => $to,
+            'otp' => $code,
+        ],
+    ];
+    $encodedPayload = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if ($encodedPayload === false) {
+        throw new RuntimeException('Could not prepare the verification email.');
     }
 
-    $options = [
-        CURLOPT_USERNAME => trim((string)getenv('SMTP_USER')),
-        CURLOPT_PASSWORD => (string)getenv('SMTP_PASS'),
-        CURLOPT_MAIL_FROM => '<' . $from . '>',
-        CURLOPT_MAIL_RCPT => ['<' . $to . '>'],
-        CURLOPT_UPLOAD => true,
-        CURLOPT_READDATA => $stream,
-        CURLOPT_INFILESIZE => strlen($message),
+    $curl = curl_init('https://api.emailjs.com/api/v1.0/email/send');
+    if ($curl === false) {
+        throw new RuntimeException('Could not start the email delivery request.');
+    }
+
+    curl_setopt_array($curl, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $encodedPayload,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'Accept: application/json',
+        ],
+        CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CONNECTTIMEOUT => 10,
         CURLOPT_TIMEOUT => 25,
         CURLOPT_NOSIGNAL => true,
-    ];
-    if ($scheme === 'smtp://') {
-        $options[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
-    }
-    curl_setopt_array($curl, $options);
-    $result = curl_exec($curl);
-    $error = curl_error($curl);
-    curl_close($curl);
-    fclose($stream);
+    ]);
 
-    if ($result === false) {
-        throw new RuntimeException('Email could not be sent. Check the SMTP settings. ' . $error);
+    $response = curl_exec($curl);
+    $error = curl_error($curl);
+    $statusCode = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
+    curl_close($curl);
+
+    if ($response === false) {
+        error_log('[SmartMess OTP] EmailJS connection failed: ' . $error);
+        throw new RuntimeException('Email could not be sent. Check the EmailJS service connection.');
+    }
+
+    if ($statusCode !== 200) {
+        $details = substr(trim((string)$response), 0, 500);
+        error_log('[SmartMess OTP] EmailJS rejected the request (HTTP ' . $statusCode . '): ' . $details);
+        throw new RuntimeException('Email could not be sent. Check the EmailJS service, template, and API access settings.');
     }
 }
 
