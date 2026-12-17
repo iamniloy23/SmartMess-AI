@@ -35,6 +35,18 @@ function getLocalDateString(date = new Date()) {
     return `${year}-${month}-${day}`;
 }
 
+function getBangladeshMonthString(date = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Dhaka',
+        year: 'numeric',
+        month: '2-digit'
+    }).formatToParts(date);
+    const year = parts.find(part => part.type === 'year')?.value || '';
+    const month = parts.find(part => part.type === 'month')?.value || '';
+
+    return `${year}-${month}`;
+}
+
 // API timestamps without an offset are UTC (the backend database session is UTC).
 // Parsing them explicitly avoids treating UTC clock values as Bangladesh local time.
 function parseApiTimestamp(value) {
@@ -854,21 +866,87 @@ function members() {
 }
 
 function rents() {
-    const pending = state.payments.filter(
+    const currentMonth = getBangladeshMonthString();
+    const currentMonthPayments = (state.payments || []).filter(payment =>
+        String(payment[1] || '').slice(0, 7) === currentMonth
+    );
+
+    const pending = currentMonthPayments.filter(
         payment => payment[5] === 'Submitted'
     );
 
-    const collected = state.payments
+    const collected = currentMonthPayments
         .filter(payment => payment[5] === 'Approved')
         .reduce((sum, payment) => sum + payment[2], 0);
 
+    // Match rent payments to active students using their membership IDs.
+    // Submitted payments count toward the amount already submitted, but remain
+    // visible in Payment submissions until the manager approves or rejects them.
+    const paymentsByMember = new Map();
+    currentMonthPayments.forEach(payment => {
+        const membershipId = Number(payment[9]);
+        if (!Number.isFinite(membershipId) || membershipId <= 0) return;
+
+        const totals = paymentsByMember.get(membershipId) || {
+            approved: 0,
+            submitted: 0
+        };
+        if (payment[5] === 'Approved') {
+            totals.approved += Number(payment[2]) || 0;
+        } else if (payment[5] === 'Submitted') {
+            totals.submitted += Number(payment[2]) || 0;
+        }
+        paymentsByMember.set(membershipId, totals);
+    });
+
+    const dueRents = (state.members || [])
+        .filter(member => member[4] === 'Active')
+        .map(member => {
+            const membershipId = Number(member[5]);
+            const monthlyRent = Math.max(0, Number(member[3]) || 0);
+            const totals = paymentsByMember.get(membershipId) || {
+                approved: 0,
+                submitted: 0
+            };
+            const due = Math.max(0, monthlyRent - totals.approved - totals.submitted);
+
+            return {
+                name: member[0],
+                loginId: member[1],
+                monthlyRent,
+                approved: totals.approved,
+                submitted: totals.submitted,
+                due
+            };
+        })
+        .filter(member => member.monthlyRent > 0 && member.due > 0)
+        .sort((a, b) => b.due - a.due || a.name.localeCompare(b.name));
+
+    const totalDue = dueRents.reduce((sum, member) => sum + member.due, 0);
+
+    const dueRentRows = renderLimitedTableRows(
+        dueRents,
+        'rent-due-current-month',
+        member => `
+            <tr>
+                <td>${esc(member.name)}</td>
+                <td>${esc(member.loginId)}</td>
+                <td>${money(member.monthlyRent)}</td>
+                <td>${money(member.approved)}</td>
+                <td>${money(member.submitted)}</td>
+                <td><strong>${money(member.due)}</strong></td>
+            </tr>
+        `,
+        6,
+        '<tr><td colspan="6">No outstanding rents for this month.</td></tr>'
+    );
+
     const paymentRows = renderLimitedTableRows(
-        state.payments,
-        'rent-payment-submissions',
+        currentMonthPayments,
+        'rent-payment-current-month',
         p => `
             <tr>
                 <td>${esc(p[0])}</td>
-                <td>${esc(p[1])}</td>
                 <td>${money(p[2])}</td>
                 <td>${esc(p[3])}</td>
                 <td>${esc(p[4])}</td>
@@ -888,34 +966,70 @@ function rents() {
                 </td>
             </tr>
         `,
-        7,
-        '<tr><td colspan="7">No payment submissions yet.</td></tr>'
+        6,
+        '<tr><td colspan="6">No rent payment submissions for this month.</td></tr>'
     );
 
     return shell(
         'Rent & payments',
         `
-        <div class="grid stats" style="grid-template-columns:repeat(2,1fr)">
+        <div class="grid stats" style="grid-template-columns:repeat(3,1fr)">
             <div class="card">
                 <div class="stat-label">Awaiting approval</div>
                 <div class="stat-value">${pending.length}</div>
             </div>
 
             <div class="card">
-                <div class="stat-label">Approved payments</div>
+                <div class="stat-label">Approved this month</div>
                 <div class="stat-value">${money(collected)}</div>
+            </div>
+
+            <div class="card">
+                <div class="stat-label">Total rent due</div>
+                <div class="stat-value">${money(totalDue)}</div>
             </div>
         </div>
 
         <section class="card">
-            <h2>Payment submissions</h2>
+            <div class="topline">
+                <h2>Due rents</h2>
+                ${pill(currentMonth, 'amber')}
+            </div>
+            <p class="subtle">
+                Active students with an outstanding rent balance for this month.
+                Payments awaiting approval are shown separately in the submission list.
+            </p>
 
             <div class="table-wrap">
                 <table>
                     <thead>
                         <tr>
                             <th>Student</th>
-                            <th>Month</th>
+                            <th>Login ID</th>
+                            <th>Monthly rent</th>
+                            <th>Approved</th>
+                            <th>Awaiting approval</th>
+                            <th>Due</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${dueRentRows}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="topline">
+                <h2>Current month payment submissions</h2>
+                ${pill(currentMonth)}
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Student</th>
                             <th>Amount</th>
                             <th>Method</th>
                             <th>Transaction ID</th>
@@ -923,16 +1037,15 @@ function rents() {
                             <th>Action</th>
                         </tr>
                     </thead>
-
                     <tbody>
                         ${paymentRows}
-                                        </tbody>
+                    </tbody>
                 </table>
             </div>
 
             <p class="subtle">
-                Managers can approve or reject submitted payments.
-                Every decision is recorded in the database.
+                Only submissions for the current Bangladesh calendar month are shown.
+                Managers can approve or reject submitted payments. Every decision is recorded.
             </p>
         </section>
         `
@@ -2847,7 +2960,8 @@ async function loadManagerData() {
             status.charAt(0).toUpperCase() + status.slice(1),
             Number(payment.id),
             payment.created_at || '',
-            payment.login_id || ''
+            payment.login_id || '',
+            Number(payment.membership_id)
         ];
     });
 
