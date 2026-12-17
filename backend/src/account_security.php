@@ -70,6 +70,7 @@ function sm_otp_ensure_schema(): void {
         }
     }
 
+    $pdo->exec('DELETE FROM account_otp_challenges WHERE created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)');
     $ready = true;
 }
 
@@ -335,7 +336,7 @@ function sm_otp_check_code(array $challenge, string $code): void {
 
 function sm_otp_consume(array $challenge): void {
     $stmt = db()->prepare(
-        'UPDATE account_otp_challenges SET consumed_at = UTC_TIMESTAMP()
+        'UPDATE account_otp_challenges SET consumed_at = UTC_TIMESTAMP(), payload_json = NULL
          WHERE id = ? AND consumed_at IS NULL AND expires_at > UTC_TIMESTAMP()'
     );
     $stmt->execute([(int)$challenge['id']]);
@@ -349,6 +350,9 @@ function sm_otp_find_user(string $identity): ?array {
     $lower = strtolower($identity);
     $phone = preg_replace('/\D+/', '', $identity) ?? '';
     $phoneCandidates = [$identity];
+    if (str_starts_with($phone, '00880')) {
+        $phoneCandidates[] = substr($phone, 2);
+    }
     if (strlen($phone) === 11 && str_starts_with($phone, '01')) {
         $phoneCandidates[] = '+88' . $phone;
         $phoneCandidates[] = '88' . $phone;
