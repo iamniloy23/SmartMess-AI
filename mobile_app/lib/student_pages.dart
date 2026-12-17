@@ -846,7 +846,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
                                   ),
                                 )
                               else
-                                const StatusPill('Not served', color: _neutralColor),
+                                const StatusPill('Not served', color: Color(0xFFE8EFEC)),
                             ],
                           ),
                         ),
