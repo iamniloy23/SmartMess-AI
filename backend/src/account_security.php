@@ -46,13 +46,13 @@ function sm_otp_ensure_schema(): void {
         otp_hash VARCHAR(255) NOT NULL,
         payload_json JSON NULL,
         failed_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        request_ip VARCHAR(45) NULL,
         expires_at DATETIME NOT NULL,
         consumed_at DATETIME NULL,
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE KEY uniq_account_otp_challenge_hash (challenge_id_hash),
         INDEX idx_account_otp_target_created (target_type, target_value, created_at),
         INDEX idx_account_otp_user_created (user_id, purpose, created_at),
-        request_ip VARCHAR(45) NULL,
         INDEX idx_account_otp_ip_created (request_ip, created_at),
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB');
@@ -378,6 +378,7 @@ function sm_otp_find_user(string $identity): ?array {
         $phoneCandidates[] = '+88' . $phone;
         $phoneCandidates[] = '88' . $phone;
     } elseif (strlen($phone) === 13 && str_starts_with($phone, '880')) {
+        $phoneCandidates[] = $phone;
         $phoneCandidates[] = '+' . $phone;
         $phoneCandidates[] = '0' . substr($phone, 3);
     }
@@ -401,7 +402,7 @@ function sm_otp_assert_contact_available(string $type, string $value, ?int $excl
     if ($type === 'phone') {
         $digits = preg_replace('/\\D+/', '', $value) ?? '';
         if (strlen($digits) === 13 && str_starts_with($digits, '880')) {
-            $candidates[] = substr($digits, 1);
+            $candidates[] = $digits;
             $candidates[] = '0' . substr($digits, 3);
         }
         if (strlen($digits) === 11 && str_starts_with($digits, '01')) {
