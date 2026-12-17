@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/../src/bootstrap.php';
+require __DIR__ . '/../src/account_security.php';
 
 header('Access-Control-Allow-Origin: *'); // Restrict this to your deployed frontend domain before production.
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
@@ -504,6 +505,8 @@ function ensure_mess_location_schema(?int $messId = null, bool $resetOldLocation
 }
 
 try {
+    if (sm_otp_dispatch($method, $path, $data)) exit;
+
     if ($method === 'GET' && $path === '/health') json_response(['ok'=>true,'service'=>'SmartMess AI API']);
 
     if ($method === 'POST' && $path === '/auth/register') {
@@ -554,9 +557,9 @@ try {
     if ($method === 'PUT' && $path === '/me') {
         $u=auth_user();
         $name=trim((string)($data['full_name']??$u['full_name']));
-        $phone=$data['phone']??$u['phone'];
         if($name==='')json_response(['error'=>'Full name cannot be empty'],422);
-        db()->prepare('UPDATE users SET full_name=?,phone=? WHERE id=?')->execute([$name,$phone,$u['id']]);
+        // Contact changes require the dedicated OTP verification endpoints.
+        db()->prepare('UPDATE users SET full_name=? WHERE id=?')->execute([$name,$u['id']]);
         json_response(['ok'=>true]);
     }
     // Change password for the authenticated user.
