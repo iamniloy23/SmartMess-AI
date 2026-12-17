@@ -2087,7 +2087,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
         email = user['email']?.toString() ?? '';
         phone = user['phone']?.toString() ?? '';
         emailVerified = user['email_verified_at'] != null;
-        phoneVerified = user['phone_verified_at'] != null;
+        // Phone numbers are profile-only and are not verified or used for login.
+        phoneVerified = false;
         loading = false;
       });
     } catch (error) {
