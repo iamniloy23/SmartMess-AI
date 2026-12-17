@@ -2875,38 +2875,57 @@ class _MealPlanPageState extends State<MealPlanPage> {
     final hasRating = rating != null && rating >= 1 && rating <= 5;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF5EF),
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: const Icon(Icons.restaurant, color: smGreen, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _mealLabel(mealType),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF5EF),
+                  borderRadius: BorderRadius.circular(11),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  hasRating ? 'Your rating: $rating / 5' : 'Served · Not rated yet',
-                  style: const TextStyle(color: smMuted, fontSize: 12),
+                child: const Icon(Icons.restaurant, color: smGreen, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _mealLabel(mealType),
+                      softWrap: true,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      hasRating
+                          ? 'Your rating: $rating / 5'
+                          : 'Served · Not rated yet',
+                      softWrap: true,
+                      style: const TextStyle(color: smMuted, fontSize: 12),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          OutlinedButton(
-            onPressed: () => _rateMeal(mealDate, mealType, plan),
-            child: Text(hasRating ? 'Edit rating' : 'Rate meal'),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              onPressed: () => _rateMeal(mealDate, mealType, plan),
+              icon: Icon(
+                hasRating ? Icons.edit_outlined : Icons.star_border,
+                size: 17,
+              ),
+              label: Text(hasRating ? 'Edit rating' : 'Rate meal'),
+            ),
           ),
         ],
       ),
