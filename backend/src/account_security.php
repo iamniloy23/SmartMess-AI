@@ -397,8 +397,22 @@ function sm_otp_find_user(string $identity): ?array {
 
 function sm_otp_assert_contact_available(string $type, string $value, ?int $excludeUserId = null): void {
     $column = $type === 'email' ? 'email' : 'phone';
-    $sql = "SELECT id FROM users WHERE {$column} = ?";
-    $params = [$value];
+    $candidates = [$value];
+    if ($type === 'phone') {
+        $digits = preg_replace('/\\D+/', '', $value) ?? '';
+        if (strlen($digits) === 13 && str_starts_with($digits, '880')) {
+            $candidates[] = substr($digits, 1);
+            $candidates[] = '0' . substr($digits, 3);
+        }
+        if (strlen($digits) === 11 && str_starts_with($digits, '01')) {
+            $candidates[] = '+88' . $digits;
+            $candidates[] = '88' . $digits;
+        }
+    }
+    $candidates = array_values(array_unique($candidates));
+    $placeholders = implode(',', array_fill(0, count($candidates), '?'));
+    $sql = "SELECT id FROM users WHERE {$column} IN ({$placeholders})";
+    $params = $candidates;
     if ($excludeUserId !== null) {
         $sql .= ' AND id <> ?';
         $params[] = $excludeUserId;
