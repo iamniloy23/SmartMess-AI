@@ -55,12 +55,10 @@ function issue_token(int $userId): string {
 }
 
 function current_user(): ?array {
-    // Account-security columns are added lazily for existing production databases.
-    if (function_exists('sm_otp_ensure_schema')) sm_otp_ensure_schema();
     $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
     if (!preg_match('/Bearer\s+(\S+)/i', $header, $matches)) return null;
     $hash = hash('sha256', $matches[1]);
-    $stmt = db()->prepare('SELECT u.id,u.role,u.full_name,u.login_id,u.email,u.email_verified_at,u.phone,u.phone_verified_at,t.id AS token_id FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.expires_at>NOW() LIMIT 1');
+    $stmt = db()->prepare('SELECT u.id,u.role,u.full_name,u.login_id,u.email,u.phone,t.id AS token_id FROM api_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.expires_at>NOW() LIMIT 1');
     $stmt->execute([$hash]);
     return $stmt->fetch() ?: null;
 }
