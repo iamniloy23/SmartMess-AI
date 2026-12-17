@@ -2049,14 +2049,13 @@ class EditProfilePage extends StatefulWidget {
 
 class _EditProfilePageState extends State<EditProfilePage> {
   final name = TextEditingController();
-  final phone = TextEditingController();
-
   String loginId = '';
   String email = '';
-
+  String phone = '';
+  bool emailVerified = false;
+  bool phoneVerified = false;
   bool loading = true;
   bool saving = false;
-
   String? errorMessage;
 
   @override
@@ -2068,7 +2067,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
   @override
   void dispose() {
     name.dispose();
-    phone.dispose();
     super.dispose();
   }
 
@@ -2077,31 +2075,23 @@ class _EditProfilePageState extends State<EditProfilePage> {
       loading = true;
       errorMessage = null;
     });
-
     try {
       final response = await smartMessApi.get('/me');
-
       final rawUser = response['user'];
-
-      if (rawUser is! Map) {
-        throw Exception('Invalid profile response from server.');
-      }
-
+      if (rawUser is! Map) throw Exception('Invalid profile response from server.');
       final user = Map<String, dynamic>.from(rawUser);
-
       if (!mounted) return;
-
       setState(() {
         name.text = user['full_name']?.toString() ?? '';
-        phone.text = user['phone']?.toString() ?? '';
         loginId = user['login_id']?.toString() ?? '';
         email = user['email']?.toString() ?? '';
-
+        phone = user['phone']?.toString() ?? '';
+        emailVerified = user['email_verified_at'] != null;
+        phoneVerified = user['phone_verified_at'] != null;
         loading = false;
       });
     } catch (error) {
       if (!mounted) return;
-
       setState(() {
         loading = false;
         errorMessage = error.toString();
@@ -2111,50 +2101,36 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Future<void> _saveProfile() async {
     final fullName = name.text.trim();
-    final phoneNumber = phone.text.trim();
-
     if (fullName.isEmpty) {
       _snack(context, 'Full name cannot be empty.');
       return;
     }
-
-    setState(() {
-      saving = true;
-    });
-
+    setState(() => saving = true);
     try {
-      await smartMessApi.put('/me', {
-        'full_name': fullName,
-        'phone': phoneNumber,
-      });
-
+      await smartMessApi.put('/me', {'full_name': fullName});
       if (!mounted) return;
-
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
-
-      _snack(
-        context,
-        'Could not update profile: $error',
-      );
+      _snack(context, 'Could not update profile: $error');
     } finally {
-      if (mounted) {
-        setState(() {
-          saving = false;
-        });
-      }
+      if (mounted) setState(() => saving = false);
     }
+  }
+
+  Future<void> _changeContact(String type, String currentValue) async {
+    final updated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ChangeContactPage(contactType: type, currentValue: currentValue),
+      ),
+    );
+    if (!mounted) return;
+    if (updated == true) await _loadProfile();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (loading) {
-      return const Center(
-        child: CircularProgressIndicator(),
-      );
-    }
-
+    if (loading) return const Center(child: CircularProgressIndicator());
     if (errorMessage != null) {
       return Center(
         child: Padding(
@@ -2162,35 +2138,25 @@ class _EditProfilePageState extends State<EditProfilePage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.error_outline,
-                color: Colors.red,
-                size: 35,
-              ),
+              const Icon(Icons.error_outline, color: Colors.red, size: 35),
               const SizedBox(height: 10),
               const Text('Could not load profile details'),
               const SizedBox(height: 8),
-              Text(
-                errorMessage!,
-                textAlign: TextAlign.center,
-              ),
-              TextButton(
-                onPressed: _loadProfile,
-                child: const Text('Try again'),
-              ),
+              Text(errorMessage!, textAlign: TextAlign.center),
+              TextButton(onPressed: _loadProfile, child: const Text('Try again')),
             ],
           ),
         ),
       );
     }
 
+    final emailLabel = email.isEmpty ? 'Email' : (emailVerified ? 'Email · Verified' : 'Email · Not verified');
+    final phoneLabel = phone.isEmpty ? 'Phone number' : (phoneVerified ? 'Phone number · Verified' : 'Phone number · Not verified');
+
     return ListView(
       padding: const EdgeInsets.all(18),
       children: [
-        const Text(
-          'Update your personal information here.',
-          style: TextStyle(color: smMuted),
-        ),
+        const Text('Update your personal information here.', style: TextStyle(color: smMuted)),
         const SizedBox(height: 20),
         TextField(
           controller: name,
@@ -2201,24 +2167,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
           ),
           textCapitalization: TextCapitalization.words,
         ),
-        const SizedBox(height: 14),
-        TextField(
-          controller: phone,
-          decoration: const InputDecoration(
-            labelText: 'Phone number',
-            prefixIcon: Icon(Icons.phone_outlined),
-            border: OutlineInputBorder(),
-          ),
-          keyboardType: TextInputType.phone,
-        ),
         const SizedBox(height: 20),
-        const Text(
-          'Account information',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        const Text('Account information', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         const SizedBox(height: 12),
         TextFormField(
           initialValue: loginId,
@@ -2233,11 +2183,33 @@ class _EditProfilePageState extends State<EditProfilePage> {
         TextFormField(
           initialValue: email.isEmpty ? 'Not provided' : email,
           readOnly: true,
-          decoration: const InputDecoration(
-            labelText: 'Email',
-            prefixIcon: Icon(Icons.email_outlined),
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: emailLabel,
+            prefixIcon: const Icon(Icons.email_outlined),
+            border: const OutlineInputBorder(),
           ),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => _changeContact('email', email),
+          icon: const Icon(Icons.mark_email_read_outlined),
+          label: Text(email.isEmpty ? 'Add email address' : 'Change email address'),
+        ),
+        const SizedBox(height: 14),
+        TextFormField(
+          initialValue: phone.isEmpty ? 'Not provided' : phone,
+          readOnly: true,
+          decoration: InputDecoration(
+            labelText: phoneLabel,
+            prefixIcon: const Icon(Icons.phone_outlined),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => _changeContact('phone', phone),
+          icon: const Icon(Icons.phone_android_outlined),
+          label: Text(phone.isEmpty ? 'Add phone number' : 'Change phone number'),
         ),
         const SizedBox(height: 24),
         SizedBox(
@@ -2248,17 +2220,145 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.save_outlined),
-            label: Text(
-              saving ? 'Saving...' : 'Save profile',
-            ),
+            label: Text(saving ? 'Saving...' : 'Save profile'),
           ),
         ),
       ],
+    );
+  }
+}
+
+class ChangeContactPage extends StatefulWidget {
+  final String contactType;
+  final String currentValue;
+
+  const ChangeContactPage({
+    super.key,
+    required this.contactType,
+    required this.currentValue,
+  });
+
+  @override
+  State<ChangeContactPage> createState() => _ChangeContactPageState();
+}
+
+class _ChangeContactPageState extends State<ChangeContactPage> {
+  late final TextEditingController _value;
+  final TextEditingController _otp = TextEditingController();
+  String? _challengeId;
+  String _maskedDestination = '';
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _value = TextEditingController(text: widget.currentValue);
+  }
+
+  @override
+  void dispose() {
+    _value.dispose();
+    _otp.dispose();
+    super.dispose();
+  }
+
+  Future<void> _requestCode() async {
+    final value = _value.text.trim();
+    if (value.isEmpty) {
+      _show('Enter your new ${widget.contactType}.');
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      final result = await smartMessApi.requestContactChange(
+        contactType: widget.contactType,
+        value: value,
+      );
+      if (!mounted) return;
+      setState(() {
+        _challengeId = result['challenge_id']?.toString();
+        _maskedDestination = result['masked_destination']?.toString() ?? '';
+      });
+    } catch (error) {
+      _show('Could not send verification code: $error');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _verifyCode() async {
+    if (_challengeId == null || _otp.text.trim().length != 6) {
+      _show('Enter the six-digit verification code.');
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      await smartMessApi.verifyContactChange(
+        contactType: widget.contactType,
+        challengeId: _challengeId!,
+        otp: _otp.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      _show('Could not verify contact: $error');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _show(String message) {
+    if (mounted) _snack(context, message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEmail = widget.contactType == 'email';
+    final label = isEmail ? 'Email address' : 'Phone number';
+    return Scaffold(
+      appBar: AppBar(title: Text(isEmail ? 'Change email' : 'Change phone')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text(
+            _challengeId == null
+                ? 'Enter the new $label. We will send a verification code to it.'
+                : 'Enter the six-digit code sent to $_maskedDestination.',
+            style: const TextStyle(color: smMuted),
+          ),
+          const SizedBox(height: 18),
+          if (_challengeId == null) ...[
+            TextField(
+              controller: _value,
+              keyboardType: isEmail ? TextInputType.emailAddress : TextInputType.phone,
+              decoration: InputDecoration(
+                labelText: 'New $label',
+                prefixIcon: Icon(isEmail ? Icons.email_outlined : Icons.phone_outlined),
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: _loading ? null : _requestCode,
+              child: Text(_loading ? 'Sending code...' : 'Send verification code'),
+            ),
+          ] else ...[
+            TextField(
+              controller: _otp,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              decoration: const InputDecoration(labelText: 'Six-digit verification code'),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: _loading ? null : _verifyCode,
+              child: Text(_loading ? 'Verifying...' : 'Verify and save'),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

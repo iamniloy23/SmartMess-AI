@@ -1,4 +1,5 @@
 const app=document.getElementById('app');
+const securityFlow = { challengeId: null, maskedDestination: '', contactType: 'email', identity: '' };
 const state = {
     messDbId: null,
     page: 'login',
@@ -220,6 +221,7 @@ function shell(title,body){return `
             <div class="topline" style="flex-wrap:wrap">
                 <h1>${title}</h1>
                 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                    <button type="button" class="btn outline small" data-page="account">Account settings</button>
                     <div class="subtle">${state.mess} · ${state.messId} · <span id="todayLabel"></span></div>
                     <button
                         type="button"
@@ -252,11 +254,11 @@ function login() {
           <h2>Log in</h2>
 
           <div class="field">
-            <label>Login ID or Email</label>
+            <label>Login ID / Email / Phone Number</label>
             <input
-              name="login_id"
+              name="identity"
               type="text"
-              placeholder="Enter your login ID or email"
+              placeholder="Enter your Login ID, email or phone number"
               required
             >
           </div>
@@ -334,7 +336,15 @@ function signup() {
           </div>
 
           <div class="field">
-            <label>Password</label>
+            <label>Send verification code to</label>
+            <select name="verification_method" required>
+              <option value="email">Email</option>
+              <option value="phone">Phone</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Password (at least 8 characters)</label>
             <input name="password" type="password" required>
           </div>
 
@@ -355,6 +365,45 @@ function signup() {
       </section>
     </div>
   `;
+}
+
+
+function forgotPasswordPage() {
+  return '<div class="auth-shell"><section class="auth-brand"><div style="font-weight:800">SmartMess AI</div><div style="margin-top:auto"><h1>Account recovery</h1><p>Verify your registered email or phone to reset your password.</p></div></section>' +
+    '<section class="auth-form-area"><form class="auth-card" id="forgotPasswordForm"><h2>Forgot password?</h2>' +
+    '<div class="field"><label>Login ID / Email / Phone Number</label><input name="identity" value="' + esc(securityFlow.identity) + '" required></div>' +
+    '<div class="field"><label>Send OTP by</label><select name="method"><option value="email" ' + (securityFlow.contactType === 'email' ? 'selected' : '') + '>Email</option><option value="phone" ' + (securityFlow.contactType === 'phone' ? 'selected' : '') + '>Phone</option></select></div>' +
+    '<button class="btn" style="width:100%">Send verification code</button><p class="subtle">For security, the confirmation message is the same whether or not the account exists.</p>' +
+    '<p style="text-align:center"><a href="#" data-page="login">Back to login</a></p></form></section></div>';
+}
+function resetPasswordPage() {
+  return '<div class="auth-shell"><section class="auth-brand"><div style="font-weight:800">SmartMess AI</div><div style="margin-top:auto"><h1>Set a new password</h1><p>Enter the code sent to your recovery contact.</p></div></section>' +
+    '<section class="auth-form-area"><form class="auth-card" id="resetPasswordForm"><h2>Verify and reset password</h2><p class="subtle">The verification code expires in 10 minutes.</p>' +
+    '<div class="field"><label>Six-digit OTP</label><input name="otp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required></div>' +
+    '<div class="field"><label>New password (at least 8 characters)</label><input name="new_password" type="password" minlength="8" required></div>' +
+    '<button class="btn" style="width:100%">Reset password</button></form></section></div>';
+}
+function registrationVerificationPage() {
+  return '<div class="auth-shell"><section class="auth-brand"><div style="font-weight:800">SmartMess AI</div><div style="margin-top:auto"><h1>Verify your manager account</h1><p>Complete contact verification before creating your account.</p></div></section>' +
+    '<section class="auth-form-area"><form class="auth-card" id="verifyRegistrationForm"><h2>Enter verification code</h2>' +
+    '<p class="subtle">We sent a six-digit code to ' + esc(securityFlow.maskedDestination) + '. The code expires in 10 minutes.</p>' +
+    '<div class="field"><label>Six-digit OTP</label><input name="otp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required></div>' +
+    '<button class="btn" style="width:100%">Verify and create account</button><p style="text-align:center"><a href="#" data-action="back-to-login">Back to login</a></p></form></section></div>';
+}
+function accountSettingsPage() {
+  const user = JSON.parse(localStorage.getItem('smartmess_user') || '{}');
+  if (securityFlow.challengeId) {
+    return '<section class="card"><h2>Verify new ' + esc(securityFlow.contactType) + '</h2>' +
+      '<p class="subtle">Enter the six-digit code sent to ' + esc(securityFlow.maskedDestination) + '. The code expires in 10 minutes.</p>' +
+      '<form id="verifyContactForm"><div class="field"><label>Verification code</label><input name="otp" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required></div><button class="btn">Verify contact</button>' +
+      '<button type="button" class="btn outline" data-action="cancel-contact-change">Cancel</button></form></section>';
+  }
+  return '<section class="card"><button type="button" class="btn outline small" data-page="Dashboard">Back to dashboard</button><h2>Account settings</h2><p class="subtle">Your Login ID stays the same. Verify a new contact before it replaces the current one.</p>' +
+    '<div class="rowline"><span>Login ID</span><strong>' + esc(user.login_id || '—') + '</strong></div>' +
+    '<div class="rowline"><span>Current email</span><strong>' + esc(user.email || 'Not provided') + '</strong></div>' +
+    '<div class="rowline"><span>Current phone</span><strong>' + esc(user.phone || 'Not provided') + '</strong></div>' +
+    '<form id="changeContactForm" style="margin-top:18px"><div class="field"><label>Contact type</label><select name="contact_type"><option value="email">Change email address</option><option value="phone">Change phone number</option></select></div>' +
+    '<div class="field"><label>New email or phone number</label><input name="value" required></div><button class="btn">Send verification code</button></form></section>';
 }
 
 function dashboard() {
@@ -2747,7 +2796,7 @@ function reports() {
     `);
 }
 
-function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='forgot'){app.innerHTML=forgotPasswordPage();return}if(state.page==='reset-password'){app.innerHTML=resetPasswordPage();return}if(state.page==='verify-registration'){app.innerHTML=registrationVerificationPage();return}if(state.page==='account'){app.innerHTML=accountSettingsPage();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
@@ -3315,6 +3364,8 @@ if (seeMoreAction) {
     render();
     return;
 }
+if (action === 'forgot-password') { state.page = 'forgot'; render(); return; }
+if (action === 'back-to-login' || action === 'cancel-contact-change') { securityFlow.challengeId = null; state.page = action === 'back-to-login' ? 'login' : 'account'; render(); return; }
 const exportActions = {
      'export-Rent report': 'rent',
      'export-Expense report': 'expense',
@@ -3668,6 +3719,98 @@ app.addEventListener('submit', async e => {
     return;
   }
 
+
+  if (form.id === 'forgotPasswordForm') {
+    securityFlow.identity = data.identity.trim();
+    securityFlow.contactType = data.method;
+    try {
+      const result = await window.smartMessApi.request('/auth/forgot-password', {
+        method: 'POST',
+        body: { identity: securityFlow.identity, method: securityFlow.contactType }
+      });
+      securityFlow.challengeId = result.challenge_id;
+      state.page = 'reset-password';
+      render();
+      notice(result.message || 'If the account details match, a verification code has been sent.');
+    } catch (error) {
+      notice('Could not request password reset: ' + error.message);
+    }
+    return;
+  }
+
+  if (form.id === 'resetPasswordForm') {
+    try {
+      await window.smartMessApi.request('/auth/reset-password', {
+        method: 'POST',
+        body: { challenge_id: securityFlow.challengeId, otp: data.otp.trim(), new_password: data.new_password }
+      });
+      securityFlow.challengeId = null;
+      securityFlow.identity = '';
+      state.page = 'login';
+      render();
+      notice('Password reset successfully. Log in with your new password.');
+    } catch (error) {
+      notice('Could not reset password: ' + error.message);
+    }
+    return;
+  }
+
+  if (form.id === 'verifyRegistrationForm') {
+    try {
+      const result = await window.smartMessApi.request('/auth/verify-registration', {
+        method: 'POST',
+        body: { challenge_id: securityFlow.challengeId, otp: data.otp.trim() }
+      });
+      window.smartMessApi.setToken(result.token);
+      localStorage.setItem('smartmess_user', JSON.stringify(result.user));
+      state.manager = result.user.full_name;
+      securityFlow.challengeId = null;
+      const hasMess = await loadManagerMess();
+      state.page = hasMess ? 'Dashboard' : 'Manage mess';
+      localStorage.setItem('smartmess_manager_page', state.page);
+      render();
+      notice(hasMess ? 'Manager account verified successfully.' : 'Account verified. Create your mess to get started.');
+    } catch (error) {
+      notice('Could not verify account: ' + error.message);
+    }
+    return;
+  }
+
+  if (form.id === 'changeContactForm') {
+    const type = data.contact_type;
+    try {
+      const result = await window.smartMessApi.request('/me/contact/request', {
+        method: 'POST',
+        body: { contact_type: type, value: data.value.trim() }
+      });
+      securityFlow.challengeId = result.challenge_id;
+      securityFlow.contactType = type;
+      securityFlow.maskedDestination = result.masked_destination || '';
+      render();
+      notice('Verification code sent to the new ' + type + '.');
+    } catch (error) {
+      notice('Could not send verification code: ' + error.message);
+    }
+    return;
+  }
+
+  if (form.id === 'verifyContactForm') {
+    try {
+      await window.smartMessApi.request('/me/contact/verify', {
+        method: 'POST',
+        body: { contact_type: securityFlow.contactType, challenge_id: securityFlow.challengeId, otp: data.otp.trim() }
+      });
+      const profile = await window.smartMessApi.request('/me');
+      localStorage.setItem('smartmess_user', JSON.stringify(profile.user));
+      securityFlow.challengeId = null;
+      render();
+      notice('Contact information updated and verified.');
+    } catch (error) {
+      notice('Could not verify contact: ' + error.message);
+    }
+    return;
+  }
+
   if (form.id === 'receiptScanForm') {
     const fileInput = form.querySelector('input[name="receipt_image"]');
     const file = fileInput && fileInput.files ? fileInput.files[0] : null;
@@ -3930,7 +4073,7 @@ app.addEventListener('submit', async e => {
         {
           method: 'POST',
           body: {
-            login_id: data.login_id.trim(),
+            identity: data.identity.trim(),
             password: data.password
           }
         }
@@ -3975,32 +4118,17 @@ app.addEventListener('submit', async e => {
             login_id: data.login_id.trim(),
             email: data.email.trim() || null,
             phone: data.phone.trim() || null,
+            verification_method: data.verification_method,
             password: data.password
           }
         }
       );
 
-      window.smartMessApi.setToken(result.token);
-
-      localStorage.setItem(
-        'smartmess_user',
-        JSON.stringify(result.user)
-      );
-
-      state.manager = result.user.full_name;
-
-      const hasMess = await loadManagerMess();
-
-      state.page = hasMess ? 'Dashboard' : 'Manage mess';
-      localStorage.setItem('smartmess_manager_page', state.page);
-
+      securityFlow.challengeId = result.challenge_id;
+      securityFlow.maskedDestination = result.masked_destination || '';
+      state.page = 'verify-registration';
       render();
-
-      notice(
-        hasMess
-          ? 'Manager account created successfully!'
-          : 'Manager account created successfully! Create your mess to get started.'
-      );
+      return;
 
     } catch (error) {
       notice('Registration failed: ' + error.message);
