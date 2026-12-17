@@ -403,7 +403,7 @@ function dashboard() {
     `).join('');
 
 
-    // Show today's confirmed meal servings separately from tomorrow's student plans.
+    // Show today's meal selections made by active students.
     const todayDate = new Date();
     const today = getLocalDateString(todayDate);
     const todayLabel = todayDate.toLocaleDateString('en-GB', {
@@ -411,30 +411,27 @@ function dashboard() {
         day: '2-digit',
         month: 'short'
     });
-    const todayMealRecords = (actualMealRecords || []).filter(record =>
-        String(record.meal_date || '').slice(0, 10) === today
+    const todayPlans = (mealPlans || []).filter(plan =>
+        String(plan.plan_date || '').slice(0, 10) === today &&
+        activeMemberIds.has(Number(plan.membership_id))
     );
-    const actualMealStats = mealTypes.map(meal => {
-        const record = todayMealRecords.find(item =>
-            String(item.meal_type || '').toLowerCase() === meal.key
-        );
-        const actual = record && record.actual_count !== null && record.actual_count !== undefined
-            ? Math.max(0, Number(record.actual_count) || 0)
-            : null;
-        const actualBarWidth = actual !== null && activeMemberCount > 0
-            ? Math.max(0, Math.min(100, Math.round((actual / activeMemberCount) * 100)))
+    const todayMealStats = mealTypes.map(meal => {
+        const planned = todayPlans.filter(plan =>
+            Number(plan[meal.key]) === 1 || plan[meal.key] === true
+        ).length;
+        const plannedBarWidth = activeMemberCount > 0
+            ? Math.max(0, Math.min(100, Math.round((planned / activeMemberCount) * 100)))
             : 0;
-        return { ...meal, actual, actualBarWidth };
+        return { ...meal, planned, plannedBarWidth };
     });
-    const totalMealsServedToday = actualMealStats.reduce(
-        (sum, meal) => sum + (meal.actual ?? 0),
+    const totalMealsOnToday = todayMealStats.reduce(
+        (sum, meal) => sum + meal.planned,
         0
     );
-    const recordedMealTypes = actualMealStats.filter(meal => meal.actual !== null).length;
-    const actualMealChart = actualMealStats.map(meal => `
+    const todayMealChart = todayMealStats.map(meal => `
         <div class="chart-col">
-            <div class="chart-bar" style="height:${meal.actualBarWidth}%"></div>
-            <strong>${meal.actual === null ? '—' : meal.actual}</strong>
+            <div class="chart-bar" style="height:${meal.plannedBarWidth}%"></div>
+            <strong>${meal.planned}</strong>
             <small>${meal.label}</small>
         </div>
     `).join('');
@@ -563,22 +560,21 @@ function dashboard() {
 
             <section class="card">
                 <div class="topline">
-                    <h2>Today's total meals</h2>
+                    <h2>Today's meal plan</h2>
                     ${pill('Today · ' + todayLabel)}
                 </div>
                 <p class="subtle">
-                    Actual student meals served and confirmed today.
+                    Number of active students who selected each meal for today.
                 </p>
                 <div class="rowline">
-                    <span class="subtle">Total meals served</span>
-                    <strong style="font-size:20px">${totalMealsServedToday}</strong>
+                    <span class="subtle">Total meals on</span>
+                    <strong style="font-size:20px">${totalMealsOnToday}</strong>
                 </div>
                 <div class="chart">
-                    ${actualMealChart}
+                    ${todayMealChart}
                 </div>
                 <p class="subtle">
-                    ${recordedMealTypes} of 3 meals recorded · ${activeMemberCount} active members.
-                    ${recordedMealTypes === 0 ? ' Confirm meal servings from Meals & menu to update this total.' : ''}
+                    Counts are based on saved selections from ${activeMemberCount} active members.
                 </p>
             </section>
         </div>
