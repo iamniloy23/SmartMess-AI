@@ -2268,7 +2268,7 @@ class _ChangeContactPageState extends State<ChangeContactPage> {
   Future<void> _requestCode() async {
     final value = _value.text.trim();
     if (value.isEmpty) {
-      _show('Enter your new ' + widget.contactType + '.');
+      _show('Enter your new ${widget.contactType}.');
       return;
     }
     setState(() => _loading = true);
@@ -2325,8 +2325,8 @@ class _ChangeContactPageState extends State<ChangeContactPage> {
         children: [
           Text(
             _challengeId == null
-                ? 'Enter the new ' + label + '. We will send a verification code to it.'
-                : 'Enter the six-digit code sent to ' + _maskedDestination + '.',
+                ? 'Enter the new $label. We will send a verification code to it.'
+                : 'Enter the six-digit code sent to $_maskedDestination.',
             style: const TextStyle(color: smMuted),
           ),
           const SizedBox(height: 18),
@@ -2335,7 +2335,7 @@ class _ChangeContactPageState extends State<ChangeContactPage> {
               controller: _value,
               keyboardType: isEmail ? TextInputType.emailAddress : TextInputType.phone,
               decoration: InputDecoration(
-                labelText: 'New ' + label,
+                labelText: 'New $label',
                 prefixIcon: Icon(isEmail ? Icons.email_outlined : Icons.phone_outlined),
               ),
             ),
