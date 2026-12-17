@@ -110,6 +110,17 @@ function sm_otp_normalize_contact(string $type, string $value): string {
     return '+' . $digits;
 }
 
+function sm_otp_phone_key(string $value): string {
+    $digits = preg_replace('/\\D+/', '', $value) ?? '';
+    if (str_starts_with($digits, '00880')) {
+        $digits = substr($digits, 2);
+    }
+    if (strlen($digits) === 11 && str_starts_with($digits, '01')) {
+        return '880' . substr($digits, 1);
+    }
+    return $digits;
+}
+
 function sm_otp_mask_contact(string $type, string $value): string {
     if ($type === 'email') {
         $parts = explode('@', $value, 2);
@@ -560,15 +571,9 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
         $user = sm_otp_find_user($identity);
         $emailMatch = $user && !empty($user['email_verified_at'])
             && strtolower((string)$user['email']) === strtolower($identity);
-        $phoneMatch = false;
-        if ($user && !empty($user['phone_verified_at'])) {
-            try {
-                $phoneMatch = sm_otp_normalize_contact('phone', $identity)
-                    === sm_otp_normalize_contact('phone', (string)$user['phone']);
-            } catch (Throwable $ignored) {
-                $phoneMatch = false;
-            }
-        }
+        $phoneMatch = $user && !empty($user['phone_verified_at'])
+            && sm_otp_phone_key($identity) !== ''
+            && sm_otp_phone_key($identity) === sm_otp_phone_key((string)$user['phone']);
         $loginIdMatch = $user && strcasecmp((string)$user['login_id'], $identity) === 0;
         if (!$user || (!$loginIdMatch && !$emailMatch && !$phoneMatch)
             || !password_verify($password, $user['password_hash'])) {
