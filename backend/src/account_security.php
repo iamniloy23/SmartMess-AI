@@ -151,10 +151,6 @@ function sm_otp_email_is_configured(): bool {
         && filter_var((string)getenv('SMTP_FROM_ADDRESS'), FILTER_VALIDATE_EMAIL) !== false;
 }
 
-function sm_otp_phone_is_configured(): bool {
-    return trim((string)getenv('SMS_API_KEY')) !== '';
-}
-
 function sm_otp_send_email(string $to, string $code): void {
     if (!sm_otp_email_is_configured()) {
         throw new RuntimeException('Email OTP delivery is not configured on the server.');
@@ -219,55 +215,11 @@ function sm_otp_send_email(string $to, string $code): void {
     }
 }
 
-function sm_otp_send_phone(string $to, string $code): void {
-    if (!sm_otp_phone_is_configured()) {
-        throw new RuntimeException('SMS OTP delivery is not configured on the server.');
-    }
-    if (!function_exists('curl_init')) {
-        throw new RuntimeException('SMS delivery requires the PHP cURL extension.');
-    }
-
-    $phone = ltrim($to, '+');
-    $message = "Your SmartMess AI verification code is {$code}. It expires in 10 minutes. Do not share it.";
-    $fields = [
-        'api_key' => trim((string)getenv('SMS_API_KEY')),
-        'msg' => $message,
-        'to' => $phone,
-    ];
-    $senderId = trim((string)getenv('SMS_SENDER_ID'));
-    if ($senderId !== '') $fields['sender_id'] = $senderId;
-
-    $url = trim((string)(getenv('SMS_API_URL') ?: 'https://api.sms.net.bd/sendsms'));
-    $curl = curl_init($url);
-    if ($curl === false) throw new RuntimeException('Could not start the SMS delivery connection.');
-    curl_setopt_array($curl, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => http_build_query($fields),
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_TIMEOUT => 20,
-        CURLOPT_HTTPHEADER => ['Accept: application/json'],
-    ]);
-    $response = curl_exec($curl);
-    $httpCode = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
-    $error = curl_error($curl);
-    curl_close($curl);
-
-    if ($response === false || $httpCode < 200 || $httpCode >= 300) {
-        throw new RuntimeException('SMS could not be sent. Check the SMS gateway settings. ' . $error);
-    }
-    $payload = json_decode((string)$response, true);
-    if (!is_array($payload) || (int)($payload['error'] ?? -1) !== 0) {
-        throw new RuntimeException('The SMS gateway rejected the verification message.');
-    }
-}
-
 function sm_otp_send(string $type, string $to, string $code): void {
-    if ($type === 'email') {
-        sm_otp_send_email($to, $code);
-        return;
+    if ($type !== 'email') {
+        throw new RuntimeException('Only email OTP delivery is supported.');
     }
-    sm_otp_send_phone($to, $code);
+    sm_otp_send_email($to, $code);
 }
 
 function sm_otp_create_challenge(
@@ -574,11 +526,8 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
         $user = sm_otp_find_user($identity);
         $emailMatch = $user && !empty($user['email_verified_at'])
             && strtolower((string)$user['email']) === strtolower($identity);
-        $phoneMatch = $user && !empty($user['phone_verified_at'])
-            && sm_otp_phone_key($identity) !== ''
-            && sm_otp_phone_key($identity) === sm_otp_phone_key((string)$user['phone']);
         $loginIdMatch = $user && strcasecmp((string)$user['login_id'], $identity) === 0;
-        if (!$user || (!$loginIdMatch && !$emailMatch && !$phoneMatch)
+        if (!$user || (!$loginIdMatch && !$emailMatch)
             || !password_verify($password, $user['password_hash'])) {
             json_response(['error' => 'Invalid login credentials.'], 401);
         }
@@ -657,13 +606,8 @@ function sm_otp_dispatch(string $method, string $path, array $data): bool {
             sm_otp_consume($challenge);
             $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
                 ->execute([password_hash($newPassword, PASSWORD_DEFAULT), (int)$challenge['user_id']]);
-            if ($challenge['target_type'] === 'email') {
-                $pdo->prepare('UPDATE users SET email_verified_at = UTC_TIMESTAMP() WHERE id = ?')
-                    ->execute([(int)$challenge['user_id']]);
-            } else {
-                $pdo->prepare('UPDATE users SET phone_verified_at = UTC_TIMESTAMP() WHERE id = ?')
-                    ->execute([(int)$challenge['user_id']]);
-            }
+            $pdo->prepare('UPDATE users SET email_verified_at = UTC_TIMESTAMP() WHERE id = ?')
+                ->execute([(int)$challenge['user_id']]);
             $pdo->prepare('DELETE FROM api_tokens WHERE user_id = ?')->execute([(int)$challenge['user_id']]);
             $pdo->commit();
         } catch (Throwable $error) {
