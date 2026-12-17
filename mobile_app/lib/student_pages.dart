@@ -2289,6 +2289,19 @@ class _ChangeContactPageState extends State<ChangeContactPage> {
     }
   }
 
+  Future<void> _savePhone() async {
+    setState(() => _loading = true);
+    try {
+      await smartMessApi.updatePhoneNumber(_value.text.trim());
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      _show('Could not save phone number: $error');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   Future<void> _verifyCode() async {
     if (_challengeId == null || _otp.text.trim().length != 6) {
       _show('Enter the six-digit verification code.');
@@ -2325,7 +2338,9 @@ class _ChangeContactPageState extends State<ChangeContactPage> {
         children: [
           Text(
             _challengeId == null
-                ? 'Enter the new $label. We will send a verification code to it.'
+                ? (isEmail
+                    ? 'Enter the new $label. We will send a verification code to it.'
+                    : 'Enter a phone number. It is optional and will be saved without verification.')
                 : 'Enter the six-digit code sent to $_maskedDestination.',
             style: const TextStyle(color: smMuted),
           ),
@@ -2341,8 +2356,12 @@ class _ChangeContactPageState extends State<ChangeContactPage> {
             ),
             const SizedBox(height: 18),
             FilledButton(
-              onPressed: _loading ? null : _requestCode,
-              child: Text(_loading ? 'Sending code...' : 'Send verification code'),
+              onPressed: _loading ? null : (isEmail ? _requestCode : _savePhone),
+              child: Text(
+                _loading
+                    ? (isEmail ? 'Sending code...' : 'Saving...')
+                    : (isEmail ? 'Send verification code' : 'Save phone number'),
+              ),
             ),
           ] else ...[
             TextField(
