@@ -3004,6 +3004,96 @@ try {
         $walletAfterStmt->execute([$walletId]);
         json_response(['ok' => true, 'wallet' => $walletAfterStmt->fetch()]);
     }
+    if ($method === 'POST' && $path === '/ratings') {
+        $u = auth_user(['student']);
+        require_fields($data, ['meal_date', 'meal_type', 'rating']);
+
+        $mealDate = trim((string)$data['meal_date']);
+        $parsedDate = DateTimeImmutable::createFromFormat(
+            '!Y-m-d',
+            $mealDate,
+            new DateTimeZone('Asia/Dhaka')
+        );
+        $dateErrors = DateTimeImmutable::getLastErrors();
+        if (
+            !$parsedDate ||
+            $parsedDate->format('Y-m-d') !== $mealDate ||
+            ($dateErrors !== false && ($dateErrors['warning_count'] > 0 || $dateErrors['error_count'] > 0))
+        ) {
+            json_response(['error' => 'Meal date must use YYYY-MM-DD format.'], 422);
+        }
+
+        $mealType = strtolower(trim((string)$data['meal_type']));
+        if (!in_array($mealType, ['breakfast', 'lunch', 'dinner'], true)) {
+            json_response(['error' => 'Meal type must be breakfast, lunch, or dinner.'], 422);
+        }
+
+        $rating = filter_var($data['rating'], FILTER_VALIDATE_INT);
+        if ($rating === false || $rating < 1 || $rating > 5) {
+            json_response(['error' => 'Rating must be a whole number from 1 to 5.'], 422);
+        }
+
+        $commentValue = $data['comment'] ?? null;
+        if ($commentValue !== null && !is_string($commentValue)) {
+            json_response(['error' => 'Comment must be text.'], 422);
+        }
+        $comment = $commentValue === null ? null : trim($commentValue);
+        if ($comment !== null && mb_strlen($comment, 'UTF-8') > 2000) {
+            json_response(['error' => 'Comment must be 2,000 characters or fewer.'], 422);
+        }
+        if ($comment === '') $comment = null;
+
+        $membership = active_membership((int)$u['id']);
+        if (!$membership) {
+            json_response(['error' => 'You must be an active mess member to rate a meal.'], 403);
+        }
+
+        $managerStmt = db()->prepare('SELECT manager_id FROM messes WHERE id = ? LIMIT 1');
+        $managerStmt->execute([(int)$membership['mess_id']]);
+        $managerId = (int)$managerStmt->fetchColumn();
+        if ($managerId < 1) {
+            json_response(['error' => 'Mess manager could not be found.'], 404);
+        }
+
+        ensure_meal_finance_schema((int)$membership['mess_id'], $managerId);
+
+        $reservationStmt = db()->prepare(
+            'SELECT id FROM meal_reservations
+             WHERE membership_id = ? AND meal_date = ? AND meal_type = ? AND status = "charged"
+             LIMIT 1'
+        );
+        $reservationStmt->execute([
+            (int)$membership['id'],
+            $mealDate,
+            $mealType
+        ]);
+        if (!$reservationStmt->fetchColumn()) {
+            json_response(['error' => 'You can rate a meal only after your manager confirms it was served.'], 409);
+        }
+
+        $ratingStmt = db()->prepare(
+            'INSERT INTO ratings (membership_id, meal_date, meal_type, rating, comment)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                rating = VALUES(rating),
+                comment = VALUES(comment)'
+        );
+        $ratingStmt->execute([
+            (int)$membership['id'],
+            $mealDate,
+            $mealType,
+            $rating,
+            $comment
+        ]);
+
+        json_response([
+            'ok' => true,
+            'meal_date' => $mealDate,
+            'meal_type' => $mealType,
+            'rating' => $rating
+        ]);
+    }
+
     if ($method === 'GET' && $path === '/meal-plans') {
         $u = auth_user();
         if ($u['role'] === 'manager') {
@@ -3025,6 +3115,10 @@ try {
             $managerStmt = db()->prepare('SELECT manager_id FROM messes WHERE id = ? LIMIT 1');
             $managerStmt->execute([(int)$mm['mess_id']]);
             ensure_meal_finance_schema((int)$mm['mess_id'], (int)$managerStmt->fetchColumn());
+            $monthStart = (new DateTimeImmutable(
+                'first day of this month',
+                new DateTimeZone('Asia/Dhaka')
+            ))->format('Y-m-d');
 
             $stmt = db()->prepare(
                 'SELECT mp.*,
@@ -3065,10 +3159,10 @@ try {
                      WHERE r.membership_id = mp.membership_id AND r.meal_date = mp.plan_date
                        AND r.meal_type = "dinner" LIMIT 1) AS dinner_rating_comment
                  FROM meal_plans mp
-                 WHERE mp.membership_id = ?
+                 WHERE mp.membership_id = ? AND mp.plan_date >= ?
                  ORDER BY mp.plan_date DESC'
             );
-            $stmt->execute([(int)$mm['id']]);
+            $stmt->execute([(int)$mm['id'], $monthStart]);
         } else {
             json_response(['plans' => []]);
         }
