@@ -4,7 +4,7 @@ require __DIR__ . '/../src/bootstrap.php';
 require __DIR__ . '/../src/account_security.php';
 
 header('Access-Control-Allow-Origin: *'); // Restrict this to your deployed frontend domain before production.
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Mess-Id');
 header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 
@@ -689,7 +689,22 @@ try {
         $stmt->execute([$u['id'],$data['name'],$code,$data['address']??null,max(1,(int)($data['capacity']??50))]);
         json_response(['id'=>(int)db()->lastInsertId(),'mess_code'=>$code],201);
     }
-    // Get the currently logged-in manager's mess.
+    // Return only this manager's messes for the portal's active-mess selector.
+    if ($method === 'GET' && $path === '/my-messes') {
+        $u = auth_user(['manager']);
+        $stmt = db()->prepare(
+            'SELECT m.id, m.name, m.mess_code, m.address, m.capacity, m.created_at,
+                    (SELECT COUNT(*) FROM memberships mm
+                     WHERE mm.mess_id = m.id AND mm.status = "active") AS active_members
+             FROM messes m
+             WHERE m.manager_id = ?
+             ORDER BY m.id DESC'
+        );
+        $stmt->execute([(int)$u['id']]);
+        json_response(['messes' => $stmt->fetchAll()]);
+    }
+
+    // Get the manager's explicitly selected mess.
     if ($method === 'GET' && $path === '/my-mess') {
         $u = auth_user(['manager']);
 
@@ -874,7 +889,7 @@ try {
         if(active_membership((int)$u['id']))json_response(['error'=>'Leave your current mess before joining another'],409);
         $stmt=db()->prepare('SELECT * FROM messes WHERE mess_code=?');$stmt->execute([$data['mess_code']]);$mess=$stmt->fetch();if(!$mess)json_response(['error'=>'Mess not found'],404);
         $stmt=db()->prepare('INSERT INTO memberships (mess_id,user_id,status) VALUES (?,?,"pending") ON DUPLICATE KEY UPDATE status="pending"');$stmt->execute([$mess['id'],$u['id']]);
-        notify_user((int)$mess['manager_id'],'New join request',$u['full_name'].' requested to join '.$mess['name']);json_response(['ok'=>true,'status'=>'pending'],201);
+        notify_user((int)$mess['manager_id'],'New join request',$u['full_name'].' requested to join '.$mess['name'],(int)$mess['id']);json_response(['ok'=>true,'status'=>'pending'],201);
     }
     if ($method === 'POST' && $path === '/messes/leave') {
         $u=auth_user(['student']);$mm=active_membership((int)$u['id']);if(!$mm)json_response(['error'=>'No active mess'],404);
@@ -885,19 +900,50 @@ try {
         $stmt=db()->prepare('SELECT mm.id AS membership_id,u.full_name,u.login_id,mm.created_at FROM memberships mm JOIN users u ON u.id=mm.user_id WHERE mm.mess_id=? AND mm.status="pending" ORDER BY mm.created_at');
         $stmt->execute([$mess['id']]);json_response(['requests'=>$stmt->fetchAll()]);
     }
-    if ($method === 'POST' && preg_match('#^/join-requests/(\d+)/review$#',$path,$m)) {
-        $u=auth_user(['manager']);require_fields($data,['decision']);
-        if(!in_array($data['decision'],['approve','reject'],true))json_response(['error'=>'Decision must be approve or reject'],422);
-        $stmt=db()->prepare('SELECT mm.id,mm.user_id,mm.mess_id,me.name FROM memberships mm JOIN messes me ON me.id=mm.mess_id WHERE mm.id=? AND me.manager_id=? AND mm.status="pending"');
-        $stmt->execute([(int)$m[1],$u['id']]);$request=$stmt->fetch();if(!$request)json_response(['error'=>'Join request not found'],404);
-        $status=$data['decision']==='approve'?'active':'rejected';
-        db()->prepare('UPDATE memberships SET status=?,joined_at=IF(?="active",NOW(),joined_at) WHERE id=?')->execute([$status,$status,$request['id']]);
-        notify_user((int)$request['user_id'],'Mess join request '.$data['decision'],$data['decision']==='approve'?'You joined '.$request['name']:'Your request to join '.$request['name'].' was rejected.');
-        json_response(['ok'=>true,'status'=>$status]);
+    if ($method === 'POST' && preg_match('#^/join-requests/(\d+)/review$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['decision']);
+        if (!in_array($data['decision'], ['approve', 'reject'], true)) {
+            json_response(['error' => 'Decision must be approve or reject'], 422);
+        }
+        $stmt = db()->prepare(
+            'SELECT mm.id, mm.user_id, mm.mess_id, me.name
+             FROM memberships mm
+             JOIN messes me ON me.id = mm.mess_id
+             WHERE mm.id = ? AND me.manager_id = ? AND mm.mess_id = ? AND mm.status = "pending"'
+        );
+        $stmt->execute([(int)$m[1], (int)$u['id'], (int)$mess['id']]);
+        $request = $stmt->fetch();
+        if (!$request) json_response(['error' => 'Join request not found in the selected mess'], 404);
+
+        $status = $data['decision'] === 'approve' ? 'active' : 'rejected';
+        db()->prepare('UPDATE memberships SET status = ?, joined_at = IF(? = "active", NOW(), joined_at) WHERE id = ?')
+            ->execute([$status, $status, $request['id']]);
+
+        notify_user(
+            (int)$request['user_id'],
+            'Mess join request ' . $data['decision'],
+            $data['decision'] === 'approve'
+                ? 'You joined ' . $request['name']
+                : 'Your request to join ' . $request['name'] . ' was rejected.',
+            (int)$request['mess_id']
+        );
+        json_response(['ok' => true, 'status' => $status]);
     }
-    if ($method === 'POST' && preg_match('#^/members/(\d+)/remove$#',$path,$m)) {
-        $u=auth_user(['manager']);$stmt=db()->prepare('SELECT mm.id FROM memberships mm JOIN messes me ON me.id=mm.mess_id WHERE mm.id=? AND me.manager_id=? AND mm.status="active"');$stmt->execute([(int)$m[1],$u['id']]);if(!$stmt->fetch())json_response(['error'=>'Active member not found'],404);
-        db()->prepare('UPDATE memberships SET status="removed",left_at=NOW() WHERE id=?')->execute([(int)$m[1]]);json_response(['ok'=>true,'history_preserved'=>true]);
+    if ($method === 'POST' && preg_match('#^/members/(\d+)/remove$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        $stmt = db()->prepare(
+            'SELECT mm.id FROM memberships mm
+             JOIN messes me ON me.id = mm.mess_id
+             WHERE mm.id = ? AND me.manager_id = ? AND mm.mess_id = ? AND mm.status = "active"'
+        );
+        $stmt->execute([(int)$m[1], (int)$u['id'], (int)$mess['id']]);
+        if (!$stmt->fetch()) json_response(['error' => 'Active member not found in the selected mess'], 404);
+        db()->prepare('UPDATE memberships SET status = "removed", left_at = NOW() WHERE id = ?')
+            ->execute([(int)$m[1]]);
+        json_response(['ok' => true, 'history_preserved' => true]);
     }
     if ($method === 'GET' && preg_match('#^/messes/(\d+)/members$#', $path, $m)) {
         $u = auth_user(['manager']);
@@ -940,9 +986,23 @@ try {
             'members' => $stmt->fetchAll()
         ]);
     }
-    if ($method === 'POST' && preg_match('#^/members/(\d+)/rent$#',$path,$m)) {
-        $u=auth_user(['manager']);require_fields($data,['monthly_rent']);$stmt=db()->prepare('SELECT mm.id FROM memberships mm JOIN messes me ON me.id=mm.mess_id WHERE mm.id=? AND me.manager_id=?');$stmt->execute([(int)$m[1],$u['id']]);if(!$stmt->fetch())json_response(['error'=>'Member not found'],404);
-        db()->prepare('UPDATE memberships SET monthly_rent=? WHERE id=?')->execute([(float)$data['monthly_rent'],(int)$m[1]]);json_response(['ok'=>true]);
+    if ($method === 'POST' && preg_match('#^/members/(\d+)/rent$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['monthly_rent']);
+        if (!is_numeric($data['monthly_rent']) || (float)$data['monthly_rent'] < 0) {
+            json_response(['error' => 'Monthly rent must be a valid non-negative amount.'], 422);
+        }
+        $stmt = db()->prepare(
+            'SELECT mm.id FROM memberships mm
+             JOIN messes me ON me.id = mm.mess_id
+             WHERE mm.id = ? AND me.manager_id = ? AND mm.mess_id = ?'
+        );
+        $stmt->execute([(int)$m[1], (int)$u['id'], (int)$mess['id']]);
+        if (!$stmt->fetch()) json_response(['error' => 'Member not found in the selected mess'], 404);
+        db()->prepare('UPDATE memberships SET monthly_rent = ? WHERE id = ?')
+            ->execute([(float)$data['monthly_rent'], (int)$m[1]]);
+        json_response(['ok' => true]);
     }
     // Manager assigns or updates a student's room number.
     if ($method === 'POST' && preg_match('#^/members/(\d+)/room$#', $path, $m)) {
@@ -960,21 +1020,14 @@ try {
             ], 422);
         }
 
-        // Verify that this active student belongs to this manager's mess.
+        // Verify that this active student belongs to the selected mess.
+        $mess = manager_mess((int)$u['id']);
         $stmt = db()->prepare(
-            'SELECT mm.id
-            FROM memberships mm
-            JOIN messes me ON me.id = mm.mess_id
-            WHERE mm.id = ?
-            AND me.manager_id = ?
-            AND mm.status = "active"
-            LIMIT 1'
+            'SELECT mm.id FROM memberships mm
+             WHERE mm.id = ? AND mm.mess_id = ? AND mm.status = "active"
+             LIMIT 1'
         );
-
-        $stmt->execute([
-            $membershipId,
-            $u['id']
-        ]);
+        $stmt->execute([$membershipId, (int)$mess['id']]);
 
         if (!$stmt->fetch()) {
             json_response([
@@ -1146,7 +1199,17 @@ try {
 
     if ($method === 'POST' && preg_match('#^/rent-payments/(\d+)/review$#',$path,$m)) {
         $u=auth_user(['manager']);require_fields($data,['decision']);if(!in_array($data['decision'],['approved','rejected'],true))json_response(['error'=>'Decision must be approved or rejected'],422);
-        $stmt=db()->prepare('UPDATE rent_payments rp JOIN memberships mm ON mm.id=rp.membership_id JOIN messes me ON me.id=mm.mess_id SET rp.status=?,rp.reviewed_by=?,rp.reviewed_at=NOW() WHERE rp.id=? AND me.manager_id=?');$stmt->execute([$data['decision'],$u['id'],(int)$m[1],$u['id']]);if(!$stmt->rowCount())json_response(['error'=>'Payment not found'],404);json_response(['ok'=>true,'status'=>$data['decision']]);
+        $mess = manager_mess((int)$u['id']);
+        $stmt = db()->prepare(
+            'UPDATE rent_payments rp
+             JOIN memberships mm ON mm.id = rp.membership_id
+             JOIN messes me ON me.id = mm.mess_id
+             SET rp.status = ?, rp.reviewed_by = ?, rp.reviewed_at = NOW()
+             WHERE rp.id = ? AND me.manager_id = ? AND mm.mess_id = ?'
+        );
+        $stmt->execute([$data['decision'], $u['id'], (int)$m[1], $u['id'], (int)$mess['id']]);
+        if (!$stmt->rowCount()) json_response(['error' => 'Payment not found in the selected mess'], 404);
+        json_response(['ok' => true, 'status' => $data['decision']]);
     }
     
 
@@ -1840,7 +1903,8 @@ try {
             'Shared bill payment ' . $decision,
             $decision === 'approved'
                 ? 'Your shared bill payment has been approved.'
-                : 'Your shared bill payment was rejected. Please contact your manager.'
+                : 'Your shared bill payment was rejected. Please contact your manager.',
+            (int)$mess['id']
         );
 
         json_response([
@@ -3435,13 +3499,15 @@ try {
         notify_user(
             (int)$member['user_id'],
             'New cleaning duty assigned',
-            $dutyName . ' · ' . $dutyDate . ' · ' . $scopeLabel
+            $dutyName . ' · ' . $dutyDate . ' · ' . $scopeLabel,
+            (int)$mess['id']
         );
         json_response(['id' => $dutyId, 'scope_label' => $scopeLabel, 'ok' => true], 201);
     }
 
     if ($method === 'GET' && $path === '/notifications') {
         $u = auth_user();
+        ensure_notifications_mess_scope_schema();
 
         if ($u['role'] === 'student') {
             // Database-generated timestamps are stored in UTC; filter by the
@@ -3464,14 +3530,15 @@ try {
             );
             $stmt->execute([(int)$u['id'], $monthStartUtc, $nextMonthUtc]);
         } else {
+            $mess = manager_mess((int)$u['id']);
             $stmt = db()->prepare(
                 'SELECT id, title, body, read_at, created_at
                  FROM notifications
-                 WHERE user_id = ?
+                 WHERE user_id = ? AND mess_id = ?
                  ORDER BY created_at DESC, id DESC
                  LIMIT 100'
             );
-            $stmt->execute([(int)$u['id']]);
+            $stmt->execute([(int)$u['id'], (int)$mess['id']]);
         }
 
         json_response(['notifications' => $stmt->fetchAll()]);
@@ -3480,23 +3547,31 @@ try {
     if ($method === 'POST' && preg_match('#^/notifications/(\\d+)/read$#', $path, $m)) {
         $u = auth_user();
         $notificationId = (int)$m[1];
+        ensure_notifications_mess_scope_schema();
 
-        $check = db()->prepare(
-            'SELECT id
-             FROM notifications
-             WHERE id = ? AND user_id = ?
-             LIMIT 1'
-        );
-        $check->execute([$notificationId, (int)$u['id']]);
-        if (!$check->fetch()) {
-            json_response(['error' => 'Notification not found'], 404);
+        if ($u['role'] === 'manager') {
+            $mess = manager_mess((int)$u['id']);
+            $check = db()->prepare(
+                'SELECT id FROM notifications
+                 WHERE id = ? AND user_id = ? AND mess_id = ? LIMIT 1'
+            );
+            $check->execute([$notificationId, (int)$u['id'], (int)$mess['id']]);
+            if (!$check->fetch()) json_response(['error' => 'Notification not found in the selected mess'], 404);
+            db()->prepare(
+                'UPDATE notifications SET read_at = COALESCE(read_at, NOW())
+                 WHERE id = ? AND user_id = ? AND mess_id = ?'
+            )->execute([$notificationId, (int)$u['id'], (int)$mess['id']]);
+        } else {
+            $check = db()->prepare(
+                'SELECT id FROM notifications WHERE id = ? AND user_id = ? LIMIT 1'
+            );
+            $check->execute([$notificationId, (int)$u['id']]);
+            if (!$check->fetch()) json_response(['error' => 'Notification not found'], 404);
+            db()->prepare(
+                'UPDATE notifications SET read_at = COALESCE(read_at, NOW())
+                 WHERE id = ? AND user_id = ?'
+            )->execute([$notificationId, (int)$u['id']]);
         }
-
-        db()->prepare(
-            'UPDATE notifications
-             SET read_at = COALESCE(read_at, NOW())
-             WHERE id = ? AND user_id = ?'
-        )->execute([$notificationId, (int)$u['id']]);
 
         json_response(['ok' => true]);
     }
@@ -3557,8 +3632,25 @@ try {
     if ($method === 'POST' && $path === '/issues') {
         $u=auth_user(['student']);$mm=active_membership((int)$u['id']);if(!$mm)json_response(['error'=>'Join a mess first'],409);require_fields($data,['topic','message']);$stmt=db()->prepare('INSERT INTO issues (mess_id,membership_id,topic,message) VALUES (?,?,?,?)');$stmt->execute([$mm['mess_id'],$mm['id'],$data['topic'],$data['message']]);json_response(['id'=>(int)db()->lastInsertId(),'status'=>'Open'],201);
     }
-    if ($method === 'POST' && preg_match('#^/issues/(\d+)/reply$#',$path,$m)) {
-        $u=auth_user(['manager']);require_fields($data,['reply']);$stmt=db()->prepare('SELECT i.id,i.membership_id,mm.user_id FROM issues i JOIN messes me ON me.id=i.mess_id JOIN memberships mm ON mm.id=i.membership_id WHERE i.id=? AND me.manager_id=?');$stmt->execute([(int)$m[1],$u['id']]);$issue=$stmt->fetch();if(!$issue)json_response(['error'=>'Issue not found'],404);db()->prepare('INSERT INTO issue_replies (issue_id,manager_id,reply) VALUES (?,?,?)')->execute([$issue['id'],$u['id'],$data['reply']]);db()->prepare('UPDATE issues SET status="Replied" WHERE id=?')->execute([$issue['id']]);notify_user((int)$issue['user_id'],'Manager replied to your report',$data['reply']);json_response(['ok'=>true]);
+    if ($method === 'POST' && preg_match('#^/issues/(\d+)/reply$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['reply']);
+        $stmt = db()->prepare(
+            'SELECT i.id, i.membership_id, mm.user_id
+             FROM issues i
+             JOIN messes me ON me.id = i.mess_id
+             JOIN memberships mm ON mm.id = i.membership_id
+             WHERE i.id = ? AND me.manager_id = ? AND i.mess_id = ?'
+        );
+        $stmt->execute([(int)$m[1], (int)$u['id'], (int)$mess['id']]);
+        $issue = $stmt->fetch();
+        if (!$issue) json_response(['error' => 'Issue not found in the selected mess'], 404);
+        db()->prepare('INSERT INTO issue_replies (issue_id, manager_id, reply) VALUES (?, ?, ?)')
+            ->execute([$issue['id'], $u['id'], $data['reply']]);
+        db()->prepare('UPDATE issues SET status = "Replied" WHERE id = ?')->execute([$issue['id']]);
+        notify_user((int)$issue['user_id'], 'Manager replied to your report', $data['reply'], (int)$mess['id']);
+        json_response(['ok' => true]);
     }
 
     // Manager dashboard read endpoints for meal serving and gate activity.
@@ -3627,6 +3719,7 @@ try {
     if ($method === 'GET' && $path === '/gate-events/audit') {
         $u = auth_user(['manager']);
 
+        $mess = manager_mess((int)$u['id']);
         $stmt = db()->prepare(
             'SELECT
                 al.id,
@@ -3649,9 +3742,10 @@ try {
              LEFT JOIN users actor ON actor.id = al.actor_id
              WHERE al.entity_type = "entry_exit_record"
                AND al.action = "correct"
+               AND er.mess_id = ?
              ORDER BY al.created_at DESC, al.id DESC'
         );
-        $stmt->execute([(int)$u['id']]);
+        $stmt->execute([(int)$u['id'], (int)$mess['id']]);
 
         json_response(['audit_logs' => $stmt->fetchAll()]);
     }
@@ -3663,9 +3757,35 @@ try {
         $stmt=db()->prepare('SELECT mm.mess_id FROM memberships mm WHERE mm.id=? AND mm.status="active" AND mm.mess_id=?');$stmt->execute([(int)$data['membership_id'],$staffRow['mess_id']]);$mm=$stmt->fetch();if(!$mm)json_response(['error'=>'Active member not found in your mess'],404);
         $stmt=db()->prepare('INSERT INTO entry_exit_records (mess_id,membership_id,event_type,recorded_by) VALUES (?,?,?,?)');$stmt->execute([$mm['mess_id'],(int)$data['membership_id'],$data['event_type'],$u['id']]);json_response(['id'=>(int)db()->lastInsertId(),'server_time'=>date(DATE_ATOM)],201);
     }
-    if ($method === 'POST' && preg_match('#^/gate-events/(\d+)/correct$#',$path,$m)) {
-        $u=auth_user(['manager']);require_fields($data,['event_type','reason']);$pdo=db();$stmt=$pdo->prepare('SELECT er.* FROM entry_exit_records er JOIN messes me ON me.id=er.mess_id WHERE er.id=? AND me.manager_id=?');$stmt->execute([(int)$m[1],$u['id']]);$old=$stmt->fetch();if(!$old)json_response(['error'=>'Record not found'],404);if(!in_array($data['event_type'],['ENTRY','EXIT'],true))json_response(['error'=>'Invalid event type'],422);
-        $pdo->beginTransaction();$pdo->prepare('UPDATE entry_exit_records SET event_type=?,corrected_at=NOW() WHERE id=?')->execute([$data['event_type'],$old['id']]);$pdo->prepare('INSERT INTO audit_logs (actor_id,entity_type,entity_id,action,old_value,new_value,reason) VALUES (?,?,?,?,?,?,?)')->execute([$u['id'],'entry_exit_record',$old['id'],'correct',json_encode($old),json_encode(['event_type'=>$data['event_type']]),$data['reason']]);$pdo->commit();json_response(['ok'=>true]);
+    if ($method === 'POST' && preg_match('#^/gate-events/(\d+)/correct$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['event_type', 'reason']);
+        $pdo = db();
+        $stmt = $pdo->prepare(
+            'SELECT er.* FROM entry_exit_records er
+             JOIN messes me ON me.id = er.mess_id
+             WHERE er.id = ? AND me.manager_id = ? AND er.mess_id = ?'
+        );
+        $stmt->execute([(int)$m[1], (int)$u['id'], (int)$mess['id']]);
+        $old = $stmt->fetch();
+        if (!$old) json_response(['error' => 'Record not found in the selected mess'], 404);
+        if (!in_array($data['event_type'], ['ENTRY', 'EXIT'], true)) {
+            json_response(['error' => 'Invalid event type'], 422);
+        }
+
+        $pdo->beginTransaction();
+        $pdo->prepare('UPDATE entry_exit_records SET event_type = ?, corrected_at = NOW() WHERE id = ?')
+            ->execute([$data['event_type'], $old['id']]);
+        $pdo->prepare(
+            'INSERT INTO audit_logs (actor_id, entity_type, entity_id, action, old_value, new_value, reason)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $u['id'], 'entry_exit_record', $old['id'], 'correct',
+            json_encode($old), json_encode(['event_type' => $data['event_type']]), $data['reason']
+        ]);
+        $pdo->commit();
+        json_response(['ok' => true]);
     }
 
     if ($method === 'GET' && $path === '/reports') {

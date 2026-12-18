@@ -347,11 +347,14 @@ CREATE TABLE issue_replies (
 CREATE TABLE notifications (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
+  mess_id BIGINT UNSIGNED NULL,
   title VARCHAR(160) NOT NULL,
   body TEXT NOT NULL,
   read_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  INDEX idx_notifications_user_mess_created (user_id, mess_id, created_at),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (mess_id) REFERENCES messes(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE predictions (

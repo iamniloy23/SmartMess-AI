@@ -15,6 +15,9 @@
         'Accept': 'application/json',
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(token && localStorage.getItem('smartmess_selected_mess_id')
+          ? { 'X-Mess-Id': localStorage.getItem('smartmess_selected_mess_id') }
+          : {}),
         ...(options.headers || {}),
       },
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
@@ -57,11 +60,20 @@
     request,
     setToken(value) {
       token = value || null;
-      if (token) localStorage.setItem('smartmess_api_token', token);
-      else localStorage.removeItem('smartmess_api_token');
+      if (token) {
+        localStorage.setItem('smartmess_api_token', token);
+      } else {
+        localStorage.removeItem('smartmess_api_token');
+        localStorage.removeItem('smartmess_selected_mess_id');
+      }
     },
     setBaseUrl(value) {
       localStorage.setItem('smartmess_api_base', value.replace(/\/$/, ''));
+    },
+    setMessContext(value) {
+      const messId = value == null ? '' : String(value).trim();
+      if (messId) localStorage.setItem('smartmess_selected_mess_id', messId);
+      else localStorage.removeItem('smartmess_selected_mess_id');
     },
   };
 })();
