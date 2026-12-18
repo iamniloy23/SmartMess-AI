@@ -1,6 +1,7 @@
 const app=document.getElementById('app');
 const securityFlow = { challengeId: null, maskedDestination: '', contactType: 'email', identity: '' };
 const state = {
+    messes: [],
     messDbId: null,
     page: 'login',
     manager: '',
@@ -214,6 +215,23 @@ function sidebar(){return `<aside class="sidebar"><div class="brand">SmartMess <
     <br>
     ${esc(state.mess)} · ${esc(state.messId)}
 </div></aside>`}
+function activeMessSelector() {
+    if (!Array.isArray(state.messes) || state.messes.length === 0) return '';
+    const options = state.messes.map(mess => `
+        <option value="${Number(mess.id)}" ${Number(mess.id) === Number(state.messDbId) ? 'selected' : ''}>
+            ${esc(mess.name)} · ${esc(mess.mess_code)}
+        </option>
+    `).join('');
+    return `
+        <label style="display:flex;align-items:center;gap:7px;font-size:13px;color:#52645d">
+            <span>Active mess</span>
+            <select id="activeMessSelector" aria-label="Switch active mess"
+                    style="max-width:245px;min-width:150px;padding:8px 10px;border:1px solid #cbd8d2;border-radius:9px;background:#fff;color:#17352b">
+                ${options}
+            </select>
+        </label>
+    `;
+}
 function shell(title,body){return `
     <div class="layout">
         ${sidebar()}
@@ -221,16 +239,11 @@ function shell(title,body){return `
             <div class="topline" style="flex-wrap:wrap">
                 <h1>${title}</h1>
                 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                    ${activeMessSelector()}
                     <button type="button" class="btn outline small" data-page="account">Account settings</button>
-                    <div class="subtle">${state.mess} · ${state.messId} · <span id="todayLabel"></span></div>
-                    <button
-                        type="button"
-                        class="btn outline small"
-                        data-action="logout"
-                        style="color:#a13f3f;border-color:#dca5a5;white-space:nowrap"
-                    >
-                        Log out
-                    </button>
+                    <div class="subtle">${esc(state.mess)} · ${esc(state.messId)} · <span id="todayLabel"></span></div>
+                    <button type="button" class="btn outline small" data-action="logout"
+                        style="color:#a13f3f;border-color:#dca5a5;white-space:nowrap">Log out</button>
                 </div>
             </div>
             ${body}
@@ -711,10 +724,34 @@ function dashboard() {
     );
 }
 function manageMess() {
-    if (!state.messDbId) return shell('Manage mess', `
-        <section class="card">
-            <h2>Create your mess</h2>
-            <p class="subtle">Set up your mess details. A unique Mess ID will be generated automatically.</p>
+    const messDirectory = state.messes.length ? `
+        <section class="card" style="margin-bottom:14px">
+            <h2>Your messes</h2>
+            <p class="subtle">Each mess has its own members, finances, menus, staff, reports and activity. Select a mess to manage its data.</p>
+            <div class="grid two">
+                ${state.messes.map(mess => {
+                    const selected = Number(mess.id) === Number(state.messDbId);
+                    return `
+                        <div class="card" style="border:1px solid ${selected ? '#238365' : '#e1e9e6'}">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                                <h3 style="margin:0">${esc(mess.name)}</h3>
+                                ${selected ? pill('Active mess','green') : ''}
+                            </div>
+                            <p class="subtle" style="margin:8px 0 4px">Mess ID: <strong>${esc(mess.mess_code)}</strong></p>
+                            <p class="subtle" style="margin:4px 0">Members: ${Number(mess.active_members || 0)} / ${Number(mess.capacity || 0)}</p>
+                            <p class="subtle" style="margin:4px 0">${esc(mess.address || 'Address not provided')}</p>
+                            ${selected ? '' : button('Switch to this mess', `switch-mess-${Number(mess.id)}`, 'small outline')}
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </section>
+    ` : '';
+
+    const createMessCard = `
+        <section class="card" style="margin-top:14px">
+            <h2>${state.messDbId ? 'Create another mess' : 'Create your first mess'}</h2>
+            <p class="subtle">Create a completely separate mess under this manager account. It will receive its own Mess ID and independent data.</p>
             <form id="messForm">
                 <div class="field"><label>Mess name</label><input name="name" maxlength="150" required placeholder="Example: Green Valley Mess"></div>
                 <div class="field"><label>Address</label><input name="address" maxlength="255" placeholder="Mess address"></div>
@@ -722,7 +759,11 @@ function manageMess() {
                 <button class="btn" type="submit">Create mess</button>
             </form>
         </section>
-    `);
+    `;
+
+    if (!state.messDbId) {
+        return shell('Manage mess', `${messDirectory}${createMessCard}`);
+    }
 
     const capacity = Number(state.messCapacity || 1);
     const activeMembers = Number(state.activeMembers || 0);
@@ -780,6 +821,8 @@ function manageMess() {
                 </div>
             </div>
         </section>
+        ${messDirectory}
+        ${createMessCard}
     `);
 }
 function members() {
@@ -3237,11 +3280,81 @@ async function loadManagerData() {
 }
 
 
-async function loadManagerMess() {
+function clearManagerMessData() {
+    state.messDbId = null;
+    state.mess = 'No mess selected';
+    state.messId = '—';
+    state.messCapacity = 0;
+    state.messAddress = '';
+    state.activeMembers = 0;
+    state.members = [];
+    state.requests = [];
+    state.payments = [];
+    state.expenses = [];
+    state.expensePayments = [];
+    state.duties = [];
+    state.issues = [];
+    state.movement = [];
+    state.menu = { breakfast: '', lunch: '', dinner: '' };
+    state.selectedMemberId = null;
+    state.editingRentMemberId = null;
+    state.confirmRemoveMemberId = null;
+    state.selectedIssueId = null;
+    state.issueFilter = 'All';
+
+    expenseShares = [];
+    messBlocks = [];
+    messFloors = [];
+    savedMenus = [];
+    weeklyMenuTemplates = [];
+    mealPlans = [];
+    mealPrices = { breakfast: 30, lunch: 50, dinner: 40 };
+    mealWallets = [];
+    mealWalletTopupRequests = [];
+    mealFoodExpenses = [];
+    messFinanceData = { month: getLocalDateString().slice(0, 7), history: [] };
+    mealServingRoster = [];
+    mealServingConfirmation = null;
+    staffMembers = [];
+    mealRatings = [];
+    actualMealRecords = [];
+    gateRecords = [];
+    gateAuditLogs = [];
+    cleaningDuties = [];
+    recentActivities = [];
+    expandedDataLists.clear();
+    locationEditMemberId = null;
+    locationEditBlockId = '';
+    locationEditFloorId = '';
+}
+
+async function loadManagerMess(preferredMessId = null) {
+    const listResult = await window.smartMessApi.request('/my-messes');
+    state.messes = Array.isArray(listResult.messes) ? listResult.messes : [];
+
+    const preferredId = Number(preferredMessId || 0);
+    const savedId = Number(localStorage.getItem('smartmess_selected_mess_id') || 0);
+    const selected = state.messes.find(mess => Number(mess.id) === preferredId)
+        || state.messes.find(mess => Number(mess.id) === savedId)
+        || state.messes[0]
+        || null;
+
+    if (!selected) {
+        window.smartMessApi.setMessContext(null);
+        clearManagerMessData();
+        state.mess = 'No mess created yet';
+        return false;
+    }
+
+    window.smartMessApi.setMessContext(Number(selected.id));
+    clearManagerMessData();
+
     try {
         const result = await window.smartMessApi.request('/my-mess');
-
         const mess = result.mess;
+        if (!mess || Number(mess.id) !== Number(selected.id)) {
+            throw new Error('The server returned a different mess than the selected mess.');
+        }
 
         state.messDbId = Number(mess.id);
         state.mess = mess.name;
@@ -3251,61 +3364,55 @@ async function loadManagerMess() {
 
         await loadManagerData();
 
-        return true;
-
-    } catch (error) {
-        // A manager without a mess is a normal account state.
-        if (error.message !== 'Mess not found for this manager') {
-            console.error('Could not load manager mess:', error);
-            throw error;
+        const index = state.messes.findIndex(item => Number(item.id) === Number(mess.id));
+        if (index >= 0) {
+            state.messes[index] = {
+                ...state.messes[index],
+                name: mess.name,
+                mess_code: mess.mess_code,
+                address: mess.address,
+                capacity: mess.capacity,
+                active_members: state.activeMembers
+            };
         }
-
-        state.messDbId = null;
-        state.mess = 'No mess created yet';
-        state.messId = '—';
-        state.messAddress = '';
-        state.messCapacity = 0;
-        state.activeMembers = 0;
-
-        state.members = [];
-        state.requests = [];
-        state.payments = [];
-        state.expenses = [];
-        expenseShares = [];
-        messBlocks = [];
-        messFloors = [];
-        state.expensePayments = [];
-        state.issues = [];
-        state.duties = [];
-        state.movement = [];
-
-        state.menu = {
-            breakfast: '',
-            lunch: '',
-            dinner: ''
-        };
-
-        state.selectedMemberId = null;
-        state.selectedIssueId = null;
-        state.issueFilter = 'All';
-
-        staffMembers = [];
-        savedMenus = [];
-        mealPlans = [];
-        mealRatings = [];
-        actualMealRecords = [];
-        gateRecords = [];
-        gateAuditLogs = [];
-        cleaningDuties = [];
-        recentActivities = [];
-
-        console.info('Manager has no mess yet. Showing empty account data.');
-
-        return false;
+        return true;
+    } catch (error) {
+        clearManagerMessData();
+        throw error;
     }
 }
 
+async function switchManagerMess(messId) {
+    const targetId = Number(messId);
+    const target = state.messes.find(mess => Number(mess.id) === targetId);
+    if (!target) {
+        notice('That mess is not available under your manager account.');
+        render();
+        return;
+    }
+    if (targetId === Number(state.messDbId)) return;
 
+    const previousId = state.messDbId;
+    window.smartMessApi.setMessContext(targetId);
+    try {
+        await loadManagerMess(targetId);
+        render();
+        notice('Now managing ' + target.name + ' (' + target.mess_code + ').');
+    } catch (error) {
+        if (previousId) {
+            window.smartMessApi.setMessContext(previousId);
+            try {
+                await loadManagerMess(previousId);
+            } catch (restoreError) {
+                console.error('Could not restore the previous mess context:', restoreError);
+            }
+        } else {
+            window.smartMessApi.setMessContext(null);
+        }
+        render();
+        notice('Could not switch mess: ' + error.message);
+    }
+}
 
 function renderSessionRestoreError(error) {
     app.innerHTML = `
@@ -3432,6 +3539,11 @@ app.addEventListener('click', async e => {
     const a = e.target.closest('[data-action]');
     if (!a) return;
     const action = a.dataset.action;
+    const switchMessAction = action.match(/^switch-mess-(\\d+)$/);
+    if (switchMessAction) {
+        await switchManagerMess(Number(switchMessAction[1]));
+        return;
+    }
 const seeMoreAction = action.match(/^toggle-see-more-([a-z0-9-]+)$/);
 if (seeMoreAction) {
     const listKey = seeMoreAction[1];
@@ -4304,10 +4416,10 @@ app.addEventListener('submit', async e => {
         }
       );
 
-      await loadManagerMess();
+      await loadManagerMess(result.id);
       state.page = 'Manage mess';
       render();
-      notice(`Mess created successfully! Your Mess ID is ${result.mess_code}.`);
+      notice(`Mess created successfully! Your new Mess ID is ${result.mess_code}. Its data is separate from your other messes.`);
     } catch (error) {
       notice('Could not create mess: ' + error.message);
     }
@@ -4770,6 +4882,11 @@ app.addEventListener('submit', async e => {
 app.addEventListener('change', function(event) {
     const target = event.target;
     if (!target) return;
+
+    if (target.id === 'activeMessSelector') {
+        switchManagerMess(target.value);
+        return;
+    }
 
     if (target.id === 'expenseScopeType') {
         expenseScopeType = target.value;
