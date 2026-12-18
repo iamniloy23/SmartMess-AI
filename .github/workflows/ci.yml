@@ -34,6 +34,10 @@ jobs:
           node-version: 22
       - name: Syntax check
         run: node --check manager_web/assets/app.js
+      - name: Public website JavaScript check
+        run: |
+          node --check public_website/app.js
+          node --check public_website/site-config.js
 
   backend:
     name: PHP syntax check

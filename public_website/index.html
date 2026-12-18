@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b3028">
+  <meta name="description" content="SmartMess AI brings mess operations together: meals, residents, payments and daily coordination in one manager workspace with a connected student app.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="SmartMess AI — Mess operations, in sync">
+  <meta property="og:description" content="A connected manager workspace and student app for smarter shared-living operations.">
+  <title>SmartMess AI — Mess operations, in sync</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script src="site-config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="top-note">
+    <span class="top-note__pulse" aria-hidden="true"></span>
+    <span>Built for the realities of shared living in Bangladesh</span>
+    <a href="#how-it-works">See how it works <span aria-hidden="true">↗</span></a>
+  </div>
+
+  <header class="site-header" id="top">
+    <div class="container nav-shell">
+      <a class="brand" href="#top" aria-label="SmartMess AI home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" role="img">
+            <rect x="2" y="2" width="36" height="36" rx="12" fill="currentColor"/>
+            <path d="M11 25.5V14.5h3.1l5.8 7.1 5.9-7.1H29v11h-3.5v-5.8l-5.6 6.4-5.5-6.4v5.8H11Z" fill="#D4F28A"/>
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <strong>smartmess<span>ai</span></strong>
+          <small>OPERATIONS, IN SYNC</small>
+        </span>
+      </a>
+
+      <nav class="desktop-nav" aria-label="Main navigation">
+        <a href="#platform">Platform</a>
+        <a href="#features">Features</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#student-app">Student app</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="search-trigger" type="button" data-search-open aria-label="Search this website">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.3 4.3"/></svg>
+          <span>Search</span><kbd>⌘ K</kbd>
+        </button>
+        <a class="nav-login" data-manager-link href="https://smartmess-ai-manager.vercel.app/" target="_blank" rel="noopener">Manager login <span aria-hidden="true">↗</span></a>
+        <button class="menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="mobile-navigation" data-menu-toggle>
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+    <div class="mobile-nav" id="mobile-navigation" data-mobile-nav hidden>
+      <a href="#platform">Platform</a>
+      <a href="#features">Features</a>
+      <a href="#how-it-works">How it works</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#student-app">Student app</a>
+      <a data-manager-link href="https://smartmess-ai-manager.vercel.app/" target="_blank" rel="noopener">Manager login ↗</a>
+      <button type="button" data-search-open>Search SmartMess AI</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero section-pad">
+      <div class="hero-grid container">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> THE OPERATING SPACE FOR YOUR MESS</div>
+          <h1>Run your mess.<br><em>Without running</em><br>after everything.</h1>
+          <p class="hero-lede">Meals, payments, residents and daily tasks — brought together in one manager workspace, with a student app that keeps everyone on the same page.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" data-manager-link href="https://smartmess-ai-manager.vercel.app/" target="_blank" rel="noopener">
+              Create a manager account <span aria-hidden="true">↗</span>
+            </a>
+            <a class="button button-quiet" href="#platform">Explore the platform <span aria-hidden="true">↓</span></a>
+          </div>
+          <div class="hero-meta">
+            <span><i class="meta-check" aria-hidden="true">✓</i> One connected workflow</span>
+            <span><i class="meta-check" aria-hidden="true">✓</i> Manager + resident experience</span>
+          </div>
+        </div>
+
+        <div class="hero-art" aria-label="Illustrative preview of the SmartMess AI manager dashboard and student app">
+          <div class="art-orbit art-orbit-one"></div>
+          <div class="art-orbit art-orbit-two"></div>
+          <div class="art-label"><span class="live-dot"></span> PRODUCT PREVIEW <b>01 / 03</b></div>
+
+          <div class="dashboard-window">
+            <div class="dash-topbar">
+              <div class="dash-brand"><span class="dash-brand-icon">M</span><strong>SmartMess <i>AI</i></strong></div>
+              <div class="dash-user"><span class="dash-date">Thursday, 18 Dec</span><span class="avatar">N</span></div>
+            </div>
+            <div class="dash-body">
+              <aside class="dash-sidebar" aria-hidden="true">
+                <span class="dash-side-active"><b>⌂</b></span>
+                <span><b>▦</b></span><span><b>◷</b></span><span><b>৳</b></span><span><b>☷</b></span>
+              </aside>
+              <div class="dash-content">
+                <div class="dash-heading">
+                  <div><small>OVERVIEW</small><strong>Good morning, Manager</strong></div>
+                  <span class="preview-chip">Sample workspace</span>
+                </div>
+                <div class="dash-stats">
+                  <div class="dash-stat"><small>Active residents</small><strong>24</strong><span>Across this mess</span></div>
+                  <div class="dash-stat"><small>Meals planned</small><strong>62</strong><span>Today’s reservations</span></div>
+                  <div class="dash-stat dash-stat-accent"><small>Pending reviews</small><strong>03</strong><span>Needs your attention</span></div>
+                </div>
+                <div class="dash-lower">
+                  <div class="dash-chart-card">
+                    <div class="dash-card-head"><strong>Meal activity</strong><span>This week⌄</span></div>
+                    <div class="chart-legend"><i></i> Planned meals <b>Illustrative data</b></div>
+                    <svg class="mini-chart" viewBox="0 0 440 120" preserveAspectRatio="none" aria-hidden="true">
+                      <defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5EB78C" stop-opacity=".26"/><stop offset="1" stop-color="#5EB78C" stop-opacity="0"/></linearGradient></defs>
+                      <path d="M0 88 C28 78 42 93 70 71 S117 62 144 72 S188 36 218 47 S269 67 293 40 S343 53 367 28 S411 35 440 12 V120 H0Z" fill="url(#chartFill)"/>
+                      <path d="M0 88 C28 78 42 93 70 71 S117 62 144 72 S188 36 218 47 S269 67 293 40 S343 53 367 28 S411 35 440 12" fill="none" stroke="#258965" stroke-width="3" stroke-linecap="round"/>
+                      <path d="M0 108H440M0 68H440M0 28H440" stroke="#E7EEE9" stroke-dasharray="3 5"/>
+                    </svg>
+                    <div class="chart-days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+                  </div>
+                  <div class="dash-tasks">
+                    <div class="dash-card-head"><strong>Quick overview</strong><span>•••</span></div>
+                    <div class="task-line"><i class="task-icon task-green">✓</i><span><b>Meal plan</b><small>Ready for today</small></span><em>Done</em></div>
+                    <div class="task-line"><i class="task-icon task-amber">৳</i><span><b>Rent payments</b><small>2 submitted</small></span><em class="task-wait">Review</em></div>
+                    <div class="task-line"><i class="task-icon task-violet">!</i><span><b>Reported issues</b><small>1 new update</small></span><em>Open</em></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="dash-foot"><span><i></i> Preview uses sample data</span><span>MANAGER WORKSPACE</span></div>
+          </div>
+
+          <div class="phone-window">
+            <div class="phone-island"></div>
+            <div class="phone-screen">
+              <div class="phone-head"><span>9:41</span><span>●●● ▰</span></div>
+              <div class="phone-brand-row"><span class="phone-logo">M</span><b>SmartMess AI</b><span class="phone-bell">♧</span></div>
+              <div class="phone-greeting"><small>YOUR MESS, IN ONE PLACE</small><strong>Hello, Ayesha</strong></div>
+              <div class="phone-mess"><span>ACTIVE MESS</span><b>Green Residence <i>⌄</i></b></div>
+              <div class="phone-card">
+                <div class="phone-card-head"><b>Today’s meal</b><span>Today ↗</span></div>
+                <div class="phone-meal"><span class="meal-emoji">☀</span><span><b>Breakfast</b><small>Paratha, egg & tea</small></span><i class="meal-on">ON</i></div>
+                <div class="phone-meal"><span class="meal-emoji">◒</span><span><b>Lunch</b><small>Rice, dal & vegetables</small></span><i class="meal-on">ON</i></div>
+                <div class="phone-meal"><span class="meal-emoji">☾</span><span><b>Dinner</b><small>Chicken khichuri</small></span><i class="meal-off">OFF</i></div>
+              </div>
+              <div class="phone-balance"><span><small>AVAILABLE MEAL BALANCE</small><b>৳ 1,250.00</b></span><span class="balance-mark">৳</span></div>
+              <div class="phone-tabs"><span class="selected">⌂<small>Home</small></span><span>☷<small>Meals</small></span><span>▤<small>Bills</small></span><span>◉<small>Profile</small></span></div>
+            </div>
+          </div>
+          <div class="floating-note floating-note-top"><span class="float-icon float-mint">↗</span><span><b>One connected system</b><small>Manager to resident</small></span></div>
+          <div class="floating-note floating-note-bottom"><span class="float-icon float-lime">✦</span><span><b>AI-assisted planning</b><small>Make informed decisions</small></span></div>
+        </div>
+      </div>
+      <div class="hero-bottom container">
+        <span>DESIGNED AROUND REAL MESS OPERATIONS</span>
+        <div class="hero-bottom-items"><span>MEALS</span><i></i><span>MONEY</span><i></i><span>PEOPLE</span><i></i><span>OPERATIONS</span></div>
+      </div>
+    </section>
+
+    <section class="intro-strip">
+      <div class="container intro-strip-inner">
+        <p>Less chasing. <strong>More clarity.</strong> Better-run shared living.</p>
+        <span>One workspace for managers. One clear experience for residents.</span>
+      </div>
+    </section>
+
+    <section class="section-pad platform-section" id="platform">
+      <div class="container">
+        <div class="section-heading section-heading-split">
+          <div>
+            <div class="eyebrow"><span class="eyebrow-number">01</span> ONE PLATFORM, TWO EXPERIENCES</div>
+            <h2>Everyone gets the<br><em>right view.</em></h2>
+          </div>
+          <p>SmartMess AI connects the work managers need to control with the information residents need to act. Each side stays focused, while the underlying records stay connected.</p>
+        </div>
+
+        <div class="platform-cards">
+          <article class="platform-card manager-card">
+            <div class="platform-card-top"><span class="tag tag-light">FOR MESS MANAGERS</span><span class="round-arrow">↗</span></div>
+            <h3>A clearer command<br>centre for your mess.</h3>
+            <p>Manage people, meals, money and daily operations from a web workspace built for the way a mess actually runs.</p>
+            <ul class="check-list">
+              <li>Resident records and join requests</li>
+              <li>Meal plans, servings and menu control</li>
+              <li>Rent, shared bills and payment reviews</li>
+              <li>Reports, issues and multiple messes</li>
+            </ul>
+            <div class="manager-mini-ui" aria-hidden="true">
+              <div class="mini-ui-bar"><span></span><span></span><span></span><b>MANAGER PORTAL</b></div>
+              <div class="mini-ui-content">
+                <div class="mini-ui-side"><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="mini-ui-main">
+                  <div class="mini-ui-title"><b>Workspace overview</b><span>Sample view</span></div>
+                  <div class="mini-ui-metrics"><i></i><i></i><i></i></div>
+                  <div class="mini-ui-body"><i></i><i></i></div>
+                </div>
+              </div>
+            </div>
+            <a class="text-link text-link-light" data-manager-link href="https://smartmess-ai-manager.vercel.app/" target="_blank" rel="noopener">Open manager portal <span>↗</span></a>
+          </article>
+
+          <article class="platform-card resident-card">
+            <div class="platform-card-top"><span class="tag tag-dark">FOR RESIDENTS</span><span class="round-arrow round-arrow-dark">↗</span></div>
+            <h3>The mess experience,<br>in your pocket.</h3>
+            <p>A simple mobile companion that helps students stay updated and take part without chasing the manager for every detail.</p>
+            <ul class="check-list check-list-dark">
+              <li>Join a mess with a Mess ID</li>
+              <li>Plan meals and view serving status</li>
+              <li>Check wallet, rent and shared bills</li>
+              <li>Report issues and rate served meals</li>
+            </ul>
+            <div class="resident-mini-ui" aria-hidden="true">
+              <div class="resident-device">
+                <div class="resident-camera"></div>
+                <div class="resident-ui-top"><span>Good morning</span><b>Today’s meal</b></div>
+                <div class="resident-ui-meal"><i>☀</i><span><b>Breakfast</b><small>Selected · ON</small></span><em>ON</em></div>
+                <div class="resident-ui-meal"><i>◒</i><span><b>Lunch</b><small>Served · Rate meal</small></span><em class="resident-rate">RATE</em></div>
+                <div class="resident-ui-balance"><small>MEAL WALLET</small><b>৳ 1,250.00</b></div>
+              </div>
+              <div class="resident-device-caption">STUDENT APP PREVIEW</div>
+            </div>
+            <a class="text-link" href="#student-app">Explore the student app <span>↗</span></a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-pad feature-section" id="features">
+      <div class="container">
+        <div class="section-heading">
+          <div class="eyebrow"><span class="eyebrow-number">02</span> BUILT AROUND THE DAILY ROUTINE</div>
+          <h2>Small tasks, connected.<br><em>Big picture, clearer.</em></h2>
+          <p>Keep recurring operations in one flow, instead of splitting the story between notebooks, messages and separate sheets.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card feature-card-meals">
+            <div class="feature-symbol symbol-green"><svg viewBox="0 0 24 24"><path d="M4 4v7M7 4v7M10 4v7M7 11v9M17 4c-2 2-3 4-3 7v2h5V4M16.5 13v7"/></svg></div>
+            <span class="feature-index">01 / MEAL OPERATIONS</span>
+            <h3>From meal plan<br>to serving record.</h3>
+            <p>Publish menus, collect ON/OFF reservations, confirm servings and keep meal feedback connected to the day.</p>
+            <div class="feature-visual meal-visual" aria-hidden="true">
+              <div class="meal-visual-head"><b>Thursday’s menu</b><span>18 DEC</span></div>
+              <div class="meal-visual-row"><i>☀</i><span><b>Breakfast</b><small>Paratha, egg & tea</small></span><em>ON</em></div>
+              <div class="meal-visual-row"><i>◒</i><span><b>Lunch</b><small>Rice, fish & dal</small></span><em>ON</em></div>
+              <div class="meal-visual-row"><i>☾</i><span><b>Dinner</b><small>Khichuri & salad</small></span><em class="muted-pill">OFF</em></div>
+            </div>
+          </article>
+
+          <article class="feature-card feature-card-finance">
+            <div class="feature-symbol symbol-amber"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/></svg></div>
+            <span class="feature-index">02 / MONEY & RECORDS</span>
+            <h3>Money in view.<br>Less room for doubt.</h3>
+            <p>Bring rent, shared expenses, wallet activity and payment reviews into a record that both sides can follow.</p>
+            <div class="finance-visual" aria-hidden="true"><small>ILLUSTRATIVE MONTHLY SUMMARY</small><div><span>Rent received</span><b>৳ 18,500</b></div><div><span>Shared bills</span><b>৳ 4,260</b></div><div><span>Awaiting review</span><b class="amber-text">02 payments</b></div><i class="finance-line"></i></div>
+          </article>
+
+          <article class="feature-card feature-card-people">
+            <div class="feature-symbol symbol-purple"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1.5A4.5 4.5 0 0 1 7.5 14h3a4.5 4.5 0 0 1 4.5 4.5V20M16 5.5a3 3 0 0 1 0 5.8M18 14.5a4 4 0 0 1 3 3.8V20"/></svg></div>
+            <span class="feature-index">03 / PEOPLE & ACCESS</span>
+            <h3>Know who’s<br>in the mess.</h3>
+            <p>Manage residents, room details, join requests and access to separate mess workspaces.</p>
+            <div class="people-visual" aria-hidden="true"><div class="person-stack"><i>AR</i><i>SN</i><i>MK</i><i>+8</i></div><span><b>Active residents</b><small>Workspace members</small></span><strong>↗</strong></div>
+          </article>
+
+          <article class="feature-card feature-card-work">
+            <div class="feature-symbol symbol-blue"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h5M8 17h3"/></svg></div>
+            <span class="feature-index">04 / DAILY COORDINATION</span>
+            <h3>Keep the small<br>things moving.</h3>
+            <p>Assign cleaning duties, report issues, reply with updates and keep important notices visible.</p>
+            <div class="work-visual" aria-hidden="true"><div><i class="work-check">✓</i><span><b>Kitchen cleaning</b><small>Today · Assigned</small></span><em>ACTIVE</em></div><div><i class="work-alert">!</i><span><b>Water filter issue</b><small>Manager replied</small></span><em>UPDATED</em></div></div>
+          </article>
+
+          <article class="feature-card feature-card-ai">
+            <div class="ai-glow" aria-hidden="true"></div>
+            <div class="feature-symbol symbol-lime"><svg viewBox="0 0 24 24"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg></div>
+            <span class="feature-index">05 / AI-ASSISTED TOOLS</span>
+            <h3>Plan with a little<br>more foresight.</h3>
+            <p>Use meal-demand estimates and receipt scanning as decision support. Managers stay in control of every approval.</p>
+            <div class="ai-visual" aria-hidden="true"><div class="ai-spark">✦</div><div><small>MEAL DEMAND ESTIMATE</small><b>Tomorrow’s lunch</b><strong>~ 28 <i>residents</i></strong><span>Illustrative output · verify before use</span></div></div>
+          </article>
+
+          <article class="feature-card feature-card-multi">
+            <div class="feature-symbol symbol-coral"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></div>
+            <span class="feature-index">06 / MULTI-MESS MANAGEMENT</span>
+            <h3>One manager.<br>Separate workspaces.</h3>
+            <p>Switch between messes while keeping each community’s members, activities and records separate.</p>
+            <div class="multi-visual" aria-hidden="true"><div class="multi-workspace active"><i>G</i><span><b>Green Residence</b><small>Current workspace</small></span><strong>✓</strong></div><div class="multi-workspace"><i>R</i><span><b>River View Mess</b><small>Separate records</small></span><strong>↗</strong></div><div class="multi-workspace"><i>+</i><span><b>Add another mess</b><small>When you’re ready</small></span><strong>+</strong></div></div>
+          </article>
+        </div>
+        <p class="micro-note">Feature visuals are illustrative previews. Product capabilities and plan availability should be confirmed during pilot onboarding.</p>
+      </div>
+    </section>
+
+    <section class="how-section section-pad" id="how-it-works">
+      <div class="container how-shell">
+        <div class="how-intro">
+          <div class="eyebrow eyebrow-light"><span class="eyebrow-number">03</span> A SIMPLE START</div>
+          <h2>Set up once.<br><em>Run smoother,</em><br>every day.</h2>
+          <p>SmartMess AI is designed to become part of the daily routine without making setup feel like another project.</p>
+          <a class="button button-lime" data-manager-link href="https://smartmess-ai-manager.vercel.app/" target="_blank" rel="noopener">Start manager setup <span>↗</span></a>
+        </div>
+        <div class="steps-list">
+          <article class="step-item">
+            <span class="step-number">01</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-1.5A4.5 4.5 0 0 1 9.5 14h5a4.5 4.5 0 0 1 4.5 4.5V20"/></svg></div>
+            <div><h3>Create your manager account</h3><p>Register through the manager portal and set up your workspace.</p></div>
+            <span class="step-check">✓</span>
+          </article>
+          <article class="step-item">
+            <span class="step-number">02</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24"><path d="M4 20V6l8-3 8 3v14M8 20v-5h8v5M8 9h.01M12 9h.01M16 9h.01"/></svg></div>
+            <div><h3>Create your mess</h3><p>Add the mess details, set its capacity and get a unique Mess ID.</p></div>
+            <span class="step-check">✓</span>
+          </article>
+          <article class="step-item">
+            <span class="step-number">03</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM20 8v6M17 11h6"/></svg></div>
+            <div><h3>Invite your residents</h3><p>Share the Mess ID so students can register and request to join.</p></div>
+            <span class="step-check">✓</span>
+          </article>
+          <article class="step-item">
+            <span class="step-number">04</span>
+            <div class="step-icon"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h17M8 15l3-4 3 2 5-7"/></svg></div>
+            <div><h3>Manage the everyday</h3><p>Coordinate meals, money, duties and issues from one connected system.</p></div>
+            <span class="step-check">✓</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="ai-section section-pad">
+      <div class="container ai-shell">
+        <div class="ai-copy">
+          <div class="eyebrow"><span class="eyebrow-number">04</span> INTELLIGENCE, WITH A HUMAN IN CONTROL</div>
+          <h2>Make a better call<br>with <em>better context.</em></h2>
+          <p>SmartMess AI adds practical assistance to routine operations. Forecasts can help managers think ahead about meal demand; receipt scanning can reduce repetitive entry. The manager remains responsible for reviewing and confirming information.</p>
+          <div class="ai-points">
+            <span><i>✦</i> Meal-demand estimates</span>
+            <span><i>✦</i> Receipt text extraction</span>
+            <span><i>✦</i> Manager-reviewed decisions</span>
+          </div>
+        </div>
+        <div class="ai-art" aria-label="Illustrative AI meal forecast card">
+          <div class="ai-art-orbit"></div>
+          <div class="ai-report">
+            <div class="ai-report-top"><span class="ai-report-icon">✦</span><span>SMARTMESS INSIGHTS</span><b>DEMO</b></div>
+            <div class="ai-report-title"><small>MEAL DEMAND ESTIMATE</small><h3>Tomorrow, lunch</h3><p>Based on recent reservation patterns</p></div>
+            <div class="estimate-number">28 <span>residents</span></div>
+            <div class="estimate-range"><span>LOWER</span><b></b><span>UPPER</span></div>
+            <div class="estimate-foot"><span>Decision support only</span><i>Review before planning</i></div>
+          </div>
+          <div class="ai-sticker"><span>✦</span><b>Human-reviewed</b><small>Always in control</small></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pricing-section section-pad" id="pricing">
+      <div class="container">
+        <div class="section-heading pricing-heading">
+          <div class="eyebrow"><span class="eyebrow-number">05</span> SIMPLE, MANAGER-FIRST PRICING</div>
+          <h2>Choose the space<br>you <em>need today.</em></h2>
+          <p>Start with one mess. Add workspaces as your operation grows. Residents use the student app at no separate subscription cost.</p>
+        </div>
+
+        <div class="pricing-controls">
+          <div class="pricing-switch" role="group" aria-label="Billing period">
+            <button type="button" class="period-button active" data-period="monthly" aria-pressed="true">Monthly</button>
+            <button type="button" class="period-button" data-period="yearly" aria-pressed="false">Yearly <span>2 months off</span></button>
+          </div>
+          <span class="pilot-label"><i></i> PROPOSED PILOT PRICING · BDT</span>
+        </div>
+
+        <div class="pricing-grid">
+          <article class="price-card">
+            <div class="price-card-top"><span class="plan-label">ESSENTIAL</span><span class="plan-spark">01</span></div>
+            <h3>Keep one mess<br>in good order.</h3>
+            <p class="plan-description">For independent managers who want the daily essentials in one place.</p>
+            <div class="price-amount"><span class="currency">৳</span><strong data-price data-monthly="199" data-yearly="1,990">199</strong><span class="price-period" data-price-period>/ month</span></div>
+            <div class="price-divider"></div>
+            <span class="included-label">INCLUDES</span>
+            <ul class="plan-features">
+              <li>1 mess workspace</li>
+              <li>Up to 30 active residents</li>
+              <li>Core meal and resident workflows</li>
+              <li>Rent and shared-bill records</li>
+              <li>Student app access</li>
+            </ul>
+            <a class="button button-outline" data-manager-link href="https://smartmess-ai-manager.vercel.app/" target="_blank" rel="noopener">Create manager account <span>↗</span></a>
+          </article>
+
+          <article class="price-card price-card-featured">
+            <div class="popular-ribbon">MOST FLEXIBLE</div>
+            <div class="price-card-top"><span class="plan-label">GROWTH</span><span class="plan-spark">02</span></div>
+            <h3>More messes.<br>One clear view.</h3>
+            <p class="plan-description">For operators managing multiple communities and growing responsibilities.</p>
+            <div class="price-amount"><span class="currency">৳</span><strong data-price data-monthly="499" data-yearly="4,990">499</strong><span class="price-period" data-price-period>/ month</span></div>
+            <div class="price-divider"></div>
+            <span class="included-label">EVERYTHING IN ESSENTIAL, PLUS</span>
+            <ul class="plan-features">
+              <li>Up to 3 mess workspaces</li>
+              <li>Up to 60 active residents per mess</li>
+              <li>Multi-mess switching</li>
+              <li>AI-assisted tools</li>
+              <li>Enhanced reports</li>
+            </ul>
+            <a class="button button-primary" data-manager-link href="https://smartmess-ai-manager.vercel.app/" target="_blank" rel="noopener">Create manager account <span>↗</span></a>
+          </article>
+
+          <article class="price-card">
+            <div class="price-card-top"><span class="plan-label">OPERATOR</span><span class="plan-spark">03</span></div>
+            <h3>Built for a<br>bigger operation.</h3>
+            <p class="plan-description">For operators who oversee several messes and need a consistent process.</p>
+            <div class="price-amount"><span class="currency">৳</span><strong data-price data-monthly="999" data-yearly="9,990">999</strong><span class="price-period" data-price-period>/ month</span></div>
+            <div class="price-divider"></div>
+            <span class="included-label">EVERYTHING IN GROWTH, PLUS</span>
+            <ul class="plan-features">
+              <li>Up to 10 mess workspaces</li>
+              <li>Up to 100 active residents per mess</li>
+              <li>Consolidated operations overview</li>
+              <li>Guided onboarding</li>
+              <li>Priority support during pilot</li>
+            </ul>
+            <a class="button button-outline" data-manager-link href="https://smartmess-ai-manager.vercel.app/" target="_blank" rel="noopener">Create manager account <span>↗</span></a>
+          </article>
+        </div>
+        <div class="pricing-disclaimer">
+          <span class="disclaimer-icon">i</span>
+          <p><strong>These are proposed pilot prices, not live checkout offers.</strong> Subscription checkout, payment verification and automatic plan activation are not connected yet. Pilot managers are onboarded directly after the plan and payment process is confirmed.</p>
+        </div>
+        <p class="pricing-footnote">No separate student subscription. Plan limits and final prices will be confirmed after manager interviews and pilot testing.</p>
+      </div>
+    </section>
+
+    <section class="student-section section-pad" id="student-app">
+      <div class="container student-shell">
+        <div class="student-visual">
+          <div class="student-device student-device-back">
+            <div class="device-notch"></div><div class="device-head"><span>SmartMess AI</span><i>•••</i></div>
+            <div class="device-subtitle">BILLS & EXPENSES</div><div class="device-title">Your shared bills</div>
+            <div class="device-bill"><span>Electricity</span><b>৳ 420.00</b><small>December share</small></div>
+            <div class="device-bill"><span>Gas</span><b>৳ 280.00</b><small>December share</small></div>
+            <div class="device-total"><small>TOTAL THIS MONTH</small><b>৳ 700.00</b></div>
+          </div>
+          <div class="student-device student-device-front">
+            <div class="device-notch"></div><div class="device-head"><span>9:41</span><i>●●● ▰</i></div>
+            <div class="device-subtitle">WELCOME BACK</div><div class="device-title">Your mess, at a glance.</div>
+            <div class="device-balance"><small>MEAL BALANCE</small><b>৳ 1,250.00</b><span>Available</span></div>
+            <div class="device-section-title">Today’s meal <span>View all</span></div>
+            <div class="device-meal"><i>☀</i><span><b>Breakfast</b><small>Served · Rate meal</small></span><em>RATE</em></div>
+            <div class="device-meal"><i>◒</i><span><b>Lunch</b><small>ON · Planned</small></span><em>ON</em></div>
+            <div class="device-nav"><span>⌂</span><span>☷</span><span>▤</span><span>◉</span></div>
+          </div>
+          <div class="student-visual-note"><span>FREE FOR INVITED RESIDENTS</span><b>One app. Everyday clarity.</b></div>
+        </div>
+
+        <div class="student-copy">
+          <div class="eyebrow"><span class="eyebrow-number">06</span> THE STUDENT EXPERIENCE</div>
+          <h2>Keep up with<br>your mess, <em>wherever<br>you are.</em></h2>
+          <p>The student app gives residents a simple way to take part in the mess. Check meals, follow payments, see duties and stay updated — without needing a separate paid plan.</p>
+          <div class="student-benefits">
+            <div><i>✓</i><span><b>Join with your Mess ID</b><small>Connect to the right community.</small></span></div>
+            <div><i>✓</i><span><b>See meals and balances</b><small>Stay informed about daily plans and records.</small></span></div>
+            <div><i>✓</i><span><b>Share feedback and issues</b><small>Send feedback through the app.</small></span></div>
+          </div>
+          <div class="download-panel" id="download-panel">
+            <div class="download-panel-head"><span class="download-icon">↓</span><span><b>SmartMess AI for Android</b><small id="app-version">Public APK distribution is being prepared</small></span></div>
+            <a class="button button-primary download-button" id="download-apk" href="#" hidden>Download latest APK <span>↓</span></a>
+            <div class="download-unavailable" id="download-unavailable">
+              <b>Official public download link not published yet.</b>
+              <p>For pilot access, request the current installer from your mess manager. The public download button will appear here once verified APK hosting is enabled.</p>
+            </div>
+          </div>
+          <p class="download-safety">Install only the official SmartMess AI release. Check the version and release notes before updating.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="faq-section section-pad" id="faq">
+      <div class="container faq-shell">
+        <div class="faq-intro">
+          <div class="eyebrow"><span class="eyebrow-number">07</span> GOOD TO KNOW</div>
+          <h2>Questions before<br>you <em>get started.</em></h2>
+          <p>Find the basics about the manager portal, student app, plans and pilot onboarding.</p>
+          <button class="text-link faq-search" type="button" data-search-open>Search all topics <span>⌕</span></button>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Who is SmartMess AI designed for?<span></span></summary>
+            <p>It is designed for independent mess managers, small hostel operators and people coordinating shared accommodation. The first launch focus is owner-managed messes and small operators.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Who pays for SmartMess AI?<span></span></summary>
+            <p>The manager or operator is the customer and pays for the manager subscription. Residents invited to that mess use the student app without a separate subscription.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Can one manager manage multiple messes?<span></span></summary>
+            <p>Yes. SmartMess AI supports separate mess workspaces for a manager, with the selected workspace controlling which mess records are shown.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Can the public search for private messes?<span></span></summary>
+            <p>No public directory of residents or private mess records is exposed by default. Residents join through the Mess ID shared by their manager. Any future public listing would require explicit manager opt-in.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Is AI making financial decisions automatically?<span></span></summary>
+            <p>No. Meal-demand estimates and receipt scanning are assistance features. Managers remain responsible for reviewing information and approving financial or operational actions.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Can I purchase a subscription directly online?<span></span></summary>
+            <p>Not yet. The displayed prices are proposed pilot packages. Online checkout, automatic payment verification and subscription activation will be enabled only after those workflows are implemented and tested.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How do students download the latest app?<span></span></summary>
+            <p>The public APK hosting link is still being prepared. During the pilot, students should request the current official installer from their mess manager. The website will show the verified download and release information once it is published.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="closing-section">
+      <div class="container closing-shell">
+        <div class="closing-symbol" aria-hidden="true"><span>M</span><i>✦</i></div>
+        <div class="closing-copy">
+          <div class="eyebrow eyebrow-light">READY WHEN YOU ARE</div>
+          <h2>Bring your mess<br><em>into better sync.</em></h2>
+          <p>Start with a manager account and explore the workflow with your residents.</p>
+        </div>
+        <div class="closing-action">
+          <a class="button button-lime" data-manager-link href="https://smartmess-ai-manager.vercel.app/" target="_blank" rel="noopener">Open manager portal <span>↗</span></a>
+          <a href="#student-app" class="closing-secondary">I’m a student <span>↗</span></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-main">
+      <a class="brand brand-footer" href="#top" aria-label="SmartMess AI home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="12" fill="currentColor"/><path d="M11 25.5V14.5h3.1l5.8 7.1 5.9-7.1H29v11h-3.5v-5.8l-5.6 6.4-5.5-6.4v5.8H11Z" fill="#D4F28A"/></svg></span>
+        <span class="brand-copy"><strong>smartmess<span>ai</span></strong><small>OPERATIONS, IN SYNC</small></span>
+      </a>
+      <p>One connected way to manage shared living.</p>
+      <div class="footer-links">
+        <a href="#platform">Platform</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#student-app">Student app</a><a href="#faq">FAQ</a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>© <span id="year">2026</span> SmartMess AI. All rights reserved.</span>
+      <span>Built for clearer shared-living operations.</span>
+    </div>
+  </footer>
+
+  <dialog class="search-dialog" id="site-search" aria-labelledby="search-title">
+    <div class="search-dialog-head">
+      <div><span class="eyebrow">SMARTMESS AI SEARCH</span><h2 id="search-title">What are you looking for?</h2></div>
+      <button class="search-close" type="button" data-search-close aria-label="Close search">×</button>
+    </div>
+    <label class="search-input-wrap">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.3 4.3"/></svg>
+      <input type="search" id="site-search-input" placeholder="Search features, plans, app, payments..." autocomplete="off">
+      <kbd>ESC</kbd>
+    </label>
+    <div class="search-results" id="search-results" aria-live="polite">
+      <span class="search-hint">POPULAR TOPICS</span>
+      <a href="#features" data-search-close><span>Features and capabilities</span><i>↗</i></a>
+      <a href="#pricing" data-search-close><span>Plans and pricing</span><i>↗</i></a>
+      <a href="#student-app" data-search-close><span>Student app download</span><i>↗</i></a>
+      <a href="#how-it-works" data-search-close><span>How to get started</span><i>↗</i></a>
+    </div>
+    <div class="search-dialog-foot"><span>Search across public SmartMess AI information</span><span>↑ ↓ to explore</span></div>
+  </dialog>
+</body>
+</html>
