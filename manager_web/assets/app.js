@@ -2533,7 +2533,7 @@ function mealRatingCards(date, dateRatings) {
 
     return `
         <div class="meal-rating-cards">
-            ${{mealTypes.map(([mealType, label]) => {
+            ${mealTypes.map(([mealType, label]) => {
                 const items = dateRatings.filter(item =>
                     String(item.meal_type || '').toLowerCase() === mealType
                 );
@@ -2569,18 +2569,18 @@ function mealRatingCards(date, dateRatings) {
                 return `
                     <section class="meal-rating-card">
                         <div class="meal-rating-card-heading">
-                            <h3>${{label}</h3>
-                            <span class="pill">${{items.length} ${{items.length === 1 ? 'rating' : 'ratings'}</span>
+                            <h3>${label}</h3>
+                            <span class="pill">${items.length} ${items.length === 1 ? 'rating' : 'ratings'}</span>
                         </div>
-                        <div class="meal-rating-average">${{average}${{scores.length ? '<small> / 5</small>' : ''}</div>
-                        <p class="meal-rating-caption">${{scores.length ? 'Average student rating' : 'No ratings submitted'}</p>
-                        ${{scores.length ? '<div class="meal-rating-stars" aria-label="Average ' + average + ' out of 5">' + '★'.repeat(roundedAverage) + '<span>' + '☆'.repeat(5 - roundedAverage) + '</span></div>' : ''}
+                        <div class="meal-rating-average">${average}${scores.length ? '<small> / 5</small>' : ''}</div>
+                        <p class="meal-rating-caption">${scores.length ? 'Average student rating' : 'No ratings submitted'}</p>
+                        ${scores.length ? '<div class="meal-rating-stars" aria-label="Average ' + average + ' out of 5">' + '★'.repeat(roundedAverage) + '<span>' + '☆'.repeat(5 - roundedAverage) + '</span></div>' : ''}
                         <div class="meal-rating-comments-action">
-                            ${{comments.length
+                            ${comments.length
                                 ? '<button type="button" class="btn outline small" data-action="toggle-meal-rating-comments-' + date + '-' + mealType + '" aria-expanded="' + (commentsExpanded ? 'true' : 'false') + '">' + (commentsExpanded ? 'Hide comments' : 'Show comments (' + comments.length + ')') + '</button>'
                                 : '<span class="subtle">No written comments</span>'}
                         </div>
-                        ${{commentsHtml}
+                        ${commentsHtml}
                     </section>
                 `;
             }).join('')}
@@ -2627,16 +2627,16 @@ function mealFeedbackSection() {
                     <button
                         type="button"
                         class="meal-rating-date-toggle"
-                        data-action="toggle-meal-rating-date-${{date}"
-                        aria-expanded="${{expanded ? 'true' : 'false'}"
+                        data-action="toggle-meal-rating-date-${date}"
+                        aria-expanded="${expanded ? 'true' : 'false'}"
                     >
                         <span class="meal-rating-date-label">
-                            <strong>${{formatMealRatingDate(date, true)}</strong>
-                            <small>${{items.length} ${{items.length === 1 ? 'rating' : 'ratings'}</small>
+                            <strong>${formatMealRatingDate(date, true)}</strong>
+                            <small>${items.length} ${items.length === 1 ? 'rating' : 'ratings'}</small>
                         </span>
-                        <span class="meal-rating-date-action">${{expanded ? 'Hide ratings ▲' : 'View ratings ▼'}</span>
+                        <span class="meal-rating-date-action">${expanded ? 'Hide ratings ▲' : 'View ratings ▼'}</span>
                     </button>
-                    ${{expanded ? '<div class="meal-rating-date-content">' + mealRatingCards(date, items) + '</div>' : ''}
+                    ${expanded ? '<div class="meal-rating-date-content">' + mealRatingCards(date, items) + '</div>' : ''}
                 </section>
             `;
         }).join('')
@@ -2649,24 +2649,24 @@ function mealFeedbackSection() {
                     <h2>Student Meal Feedback & Reviews</h2>
                     <p class="subtle">Average ratings for each meal, with student comments available when expanded.</p>
                 </div>
-                <span class="pill">${{totalRatings} ratings · Last 30 days</span>
+                <span class="pill">${totalRatings} ratings · Last 30 days</span>
             </div>
 
             <section class="meal-rating-today">
                 <div class="meal-rating-section-title">
                     <h3>Today's ratings</h3>
-                    <span class="subtle">${{formatMealRatingDate(today, true)}</span>
+                    <span class="subtle">${formatMealRatingDate(today, true)}</span>
                 </div>
-                ${{mealRatingCards(today, todayRatings)}
+                ${mealRatingCards(today, todayRatings)}
             </section>
 
             <section class="meal-rating-history">
                 <div class="meal-rating-section-title">
                     <h3>Previous dates</h3>
-                    <span class="subtle">${{previousDates.length} ${{previousDates.length === 1 ? 'date' : 'dates'}</span>
+                    <span class="subtle">${previousDates.length} ${previousDates.length === 1 ? 'date' : 'dates'}</span>
                 </div>
                 <div class="meal-rating-date-list">
-                    ${{previousDateSections}
+                    ${previousDateSections}
                 </div>
             </section>
         </section>
