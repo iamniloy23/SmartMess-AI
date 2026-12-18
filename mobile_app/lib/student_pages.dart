@@ -48,80 +48,83 @@ Future<bool> _showMealRatingDialog(
               ? 'Rate $mealLabel'
               : 'Update $mealLabel rating',
         ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                dateLabel,
-                style: const TextStyle(
-                  color: smMuted,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'How was this meal?',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: List.generate(
-                  5,
-                  (index) {
-                    final value = index + 1;
-                    return Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: selectedRating == value
-                                ? smGreen
-                                : Colors.white,
-                            foregroundColor: selectedRating == value
-                                ? Colors.white
-                                : smInk,
-                            padding: EdgeInsets.zero,
-                          ),
-                          onPressed: submittingRating
-                              ? null
-                              : () {
-                                  setDialogState(() {
-                                    selectedRating = value;
-                                    dialogError = '';
-                                  });
-                                },
-                          child: Text('$value'),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                '1 = Very Bad     5 = Excellent',
-                style: TextStyle(color: smMuted, fontSize: 12),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: commentController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Comment (optional)',
-                  hintText: 'Share your feedback about this meal...',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (dialogError.isNotEmpty) ...[
-                const SizedBox(height: 12),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  dialogError,
-                  style: const TextStyle(color: Colors.red),
+                  dateLabel,
+                  style: const TextStyle(
+                    color: smMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
+                const SizedBox(height: 16),
+                const Text(
+                  'How was this meal?',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: List.generate(
+                    5,
+                    (index) {
+                      final value = index + 1;
+                      return Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: selectedRating == value
+                                  ? smGreen
+                                  : Colors.white,
+                              foregroundColor: selectedRating == value
+                                  ? Colors.white
+                                  : smInk,
+                              padding: EdgeInsets.zero,
+                            ),
+                            onPressed: submittingRating
+                                ? null
+                                : () {
+                                    setDialogState(() {
+                                      selectedRating = value;
+                                      dialogError = '';
+                                    });
+                                  },
+                            child: Text('$value'),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '1 = Very Bad     5 = Excellent',
+                  style: TextStyle(color: smMuted, fontSize: 12),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: commentController,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Comment (optional)',
+                    hintText: 'Share your feedback about this meal...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (dialogError.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    dialogError,
+                    style: const TextStyle(color: Colors.red),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         actions: [
@@ -768,7 +771,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
                   "Today's meals",
@@ -795,59 +798,68 @@ class _StudentHomePageState extends State<StudentHomePage> {
                       final label = mealType[0].toUpperCase() +
                           mealType.substring(1);
 
-                      return Card(
-                        margin: EdgeInsets.zero,
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      label,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _todayMenuItem(mealType),
-                                      style: const TextStyle(
-                                        color: smMuted,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      !isOn
-                                          ? 'OFF · Not reserved'
-                                          : wasServed
-                                              ? rating == null
-                                                  ? 'Served · Rating not submitted'
-                                                  : 'Served · Your rating: $rating/5'
-                                              : 'ON · Waiting for serving confirmation',
-                                      style: const TextStyle(
-                                        color: smMuted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              if (wasServed)
-                                OutlinedButton(
-                                  onPressed: () => Navigator.of(sheetContext)
-                                      .pop(mealType),
-                                  child: Text(
-                                    rating == null ? 'Rate' : 'Edit rating',
+                      return SizedBox(
+                        width: double.infinity,
+                        child: Card(
+                          margin: EdgeInsets.zero,
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  label,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
                                   ),
-                                )
-                              else
-                                const StatusPill('Not served', color: Color(0xFFE8EFEC)),
-                            ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _todayMenuItem(mealType),
+                                  softWrap: true,
+                                  style: const TextStyle(
+                                    color: smMuted,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  !isOn
+                                      ? 'OFF · Not reserved'
+                                      : wasServed
+                                          ? rating == null
+                                              ? 'Served · Rating not submitted'
+                                              : 'Served · Your rating: $rating/5'
+                                          : 'ON · Waiting for serving confirmation',
+                                  softWrap: true,
+                                  style: const TextStyle(
+                                    color: smMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                if (wasServed)
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: OutlinedButton(
+                                      onPressed: () => Navigator.of(sheetContext)
+                                          .pop(mealType),
+                                      child: Text(
+                                        rating == null ? 'Rate' : 'Edit rating',
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  const Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: StatusPill(
+                                      'Not served',
+                                      color: Color(0xFFE8EFEC),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       );
