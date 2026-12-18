@@ -60,8 +60,12 @@
     request,
     setToken(value) {
       token = value || null;
-      if (token) localStorage.setItem('smartmess_api_token', token);
-      else localStorage.removeItem('smartmess_api_token');
+      if (token) {
+        localStorage.setItem('smartmess_api_token', token);
+      } else {
+        localStorage.removeItem('smartmess_api_token');
+        localStorage.removeItem('smartmess_selected_mess_id');
+      }
     },
     setBaseUrl(value) {
       localStorage.setItem('smartmess_api_base', value.replace(/\/$/, ''));
