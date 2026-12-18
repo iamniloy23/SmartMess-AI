@@ -49,6 +49,20 @@ function getBangladeshMonthString(date = new Date()) {
     return `${year}-${month}`;
 }
 
+function getBangladeshDateString(date = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Dhaka',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).formatToParts(date);
+    const year = parts.find(part => part.type === 'year')?.value || '';
+    const month = parts.find(part => part.type === 'month')?.value || '';
+    const day = parts.find(part => part.type === 'day')?.value || '';
+
+    return `${year}-${month}-${day}`;
+}
+
 // API timestamps without an offset are UTC (the backend database session is UTC).
 // Parsing them explicitly avoids treating UTC clock values as Bangladesh local time.
 function parseApiTimestamp(value) {
@@ -81,6 +95,8 @@ let mealServingRoster = [];
 let mealServingConfirmation = null;
 let staffMembers = [];
 let mealRatings = [];
+let expandedMealRatingDates = new Set();
+let expandedMealRatingComments = new Set();
 let actualMealRecords = [];
 let gateRecords = [];
 let gateAuditLogs = [];
@@ -2492,72 +2508,167 @@ function issues() {
     );
 }
 
-function mealFeedbackSection() {
-    const ratings = Array.isArray(mealRatings) ? mealRatings : [];
+function formatMealRatingDate(dateValue, includeWeekday = false) {
+    const match = String(dateValue || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return 'Unknown date';
 
-    const averageRating = ratings.length
-        ? (
-            ratings.reduce(
-                (sum, item) => sum + Number(item.rating || 0),
-                0
-            ) / ratings.length
-        ).toFixed(1)
-        : '—';
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    const options = {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC'
+    };
+    if (includeWeekday) options.weekday = 'long';
 
-    const ratingRows = renderLimitedTableRows(
-        ratings,
-        'student-meal-feedback',
-        item => {
-            const score = Math.max(1, Math.min(5, Number(item.rating) || 0));
-            const mealName = String(item.meal_type || '');
-            return `
-                <tr>
-                    <td>${esc(String(item.meal_date || '').slice(0, 10))}</td>
-                    <td>${esc(mealName.charAt(0).toUpperCase() + mealName.slice(1))}</td>
-                    <td>${esc(item.student_name || 'Student')}</td>
-                    <td><strong>${score}/5</strong> <span style="color:#d99b20">${'★'.repeat(score)}</span></td>
-                    <td>${esc(item.comment || 'No comment')}</td>
-                </tr>
-            `;
-        },
-        5,
-        '<tr><td colspan="5" style="text-align:center">No student ratings submitted yet.</td></tr>'
-    );
+    return new Intl.DateTimeFormat('en-GB', options).format(date);
+}
+
+function mealRatingCards(date, dateRatings) {
+    const mealTypes = [
+        ['breakfast', 'Breakfast'],
+        ['lunch', 'Lunch'],
+        ['dinner', 'Dinner']
+    ];
 
     return `
-        <section class="card" style="margin-top:14px">
-            <h2>Student Meal Feedback & Reviews</h2>
-            <p class="subtle">
-                Meal ratings and comments submitted by students in your mess.
-            </p>
+        <div class="meal-rating-cards">
+            ${{mealTypes.map(([mealType, label]) => {
+                const items = dateRatings.filter(item =>
+                    String(item.meal_type || '').toLowerCase() === mealType
+                );
+                const scores = items
+                    .map(item => Number(item.rating))
+                    .filter(score => Number.isFinite(score) && score >= 1 && score <= 5);
+                const average = scores.length
+                    ? (scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(1)
+                    : '—';
+                const comments = items.filter(item => String(item.comment || '').trim());
+                const commentKey = date + ':' + mealType;
+                const commentsExpanded = expandedMealRatingComments.has(commentKey);
+                const commentsHtml = commentsExpanded
+                    ? (comments.length
+                        ? '<div class="meal-rating-comments">' +
+                            comments.map(item =>
+                                '<article class="meal-rating-comment">' +
+                                    '<div class="meal-rating-comment-meta">' +
+                                        '<strong>' + esc(item.student_name || 'Student') + '</strong>' +
+                                        '<span>' + (Number(item.rating) || 0) + '/5</span>' +
+                                    '</div>' +
+                                    '<p>' + esc(String(item.comment || '').trim()) + '</p>' +
+                                '</article>'
+                            ).join('') +
+                          '</div>'
+                        : '<p class="subtle meal-rating-no-comments">No written comments were submitted for this meal.</p>')
+                    : '';
 
-            <div class="grid two" style="margin-top:14px">
+                const roundedAverage = scores.length
+                    ? Math.max(0, Math.min(5, Math.round(Number(average))))
+                    : 0;
+
+                return `
+                    <section class="meal-rating-card">
+                        <div class="meal-rating-card-heading">
+                            <h3>${{label}</h3>
+                            <span class="pill">${{items.length} ${{items.length === 1 ? 'rating' : 'ratings'}</span>
+                        </div>
+                        <div class="meal-rating-average">${{average}${{scores.length ? '<small> / 5</small>' : ''}</div>
+                        <p class="meal-rating-caption">${{scores.length ? 'Average student rating' : 'No ratings submitted'}</p>
+                        ${{scores.length ? '<div class="meal-rating-stars" aria-label="Average ' + average + ' out of 5">' + '★'.repeat(roundedAverage) + '<span>' + '☆'.repeat(5 - roundedAverage) + '</span></div>' : ''}
+                        <div class="meal-rating-comments-action">
+                            ${{comments.length
+                                ? '<button type="button" class="btn outline small" data-action="toggle-meal-rating-comments-' + date + '-' + mealType + '" aria-expanded="' + (commentsExpanded ? 'true' : 'false') + '">' + (commentsExpanded ? 'Hide comments' : 'Show comments (' + comments.length + ')') + '</button>'
+                                : '<span class="subtle">No written comments</span>'}
+                        </div>
+                        ${{commentsHtml}
+                    </section>
+                `;
+            }).join('')}
+        </div>
+    `;
+}
+
+function mealFeedbackSection() {
+    const today = getBangladeshDateString();
+    const firstDate = new Date(today + 'T00:00:00Z');
+    firstDate.setUTCDate(firstDate.getUTCDate() - 29);
+    const earliestDate = firstDate.toISOString().slice(0, 10);
+
+    const groupedRatings = new Map();
+    (Array.isArray(mealRatings) ? mealRatings : []).forEach(item => {
+        const date = String(item.meal_date || '').slice(0, 10);
+        const mealType = String(item.meal_type || '').toLowerCase();
+        if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+            date < earliestDate ||
+            date > today ||
+            !['breakfast', 'lunch', 'dinner'].includes(mealType)
+        ) {
+            return;
+        }
+
+        if (!groupedRatings.has(date)) groupedRatings.set(date, []);
+        groupedRatings.get(date).push(item);
+    });
+
+    const todayRatings = groupedRatings.get(today) || [];
+    const previousDates = [...groupedRatings.keys()]
+        .filter(date => date < today)
+        .sort((a, b) => b.localeCompare(a));
+    const totalRatings = [...groupedRatings.values()]
+        .reduce((sum, items) => sum + items.length, 0);
+
+    const previousDateSections = previousDates.length
+        ? previousDates.map(date => {
+            const items = groupedRatings.get(date) || [];
+            const expanded = expandedMealRatingDates.has(date);
+            return `
+                <section class="meal-rating-date-entry">
+                    <button
+                        type="button"
+                        class="meal-rating-date-toggle"
+                        data-action="toggle-meal-rating-date-${{date}"
+                        aria-expanded="${{expanded ? 'true' : 'false'}"
+                    >
+                        <span class="meal-rating-date-label">
+                            <strong>${{formatMealRatingDate(date, true)}</strong>
+                            <small>${{items.length} ${{items.length === 1 ? 'rating' : 'ratings'}</small>
+                        </span>
+                        <span class="meal-rating-date-action">${{expanded ? 'Hide ratings ▲' : 'View ratings ▼'}</span>
+                    </button>
+                    ${{expanded ? '<div class="meal-rating-date-content">' + mealRatingCards(date, items) + '</div>' : ''}
+                </section>
+            `;
+        }).join('')
+        : '<p class="subtle">No previous meal ratings in the last 30 days.</p>';
+
+    return `
+        <section class="card meal-feedback-section" style="margin-top:14px">
+            <div class="meal-feedback-heading">
                 <div>
-                    <div class="stat-label">Total ratings</div>
-                    <div class="stat-value">${ratings.length}</div>
+                    <h2>Student Meal Feedback & Reviews</h2>
+                    <p class="subtle">Average ratings for each meal, with student comments available when expanded.</p>
                 </div>
-                <div>
-                    <div class="stat-label">Average rating</div>
-                    <div class="stat-value">
-                        ${averageRating}${ratings.length ? ' / 5' : ''}
-                    </div>
-                </div>
+                <span class="pill">${{totalRatings} ratings · Last 30 days</span>
             </div>
 
-            <div class="table-wrap" style="margin-top:18px">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Meal date</th>
-                            <th>Meal type</th>
-                            <th>Student</th>
-                            <th>Rating</th>
-                            <th>Comment / Review</th>
-                        </tr>
-                    </thead>
-                    <tbody>${ratingRows}</tbody>
-                </table>
-            </div>
+            <section class="meal-rating-today">
+                <div class="meal-rating-section-title">
+                    <h3>Today's ratings</h3>
+                    <span class="subtle">${{formatMealRatingDate(today, true)}</span>
+                </div>
+                ${{mealRatingCards(today, todayRatings)}
+            </section>
+
+            <section class="meal-rating-history">
+                <div class="meal-rating-section-title">
+                    <h3>Previous dates</h3>
+                    <span class="subtle">${{previousDates.length} ${{previousDates.length === 1 ? 'date' : 'dates'}</span>
+                </div>
+                <div class="meal-rating-date-list">
+                    ${{previousDateSections}
+                </div>
+            </section>
         </section>
     `;
 }
@@ -3317,6 +3428,8 @@ function clearManagerMessData() {
     mealServingConfirmation = null;
     staffMembers = [];
     mealRatings = [];
+    expandedMealRatingDates.clear();
+    expandedMealRatingComments.clear();
     actualMealRecords = [];
     gateRecords = [];
     gateAuditLogs = [];
@@ -3559,6 +3672,22 @@ if (seeMoreAction) {
     const listKey = seeMoreAction[1];
     if (expandedDataLists.has(listKey)) expandedDataLists.delete(listKey);
     else expandedDataLists.add(listKey);
+    render();
+    return;
+}
+const mealRatingDateAction = action.match(/^toggle-meal-rating-date-(\d{4}-\d{2}-\d{2})$/);
+if (mealRatingDateAction) {
+    const date = mealRatingDateAction[1];
+    if (expandedMealRatingDates.has(date)) expandedMealRatingDates.delete(date);
+    else expandedMealRatingDates.add(date);
+    render();
+    return;
+}
+const mealRatingCommentsAction = action.match(/^toggle-meal-rating-comments-(\d{4}-\d{2}-\d{2})-(breakfast|lunch|dinner)$/);
+if (mealRatingCommentsAction) {
+    const key = mealRatingCommentsAction[1] + ':' + mealRatingCommentsAction[2];
+    if (expandedMealRatingComments.has(key)) expandedMealRatingComments.delete(key);
+    else expandedMealRatingComments.add(key);
     render();
     return;
 }
