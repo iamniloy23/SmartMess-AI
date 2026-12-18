@@ -126,3 +126,177 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Manager meal ratings: daily averages and expandable history/comments. */
+.meal-feedback-heading,
+.meal-rating-section-title,
+.meal-rating-card-heading,
+.meal-rating-comment-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.meal-feedback-heading {
+  flex-wrap: wrap;
+}
+.meal-feedback-heading h2,
+.meal-rating-section-title h3,
+.meal-rating-card-heading h3 {
+  margin: 0;
+}
+.meal-feedback-heading p {
+  margin: 5px 0 0;
+  font-size: 13px;
+}
+.meal-rating-today {
+  margin-top: 18px;
+}
+.meal-rating-section-title {
+  margin-bottom: 10px;
+}
+.meal-rating-section-title h3 {
+  font-size: 15px;
+}
+.meal-rating-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.meal-rating-card {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #f9fbfa;
+}
+.meal-rating-card-heading {
+  align-items: flex-start;
+}
+.meal-rating-card-heading h3 {
+  font-size: 15px;
+}
+.meal-rating-card-heading .pill {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.meal-rating-average {
+  margin-top: 13px;
+  font-size: 31px;
+  line-height: 1.1;
+  font-weight: 800;
+}
+.meal-rating-average small {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.meal-rating-caption {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.meal-rating-stars {
+  margin-top: 5px;
+  color: #d99b20;
+  letter-spacing: 1px;
+}
+.meal-rating-stars span {
+  color: #d7dfda;
+}
+.meal-rating-comments-action {
+  margin-top: 13px;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+}
+.meal-rating-comments-action .subtle {
+  font-size: 12px;
+}
+.meal-rating-comments {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.meal-rating-comment {
+  padding: 10px 0;
+  border-bottom: 1px solid #e9efec;
+}
+.meal-rating-comment:last-child {
+  border-bottom: 0;
+}
+.meal-rating-comment-meta {
+  font-size: 12px;
+}
+.meal-rating-comment-meta span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.meal-rating-comment p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.meal-rating-no-comments {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+.meal-rating-history {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.meal-rating-date-list {
+  display: grid;
+  gap: 8px;
+}
+.meal-rating-date-entry {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+.meal-rating-date-toggle {
+  width: 100%;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+.meal-rating-date-toggle:hover {
+  background: #f8fbf9;
+}
+.meal-rating-date-label {
+  display: grid;
+  gap: 2px;
+}
+.meal-rating-date-label strong {
+  font-size: 13px;
+}
+.meal-rating-date-label small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.meal-rating-date-action {
+  color: var(--green2);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.meal-rating-date-content {
+  padding: 0 12px 12px;
+}
+@media (max-width: 760px) {
+  .meal-rating-cards {
+    grid-template-columns: 1fr;
+  }
+  .meal-rating-date-toggle {
+    align-items: flex-start;
+  }
+}
