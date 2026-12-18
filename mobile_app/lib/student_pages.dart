@@ -48,8 +48,10 @@ Future<bool> _showMealRatingDialog(
               ? 'Rate $mealLabel'
               : 'Update $mealLabel rating',
         ),
-        content: SingleChildScrollView(
-          child: Column(
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -122,6 +124,7 @@ Future<bool> _showMealRatingDialog(
                 ),
               ],
             ],
+            ),
           ),
         ),
         actions: [
@@ -768,7 +771,7 @@ class _StudentHomePageState extends State<StudentHomePage> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
                   "Today's meals",
@@ -795,59 +798,68 @@ class _StudentHomePageState extends State<StudentHomePage> {
                       final label = mealType[0].toUpperCase() +
                           mealType.substring(1);
 
-                      return Card(
-                        margin: EdgeInsets.zero,
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      label,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _todayMenuItem(mealType),
-                                      style: const TextStyle(
-                                        color: smMuted,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      !isOn
-                                          ? 'OFF · Not reserved'
-                                          : wasServed
-                                              ? rating == null
-                                                  ? 'Served · Rating not submitted'
-                                                  : 'Served · Your rating: $rating/5'
-                                              : 'ON · Waiting for serving confirmation',
-                                      style: const TextStyle(
-                                        color: smMuted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              if (wasServed)
-                                OutlinedButton(
-                                  onPressed: () => Navigator.of(sheetContext)
-                                      .pop(mealType),
-                                  child: Text(
-                                    rating == null ? 'Rate' : 'Edit rating',
+                      return SizedBox(
+                        width: double.infinity,
+                        child: Card(
+                          margin: EdgeInsets.zero,
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  label,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
                                   ),
-                                )
-                              else
-                                const StatusPill('Not served', color: Color(0xFFE8EFEC)),
-                            ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _todayMenuItem(mealType),
+                                  softWrap: true,
+                                  style: const TextStyle(
+                                    color: smMuted,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  !isOn
+                                      ? 'OFF · Not reserved'
+                                      : wasServed
+                                          ? rating == null
+                                              ? 'Served · Rating not submitted'
+                                              : 'Served · Your rating: $rating/5'
+                                          : 'ON · Waiting for serving confirmation',
+                                  softWrap: true,
+                                  style: const TextStyle(
+                                    color: smMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                if (wasServed)
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: OutlinedButton(
+                                      onPressed: () => Navigator.of(sheetContext)
+                                          .pop(mealType),
+                                      child: Text(
+                                        rating == null ? 'Rate' : 'Edit rating',
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  const Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: StatusPill(
+                                      'Not served',
+                                      color: Color(0xFFE8EFEC),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       );
