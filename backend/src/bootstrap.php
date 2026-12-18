@@ -79,16 +79,91 @@ function active_membership(int $userId, ?int $messId = null): ?array {
     return $stmt->fetch() ?: null;
 }
 
+/**
+ * Resolve a manager's active mess. The browser supplies X-Mess-Id, but the
+ * value is never trusted until ownership is checked against the authenticated
+ * manager. Legacy single-mess accounts remain compatible without a header.
+ */
 function manager_mess(int $managerId, ?int $messId = null): array {
-    $sql = 'SELECT * FROM messes WHERE manager_id=?'; $params = [$managerId];
-    if ($messId !== null) { $sql .= ' AND id=?'; $params[] = $messId; }
-    $sql .= ' ORDER BY id DESC LIMIT 1';
-    $stmt = db()->prepare($sql); $stmt->execute($params); $mess = $stmt->fetch();
-    if (!$mess) json_response(['error' => 'Mess not found for this manager'], 404);
+    $headerValue = trim((string)($_SERVER['HTTP_X_MESS_ID'] ?? ''));
+    $headerMessId = null;
+    if ($headerValue !== '') {
+        if (!ctype_digit($headerValue) || (int)$headerValue < 1) {
+            json_response(['error' => 'Invalid active mess selection.'], 400);
+        }
+        $headerMessId = (int)$headerValue;
+    }
+
+    $countStmt = db()->prepare('SELECT COUNT(*) FROM messes WHERE manager_id = ?');
+    $countStmt->execute([$managerId]);
+    $ownedMessCount = (int)$countStmt->fetchColumn();
+
+    if ($messId !== null) {
+        if ($headerMessId !== null && $headerMessId !== $messId) {
+            json_response(['error' => 'The requested mess does not match the active mess selection.'], 403);
+        }
+        if ($headerMessId === null && $ownedMessCount > 1) {
+            json_response(['error' => 'Select an active mess before accessing mess data.'], 409);
+        }
+        $resolvedMessId = $messId;
+    } elseif ($headerMessId !== null) {
+        $resolvedMessId = $headerMessId;
+    } elseif ($ownedMessCount === 1) {
+        $stmt = db()->prepare('SELECT id FROM messes WHERE manager_id = ? ORDER BY id DESC LIMIT 1');
+        $stmt->execute([$managerId]);
+        $resolvedMessId = (int)$stmt->fetchColumn();
+    } elseif ($ownedMessCount > 1) {
+        json_response(['error' => 'Select an active mess before accessing mess data.'], 409);
+    } else {
+        json_response(['error' => 'Mess not found for this manager'], 404);
+    }
+
+    $stmt = db()->prepare('SELECT * FROM messes WHERE manager_id = ? AND id = ? LIMIT 1');
+    $stmt->execute([$managerId, $resolvedMessId]);
+    $mess = $stmt->fetch();
+    if (!$mess) {
+        json_response(['error' => 'Mess not found for this manager'], 404);
+    }
     return $mess;
 }
 
-function notify_user(int $userId, string $title, string $body): void {
-    $stmt = db()->prepare('INSERT INTO notifications (user_id,title,body) VALUES (?,?,?)');
-    $stmt->execute([$userId,$title,$body]);
+/**
+ * Add mess ownership to notifications so manager inbox items can be filtered
+ * to the active mess. Existing rows remain nullable and are not attributed to
+ * a mess they may not belong to.
+ */
+function ensure_notifications_mess_scope_schema(): void {
+    static $ready = false;
+    if ($ready) return;
+
+    $pdo = db();
+    $column = $pdo->prepare(
+        'SELECT COUNT(*) FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = "notifications"
+           AND COLUMN_NAME = "mess_id"'
+    );
+    $column->execute();
+    if ((int)$column->fetchColumn() === 0) {
+        $pdo->exec('ALTER TABLE notifications ADD COLUMN mess_id BIGINT UNSIGNED NULL AFTER user_id');
+    }
+
+    $index = $pdo->prepare(
+        'SELECT COUNT(*) FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = "notifications"
+           AND INDEX_NAME = "idx_notifications_user_mess_created"'
+    );
+    $index->execute();
+    if ((int)$index->fetchColumn() === 0) {
+        $pdo->exec('ALTER TABLE notifications ADD INDEX idx_notifications_user_mess_created (user_id, mess_id, created_at)');
+    }
+
+    $ready = true;
+}
+
+function notify_user(int $userId, string $title, string $body, ?int $messId = null): void {
+    ensure_notifications_mess_scope_schema();
+    $stmt = db()->prepare('INSERT INTO notifications (user_id,mess_id,title,body) VALUES (?,?,?,?)');
+    $stmt->execute([$userId, $messId, $title, $body]);
 }
