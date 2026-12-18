@@ -3804,7 +3804,11 @@ try {
         $stmt->execute([$mess['id']]);
         $expenses = $stmt->fetchAll();
 
-        // Student meal ratings and comments
+        // Student meal ratings and comments from the last 30 Bangladesh calendar dates.
+        $ratingToday = new DateTimeImmutable('today', new DateTimeZone('Asia/Dhaka'));
+        $ratingStartDate = $ratingToday->modify('-29 days')->format('Y-m-d');
+        $ratingEndDate = $ratingToday->format('Y-m-d');
+
         $ratingStmt = db()->prepare(
             'SELECT
                 r.id,
@@ -3818,10 +3822,11 @@ try {
             JOIN memberships mm ON mm.id = r.membership_id
             JOIN users u ON u.id = mm.user_id
             WHERE mm.mess_id = ?
+              AND r.meal_date BETWEEN ? AND ?
             ORDER BY r.meal_date DESC, r.created_at DESC'
         );
 
-        $ratingStmt->execute([$mess['id']]);
+        $ratingStmt->execute([$mess['id'], $ratingStartDate, $ratingEndDate]);
         $ratings = $ratingStmt->fetchAll();
 
         json_response([
