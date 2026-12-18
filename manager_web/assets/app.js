@@ -3326,6 +3326,16 @@ function clearManagerMessData() {
     locationEditMemberId = null;
     locationEditBlockId = '';
     locationEditFloorId = '';
+    expenseScopeType = 'mess';
+    expenseBlockId = '';
+    expenseFloorId = '';
+    cleaningScopeType = 'mess';
+    cleaningBlockId = '';
+    cleaningFloorId = '';
+    selectedTemplateDay = new Date().getDay();
+    mealServingDate = getLocalDateString();
+    mealServingType = 'breakfast';
+    receiptScanDraft = null;
 }
 
 async function loadManagerMess(preferredMessId = null) {
@@ -3539,7 +3549,7 @@ app.addEventListener('click', async e => {
     const a = e.target.closest('[data-action]');
     if (!a) return;
     const action = a.dataset.action;
-    const switchMessAction = action.match(/^switch-mess-(\\d+)$/);
+    const switchMessAction = action.match(/^switch-mess-(\d+)$/);
     if (switchMessAction) {
         await switchManagerMess(Number(switchMessAction[1]));
         return;
