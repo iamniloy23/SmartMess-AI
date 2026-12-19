@@ -164,6 +164,92 @@ const pages=[
     'Issues & comments',
     'Reports'
 ];
+
+// Friendly browser routes for the manager portal. The app remains a single-page app.
+const managerPageRoutes = {
+    login: '/login',
+    signup: '/signup',
+    forgot: '/forgot-password',
+    'reset-password': '/reset-password',
+    'verify-registration': '/verify-registration',
+    account: '/account',
+    'Gate audit preview': '/gate-audit',
+    Dashboard: '/dashboard',
+    'Manage mess': '/manage-mess',
+    Members: '/members',
+    'Guard Management': '/guards',
+    'Rent & payments': '/rent-payments',
+    'Shared bills': '/shared-bills',
+    'Meals & menu': '/meals',
+    'Meal Finance': '/meal-finance',
+    'AI Receipt Scanner': '/receipt-scanner',
+    Cleaning: '/cleaning',
+    'Entry / exit': '/entry-exit',
+    'Issues & comments': '/issues',
+    Reports: '/reports'
+};
+const managerRoutePages = new Map(
+    Object.entries(managerPageRoutes).map(([page, route]) => [route, page])
+);
+const managerAuthPages = new Set([
+    'login', 'signup', 'forgot', 'reset-password', 'verify-registration'
+]);
+
+function managerPageFromPath(pathname) {
+    const trimmed = String(pathname || '/').replace(/\\/+$/, '') || '/';
+    return managerRoutePages.get(trimmed.toLowerCase()) || null;
+}
+
+function managerRouteForPage(page) {
+    return managerPageRoutes[page] || '/dashboard';
+}
+
+function syncManagerPageUrl() {
+    const destination = managerRouteForPage(state.page);
+    if (window.location.pathname !== destination) {
+        window.history.replaceState(
+            { smartMessPage: state.page },
+            '',
+            destination
+        );
+    }
+}
+
+function pushManagerPageUrl(page) {
+    const destination = managerRouteForPage(page);
+    if (window.location.pathname !== destination) {
+        window.history.pushState(
+            { smartMessPage: page },
+            '',
+            destination
+        );
+    }
+}
+
+function isManagerContentPage(page) {
+    return pages.includes(page) || page === 'account' || page === 'Gate audit preview';
+}
+
+function savedManagerPage() {
+    const saved = localStorage.getItem('smartmess_manager_page');
+    const migrated = saved === 'Staff Management' ? 'Guard Management' : saved;
+    return pages.includes(migrated) ? migrated : 'Dashboard';
+}
+
+window.addEventListener('popstate', () => {
+    const requestedPage = managerPageFromPath(window.location.pathname);
+    const hasSession = Boolean(localStorage.getItem('smartmess_api_token'));
+
+    if (!hasSession) {
+        state.page = managerAuthPages.has(requestedPage) ? requestedPage : 'login';
+    } else if (isManagerContentPage(requestedPage)) {
+        state.page = requestedPage;
+    } else {
+        state.page = savedManagerPage();
+    }
+
+    render();
+});
 function pill(text,kind='green'){return `<span class="pill ${kind}">${esc(text)}</span>`}
 function button(text,action,cls=''){return `<button class="btn ${cls}" data-action="${action}">${text}</button>`}
 
@@ -2995,7 +3081,7 @@ function reports() {
     `);
 }
 
-function render(){if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='forgot'){app.innerHTML=forgotPasswordPage();return}if(state.page==='reset-password'){app.innerHTML=resetPasswordPage();return}if(state.page==='verify-registration'){app.innerHTML=registrationVerificationPage();return}if(state.page==='account'){app.innerHTML=accountSettingsPage();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){syncManagerPageUrl();if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='forgot'){app.innerHTML=forgotPasswordPage();return}if(state.page==='reset-password'){app.innerHTML=resetPasswordPage();return}if(state.page==='verify-registration'){app.innerHTML=registrationVerificationPage();return}if(state.page==='account'){app.innerHTML=accountSettingsPage();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
@@ -3569,7 +3655,8 @@ async function restoreManagerSession() {
     const savedToken = localStorage.getItem('smartmess_api_token');
 
     if (!savedToken) {
-        state.page = 'login';
+        const requestedPage = managerPageFromPath(window.location.pathname);
+        state.page = managerAuthPages.has(requestedPage) ? requestedPage : 'login';
         render();
         return;
     }
@@ -3598,13 +3685,13 @@ async function restoreManagerSession() {
         state.manager = user.full_name || '';
 
         const hasMess = await loadManagerMess();
-        const savedPage = localStorage.getItem('smartmess_manager_page');
-        const migratedPage = savedPage === 'Staff Management'
-            ? 'Guard Management'
-            : savedPage;
-        state.page = hasMess && pages.includes(migratedPage)
-            ? migratedPage
-            : (hasMess ? 'Dashboard' : 'Manage mess');
+        const requestedPage = managerPageFromPath(window.location.pathname);
+        const requestedManagerPage = isManagerContentPage(requestedPage)
+            ? requestedPage
+            : null;
+        state.page = hasMess
+            ? (requestedManagerPage || savedManagerPage())
+            : 'Manage mess';
 
         if (hasMess) {
             localStorage.setItem('smartmess_manager_page', state.page);
@@ -3633,11 +3720,13 @@ async function restoreManagerSession() {
 app.addEventListener('click', async e => {
     const pageButton = e.target.closest('[data-page]');
     if (pageButton) {
+        e.preventDefault();
         state.page = pageButton.dataset.page === 'signup'
             ? 'signup'
             : pageButton.dataset.page === 'login'
                 ? 'login'
                 : pageButton.dataset.page;
+        pushManagerPageUrl(state.page);
 
         // Refresh the manager's profile whenever Account settings is opened.
         if (state.page === 'account' && window.smartMessApi && localStorage.getItem('smartmess_api_token')) {
