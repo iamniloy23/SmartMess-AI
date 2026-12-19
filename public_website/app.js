@@ -83,7 +83,7 @@
     { title: "Meal planning and serving", description: "Menus, ON/OFF reservations, serving confirmation and ratings.", href: "#features", terms: "meal menu reservation breakfast lunch dinner serving rating" },
     { title: "Rent and shared bills", description: "Track rent, shared expenses, payment submissions and records.", href: "#features", terms: "rent electricity gas bills payment wallet money expenses" },
     { title: "Multiple mess workspaces", description: "Switch between messes while keeping each workspace separate.", href: "#features", terms: "multi mess multiple workspace property operator" },
-    { title: "AI-assisted tools", description: "Meal-demand estimates and receipt scanning as decision support.", href: "#features", terms: "ai forecast prediction receipt scan smart" },
+    { title: "AI receipt OCR", description: "Extract text from receipts and review the details before saving.", href: "#features", terms: "ai receipt ocr scan text extraction" },
     { title: "Plans and proposed pricing", description: "Compare Essential, Growth and Operator pilot plan proposals.", href: "#pricing", terms: "price plan subscription monthly yearly cost package buy" },
     { title: "How to get started", description: "Create a manager account, create a mess and invite residents.", href: "#how-it-works", terms: "register sign up create account onboarding start" },
     { title: "Student app download status", description: "The public APK link will appear once official hosting is enabled.", href: "#student-app", terms: "apk download install update version android mobile" },
@@ -162,9 +162,11 @@
     }
   });
 
-  // Subtle reveal-on-scroll; content remains visible if the API is unavailable.
+  // Reveal key content as it enters the viewport. Reduced-motion users see everything immediately.
   if ("IntersectionObserver" in window && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const revealTargets = document.querySelectorAll(".feature-card,.platform-card,.step-item,.price-card");
+    const revealTargets = document.querySelectorAll(
+      ".hero-copy,.hero-art,.intro-strip-inner,.section-heading,.platform-card,.feature-card,.step-item,.ai-copy,.ai-art,.price-card,.student-copy,.student-visual,.faq-intro,.faq-item,.closing-copy,.closing-action"
+    );
     const observer = new IntersectionObserver((entries, currentObserver) => {
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
@@ -172,8 +174,9 @@
           currentObserver.unobserve(entry.target);
         }
       });
-    }, { threshold: 0.08 });
-    revealTargets.forEach((element) => {
+    }, { threshold: 0.08, rootMargin: "0px 0px -35px 0px" });
+    revealTargets.forEach((element, index) => {
+      element.style.setProperty("--reveal-delay", `${(index % 4) * 75}ms`);
       element.classList.add("reveal-ready");
       observer.observe(element);
     });
