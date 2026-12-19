@@ -811,7 +811,7 @@ try {
     if ($method === 'GET' && $path === '/areas') {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
-        ensure_mess_location_schema((int)$mess['id'], true);
+        ensure_mess_location_schema();
 
         $blockStmt = db()->prepare(
             'SELECT b.id, b.name, b.floor_id, f.name AS floor_name
