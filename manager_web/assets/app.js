@@ -196,7 +196,7 @@ const managerAuthPages = new Set([
 ]);
 
 function managerPageFromPath(pathname) {
-    const trimmed = String(pathname || '/').replace(/\\/+$/, '') || '/';
+    const trimmed = String(pathname || '/').replace(/\/+$/, '') || '/';
     return managerRoutePages.get(trimmed.toLowerCase()) || null;
 }
 
