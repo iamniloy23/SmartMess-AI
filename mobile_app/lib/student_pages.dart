@@ -213,6 +213,10 @@ class _StudentShellState extends State<StudentShell> {
   String page = 'Home';
   int tab = 0;
 
+  final List<String> _pageHistory = [];
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  bool _drawerOpen = false;
+
   Map<String, dynamic>? _membership;
 
   @override
@@ -280,23 +284,42 @@ class _StudentShellState extends State<StudentShell> {
           ),
       };
 
+  int _tabForPage(String value) {
+    return value == 'Home'
+        ? 0
+        : value == 'Plan meals'
+            ? 1
+            : value == 'Bills & expenses' || value == 'My rent'
+                ? 2
+                : 3;
+  }
+
   void _setPage(String value) {
     setState(() {
-      page = value;
+      if (value == 'Home') {
+        // Home is the root page. Selecting it clears the in-app back history.
+        _pageHistory.clear();
+      } else if (value != page) {
+        _pageHistory.add(page);
+      }
 
-      tab = value == 'Home'
-          ? 0
-          : value == 'Plan meals'
-              ? 1
-              : value == 'Bills & expenses' || value == 'My rent'
-                  ? 2
-                  : 3;
+      page = value;
+      tab = _tabForPage(value);
+    });
+  }
+
+  void _goBackToPreviousPage() {
+    if (_pageHistory.isEmpty) return;
+
+    setState(() {
+      page = _pageHistory.removeLast();
+      tab = _tabForPage(page);
     });
   }
 
   void go(String value) {
+    _scaffoldKey.currentState?.closeDrawer();
     _setPage(value);
-    Navigator.pop(context);
   }
 
   @override
@@ -306,8 +329,20 @@ class _StudentShellState extends State<StudentShell> {
 
     final messName = _membership?['mess_name']?.toString() ?? 'No active mess';
 
-    return Scaffold(
-      appBar: AppBar(
+    return PopScope<Object?>(
+      canPop: _pageHistory.isEmpty || _drawerOpen,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop || _drawerOpen || _pageHistory.isEmpty) return;
+        _goBackToPreviousPage();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        onDrawerChanged: (isOpened) {
+          if (_drawerOpen != isOpened) {
+            setState(() => _drawerOpen = isOpened);
+          }
+        },
+        appBar: AppBar(
         leading: Builder(
           builder: (context) => IconButton(
             icon: const Icon(Icons.menu),
@@ -385,15 +420,12 @@ class _StudentShellState extends State<StudentShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (i) {
-          setState(() {
-            tab = i;
-            page = [
-              'Home',
-              'Plan meals',
-              'Bills & expenses',
-              'Profile',
-            ][i];
-          });
+          _setPage([
+            'Home',
+            'Plan meals',
+            'Bills & expenses',
+            'Profile',
+          ][i]);
         },
         destinations: const [
           NavigationDestination(
@@ -414,6 +446,7 @@ class _StudentShellState extends State<StudentShell> {
             label: 'Profile',
           ),
         ],
+      ),
       ),
     );
   }
