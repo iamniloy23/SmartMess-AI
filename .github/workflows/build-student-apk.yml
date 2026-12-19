@@ -1,8 +1,10 @@
 name: Build Student Release APK
 
 on:
+  workflow_dispatch:
   push:
     branches:
+      - main
       - build/student-release-apk-2026-12-19
 
 permissions:
