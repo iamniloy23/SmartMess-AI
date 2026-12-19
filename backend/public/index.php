@@ -3669,13 +3669,59 @@ try {
         json_response(['records' => $stmt->fetchAll()]);
     }
 
+    // Guards can load only the active residents in their assigned mess.
+    if ($method === 'GET' && $path === '/guard/members') {
+        $u = auth_user(['guard']);
+
+        $staffStmt = db()->prepare(
+            'SELECT mess_id FROM mess_staff
+             WHERE user_id = ? AND staff_role = "guard"
+             LIMIT 1'
+        );
+        $staffStmt->execute([(int)$u['id']]);
+        $staffRow = $staffStmt->fetch();
+        if (!$staffRow) {
+            json_response(['error' => 'Guard is not assigned to a mess'], 403);
+        }
+
+        $membersStmt = db()->prepare(
+            'SELECT
+                mm.id AS membership_id,
+                u.full_name,
+                u.login_id,
+                mm.room_label
+             FROM memberships mm
+             JOIN users u ON u.id = mm.user_id
+             WHERE mm.mess_id = ? AND mm.status = "active"
+             ORDER BY u.full_name ASC, mm.id ASC'
+        );
+        $membersStmt->execute([(int)$staffRow['mess_id']]);
+
+        json_response(['members' => $membersStmt->fetchAll()]);
+    }
+
     if ($method === 'GET' && $path === '/gate-events') {
-        $u = auth_user(['manager', 'student']);
+        $u = auth_user(['manager', 'student', 'guard']);
 
         if ($u['role'] === 'manager') {
             $mess = manager_mess((int)$u['id']);
             $whereClause = 'er.mess_id = ?';
             $whereValues = [(int)$mess['id']];
+        } elseif ($u['role'] === 'guard') {
+            $staffStmt = db()->prepare(
+                'SELECT mess_id FROM mess_staff
+                 WHERE user_id = ? AND staff_role = "guard"
+                 LIMIT 1'
+            );
+            $staffStmt->execute([(int)$u['id']]);
+            $staffRow = $staffStmt->fetch();
+            if (!$staffRow) {
+                json_response(['error' => 'Guard is not assigned to a mess'], 403);
+            }
+
+            // A guard may view gate activity only for the mess they are assigned to.
+            $whereClause = 'er.mess_id = ?';
+            $whereValues = [(int)$staffRow['mess_id']];
         } else {
             $membership = active_membership((int)$u['id']);
             if (!$membership) {
