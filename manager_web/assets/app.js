@@ -75,8 +75,100 @@ function parseApiTimestamp(value) {
     return new Date(hasTimezone ? normalized : `${normalized}Z`);
 }
 
+// Resolve date-only values directly and UTC API timestamps in the Bangladesh calendar.
+function getBangladeshMonthOf(value) {
+    const raw = String(value ?? '').trim();
+    if (!raw) return '';
+    if (/^\d{4}-\d{2}(?:-\d{2})?$/.test(raw)) return raw.slice(0, 7);
+
+    const parsed = parseApiTimestamp(raw);
+    return Number.isNaN(parsed.getTime()) ? raw.slice(0, 7) : getBangladeshMonthString(parsed);
+}
+
+function getBangladeshDateOf(value) {
+    const raw = String(value ?? '').trim();
+    if (!raw) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+
+    const parsed = parseApiTimestamp(raw);
+    return Number.isNaN(parsed.getTime()) ? raw.slice(0, 10) : getBangladeshDateString(parsed);
+}
+
+function previousSixMonthKeys() {
+    const [year, month] = getBangladeshMonthString().split('-').map(Number);
+    return Array.from({ length: 6 }, (_, index) => {
+        const date = new Date(Date.UTC(year, month - 1 - (5 - index), 1));
+        return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+    });
+}
+
+function reportMonthLabel(monthKey) {
+    const [year, month] = String(monthKey).split('-').map(Number);
+    return new Intl.DateTimeFormat('en-BD', {
+        month: 'short',
+        year: '2-digit',
+        timeZone: 'UTC'
+    }).format(new Date(Date.UTC(year, month - 1, 1)));
+}
+
+function monthlyReportChart(title, description, months, series, valueType = 'number') {
+    const values = series.flatMap(item => item.values.map(value => Math.max(0, Number(value || 0))));
+    const maximum = Math.max(1, ...values);
+    const formatValue = value => valueType === 'money'
+        ? money(value)
+        : Math.round(Number(value || 0)).toLocaleString('en-BD');
+
+    const legend = series.map((item, index) => `
+        <span class="report-chart-legend-item">
+            <i class="report-chart-swatch report-chart-bar-${index % 4}"></i>
+            ${esc(item.label)}
+        </span>
+    `).join('');
+
+    const monthBars = months.map((month, monthIndex) => {
+        const label = reportMonthLabel(month);
+        const descriptionForMonth = series.map(item =>
+            `${item.label}: ${formatValue(item.values[monthIndex] || 0)}`
+        ).join(', ');
+        const bars = series.map((item, seriesIndex) => {
+            const value = Math.max(0, Number(item.values[monthIndex] || 0));
+            const height = value > 0 ? Math.max(3, (value / maximum) * 100) : 0;
+            return `<span class="report-chart-bar report-chart-bar-${seriesIndex % 4}"
+                style="height:${height.toFixed(1)}%"
+                title="${esc(item.label)} · ${esc(label)}: ${esc(formatValue(value))}"></span>`;
+        }).join('');
+
+        return `
+            <div class="report-chart-month" role="img"
+                aria-label="${esc(label)}: ${esc(descriptionForMonth)}">
+                <div class="report-chart-bars">${bars}</div>
+                <span class="report-chart-month-label">${esc(label)}</span>
+            </div>
+        `;
+    }).join('');
+
+    return `
+        <section class="card report-chart-card">
+            <h3>${esc(title)}</h3>
+            <p class="subtle">${esc(description)}</p>
+            <div class="report-chart-legend">${legend}</div>
+            <div class="report-chart-months">${monthBars}</div>
+        </section>
+    `;
+}
+
+function buildMonthlySeries(items, dateGetter, valueGetter, months) {
+    const totals = Object.fromEntries(months.map(month => [month, 0]));
+    (Array.isArray(items) ? items : []).forEach(item => {
+        const month = getBangladeshMonthOf(dateGetter(item));
+        if (!Object.prototype.hasOwnProperty.call(totals, month)) return;
+        totals[month] += Number(valueGetter(item) || 0);
+    });
+    return months.map(month => Number(totals[month].toFixed(2)));
+}
+
 let menuDate = getLocalDateString();
-let reportMonth = getLocalDateString().slice(0, 7);
+let reportMonth = getBangladeshMonthString();
 let savedMenus = [];
 let weeklyMenuTemplates = [];
 let selectedTemplateDay = new Date().getDay();
@@ -1294,24 +1386,21 @@ function rents() {
 
 
 function bills() {
-    const now = new Date();
-    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const currentMonth = getBangladeshMonthString();
     const currentExpenses = state.expenses.filter(expense => expense[2] === currentMonth);
     const currentTotal = currentExpenses.reduce((sum, expense) => sum + expense[1], 0);
     const billPayments = state.expensePayments || [];
+    const currentMonthBillPayments = billPayments.filter(payment =>
+        String(payment[2] || '').slice(0, 7) === currentMonth
+    );
 
     const currentExpenseRows = renderLimitedTableRows(
         currentExpenses, 'shared-bill-current-month',
         expense => `<tr><td>${esc(expense[0])}</td><td>${money(expense[1])}</td><td>${esc(expense[7] || 'Whole mess')}</td><td>${expense[4]}</td></tr>`,
         4, '<tr><td colspan="4">No expenses yet.</td></tr>'
     );
-    const expenseHistoryRows = renderLimitedTableRows(
-        state.expenses, 'shared-bill-history',
-        expense => `<tr><td>${esc(expense[2])}</td><td>${esc(expense[0])}</td><td>${money(expense[1])}</td><td>${esc(expense[7] || 'Whole mess')}</td><td>${expense[4]}</td></tr>`,
-        5, '<tr><td colspan="5">No expense history.</td></tr>'
-    );
     const billPaymentRows = renderLimitedTableRows(
-        billPayments, 'shared-bill-payments',
+        currentMonthBillPayments, 'shared-bill-payments',
         payment => `<tr>
             <td>${esc(payment[0])}</td><td>${esc(payment[1])}</td><td>${esc(payment[2])}</td>
             <td>${money(payment[3])}</td><td>${esc(payment[4])}</td><td>${esc(payment[5])}</td>
@@ -1343,13 +1432,6 @@ function bills() {
                 </table></div>
             </section>
         </div>
-        <section class="card" style="margin-top:14px">
-            <h2>All expense history</h2>
-            <div class="table-wrap"><table>
-                <thead><tr><th>Month</th><th>Expense</th><th>Total</th><th>Sharing area</th><th>Members charged</th></tr></thead>
-                <tbody>${expenseHistoryRows}</tbody>
-            </table></div>
-        </section>
         <section class="card" style="margin-top:14px">
             <h2>Shared Bill Payments</h2>
             <p class="subtle">Review combined electricity, gas, Bua and other bill payments.</p>
@@ -1421,15 +1503,26 @@ function receiptScanner() {
         </section>
     ` : '';
 
-    const historyRows = mealFoodExpenses.map(expense => `
-        <tr>
-            <td>${esc(expense.purchase_date || '—')}</td>
-            <td>${esc(expense.merchant || '—')}</td>
-            <td>${esc(String(expense.items_text || '—').slice(0, 220))}</td>
-            <td><strong>${money(expense.amount)}</strong></td>
-            <td>${esc(expense.receipt_filename || '—')}</td>
-        </tr>
-    `).join('');
+    const currentMonth = getBangladeshMonthString();
+    const currentMonthFoodExpenses = mealFoodExpenses.filter(expense =>
+        getBangladeshMonthOf(expense.purchase_date) === currentMonth
+    );
+    const historyRows = renderLimitedTableRows(
+        currentMonthFoodExpenses,
+        'receipt-saved-food-expenses',
+        expense => `
+            <tr>
+                <td>${esc(expense.purchase_date || '—')}</td>
+                <td>${esc(expense.merchant || '—')}</td>
+                <td>${esc(String(expense.items_text || '—').slice(0, 220))}</td>
+                <td><strong>${money(expense.amount)}</strong></td>
+                <td>${esc(expense.receipt_filename || '—')}</td>
+            </tr>
+        `,
+        5,
+        '<tr><td colspan="5" class="empty">No food purchases saved this month.</td></tr>',
+        8
+    );
 
     return shell('AI Receipt Scanner', `
         <section class="card">
@@ -1450,7 +1543,7 @@ function receiptScanner() {
         ${reviewSection}
 
         <section class="card" style="margin-top:14px">
-            <h2>Saved food purchase records</h2>
+            <h2>Saved food purchase records · ${currentMonth}</h2>
             <p class="subtle">These amounts are food costs for Meal Finance. They do not create student bill shares or change wallet balances. The uploaded image is processed for scanning; the extracted fields and OCR text are saved, not the original image.</p>
             <div class="table-wrap">
                 <table>
@@ -1638,8 +1731,12 @@ function meals() {
         `;
     }).join('');
 
+    const currentMonth = getBangladeshMonthString();
+    const currentMonthMenus = savedMenus.filter(menu =>
+        getBangladeshMonthOf(menu.menu_date) === currentMonth
+    );
     const historyRows = renderLimitedTableRows(
-        savedMenus,
+        currentMonthMenus,
         'saved-menu-history',
         menu => `
             <tr>
@@ -1650,7 +1747,7 @@ function meals() {
             </tr>
         `,
         4,
-        '<tr><td colspan="4">No date-specific menus saved yet.</td></tr>'
+        '<tr><td colspan="4">No daily menus saved this month.</td></tr>'
     );
 
     const reservedStudents = mealServingRoster.filter(item =>
@@ -1707,7 +1804,7 @@ function meals() {
         <div class="grid stats">
             <div class="card">
                 <div class="stat-label">Saved daily menus</div>
-                <div class="stat-value">${savedMenus.length}</div>
+                <div class="stat-value">${currentMonthMenus.length}</div>
             </div>
             <div class="card">
                 <div class="stat-label">Weekly templates</div>
@@ -1746,14 +1843,14 @@ function meals() {
             </section>
 
             <section class="card">
-                <h2>Saved daily menu history</h2>
+                <h2>Saved daily menu history · ${currentMonth}</h2>
                 <div class="table-wrap">
                     <table>
                         <thead><tr><th>Date</th><th>Breakfast</th><th>Lunch</th><th>Dinner</th></tr></thead>
                         <tbody>${historyRows}</tbody>
                     </table>
                 </div>
-                <p class="subtle">This history shows date-specific menus. Weekly templates are listed separately below.</p>
+                <p class="subtle">This history shows date-specific menus saved during the current month. Weekly templates are listed separately below.</p>
             </section>
         </div>
 
@@ -1923,16 +2020,20 @@ function mealFinance() {
     const memberOptions = activeMembers.map(member =>
         `<option value="${Number(member[5])}">${esc(member[0])} · ${esc(member[1])}</option>`
     ).join('');
-    const topupRequestRows = mealWalletTopupRequests.length
-        ? mealWalletTopupRequests.map(request => {
+    const currentMonth = getBangladeshMonthString();
+    const currentTopupRequests = mealWalletTopupRequests.filter(request =>
+        getBangladeshMonthOf(request.created_at) === currentMonth
+    );
+    const topupRequestRows = renderLimitedTableRows(
+        currentTopupRequests,
+        'meal-topup-requests',
+        request => {
             const status = String(request.status || 'pending').toLowerCase();
             const actionButtons = status === 'pending'
                 ? `<button class="btn small" type="button" data-action="approve-meal-topup-${Number(request.id)}">Approve</button>
                    <button class="btn small secondary" type="button" data-action="reject-meal-topup-${Number(request.id)}">Reject</button>`
                 : '<span class="subtle">Reviewed</span>';
-            const reference = request.transaction_id
-                ? esc(request.transaction_id)
-                : '—';
+            const reference = request.transaction_id ? esc(request.transaction_id) : '—';
             const note = request.review_note || request.student_note
                 ? `<div class="subtle">${esc(request.review_note || request.student_note)}</div>`
                 : '';
@@ -1949,11 +2050,15 @@ function mealFinance() {
                     <td><div class="actions">${actionButtons}</div></td>
                 </tr>
             `;
-        }).join('')
-        : '<tr><td colspan="8" class="empty">No top-up requests yet.</td></tr>';
+        },
+        8,
+        '<tr><td colspan="8" class="empty">No top-up requests submitted this month.</td></tr>'
+    );
 
-    const walletRows = mealWallets.length
-        ? mealWallets.map(wallet => `
+    const walletRows = renderLimitedTableRows(
+        mealWallets,
+        'meal-student-wallets',
+        wallet => `
             <tr>
                 <td><strong>${esc(wallet.full_name)}</strong><div class="subtle">${esc(wallet.login_id || '')}</div></td>
                 <td>${esc(wallet.room_label || '—')}</td>
@@ -1961,24 +2066,32 @@ function mealFinance() {
                 <td>${money(wallet.reserved_balance)}</td>
                 <td><strong>${money(wallet.available_balance)}</strong></td>
             </tr>
-        `).join('')
-        : '<tr><td colspan="5" class="empty">No active students found.</td></tr>';
+        `,
+        5,
+        '<tr><td colspan="5" class="empty">No active students found.</td></tr>'
+    );
 
-    const currentMonth = getLocalDateString().slice(0, 7);
     const currentFoodExpenses = mealFoodExpenses.filter(expense =>
-        String(expense.purchase_date || '').slice(0, 7) === currentMonth
+        getBangladeshMonthOf(expense.purchase_date) === currentMonth
     );
     const currentFoodTotal = currentFoodExpenses.reduce((sum, expense) =>
         sum + Number(expense.amount || 0), 0
     );
-    const foodExpenseRows = currentFoodExpenses.slice(0, 8).map(expense => `
-        <tr>
-            <td>${esc(expense.purchase_date || '—')}</td>
-            <td>${esc(expense.merchant || '—')}</td>
-            <td>${esc(String(expense.items_text || '—').slice(0, 180))}</td>
-            <td><strong>${money(expense.amount)}</strong></td>
-        </tr>
-    `).join('');
+    const foodExpenseRows = renderLimitedTableRows(
+        currentFoodExpenses,
+        'meal-finance-food-purchases',
+        expense => `
+            <tr>
+                <td>${esc(expense.purchase_date || '—')}</td>
+                <td>${esc(expense.merchant || '—')}</td>
+                <td>${esc(String(expense.items_text || '—').slice(0, 180))}</td>
+                <td><strong>${money(expense.amount)}</strong></td>
+            </tr>
+        `,
+        4,
+        '<tr><td colspan="4" class="empty">No food purchases recorded this month.</td></tr>',
+        8
+    );
 
     return shell('Meal Finance', `
         <div class="grid stats">
@@ -2046,7 +2159,7 @@ function mealFinance() {
         </div>
 
         <section class="card" style="margin-top:14px">
-            <h2>Student top-up requests</h2>
+            <h2>Student top-up requests · ${currentMonth}</h2>
             <p class="subtle">Review the student's payment details. Approving a request adds the money to their wallet; rejecting it leaves the balance unchanged.</p>
             <div class="table-wrap">
                 <table>
@@ -2092,6 +2205,10 @@ function mealFinance() {
 }
 
 function cleaning() {
+    const currentMonth = getBangladeshMonthString();
+    const currentMonthDuties = cleaningDuties.filter(duty =>
+        getBangladeshMonthOf(duty.duty_date) === currentMonth
+    );
     const allActiveMembers = state.members.filter(member => member[4] === 'Active');
     const activeMembers = allActiveMembers.filter(member => {
         if (cleaningScopeType === 'block') {
@@ -2100,10 +2217,10 @@ function cleaning() {
         if (cleaningScopeType === 'floor') return Number(member[12]) === Number(cleaningFloorId);
         return true;
     });
-    const completedDuties = cleaningDuties.filter(duty => Boolean(duty.completed_at)).length;
-    const pendingDuties = cleaningDuties.length - completedDuties;
+    const completedDuties = currentMonthDuties.filter(duty => Boolean(duty.completed_at)).length;
+    const pendingDuties = currentMonthDuties.length - completedDuties;
     const dutyRows = renderLimitedTableRows(
-        cleaningDuties, 'cleaning-assignments',
+        currentMonthDuties, 'cleaning-assignments',
         duty => {
             const date = String(duty.duty_date || '').slice(0, 10);
             const displayDate = date ? new Date(`${date}T00:00:00`).toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric'}) : '—';
@@ -2133,7 +2250,7 @@ function cleaning() {
                 <h2>Assign a cleaning duty</h2>
                 <p class="subtle">Choose the area for the task, then assign a student who belongs to that area. The student will receive an in-app notification.</p>
                 <form id="dutyForm">
-                    <div class="field"><label>Duty date</label><input type="date" name="duty_date" value="${getLocalDateString()}" required></div>
+                    <div class="field"><label>Duty date</label><input type="date" name="duty_date" value="${getBangladeshDateString()}" min="${getBangladeshDateString()}" required></div>
                     <div class="field"><label>Cleaning task</label><input type="text" name="duty_name" maxlength="100" placeholder="Example: Staircase cleaning" required></div>
                     ${areaScopeFields('duty', cleaningScopeType, cleaningBlockId, cleaningFloorId)}
                     <div class="field"><label>Assign to student</label>
@@ -2166,11 +2283,14 @@ function cleaning() {
 function entryExit() {
     const records = gateRecords || [];
     const audits = gateAuditLogs || [];
+    const currentMonth = getBangladeshMonthString();
+    const currentMonthRecords = records.filter(record =>
+        getBangladeshMonthOf(record.occurred_at) === currentMonth
+    );
 
-    const today = getLocalDateString();
-
-    const todayRecords = records.filter(
-        record => String(record.occurred_at).slice(0, 10) === today
+    const today = getBangladeshDateString();
+    const todayRecords = currentMonthRecords.filter(
+        record => getBangladeshDateOf(record.occurred_at) === today
     );
 
     const todayEntries = todayRecords.filter(
@@ -2212,7 +2332,7 @@ function entryExit() {
     }
 
     const recordRows = renderLimitedTableRows(
-        records,
+        currentMonthRecords,
         'gate-entry-exit-records',
         record => `
             <tr>
@@ -2247,7 +2367,7 @@ function entryExit() {
         '<tr><td colspan="5" style="text-align:center;padding:20px">No corrections have been made yet.</td></tr>'
     );
 
-    const correctionForm = records.length
+    const correctionForm = currentMonthRecords.length
         ? `
             <form id="correctionForm">
 
@@ -2255,7 +2375,7 @@ function entryExit() {
                     <label>Select gate record</label>
 
                     <select name="record_id" required>
-                        ${records.map(record => `
+                        ${currentMonthRecords.map(record => `
                             <option value="${Number(record.id)}">
                                 ${esc(record.student_name)}
                                 · ${esc(record.event_type)}
@@ -2314,7 +2434,7 @@ function entryExit() {
 
             <div class="card">
                 <div class="stat-label">Total records loaded</div>
-                <div class="stat-value">${records.length}</div>
+                <div class="stat-value">${currentMonthRecords.length}</div>
             </div>
 
         </div>
@@ -2322,7 +2442,7 @@ function entryExit() {
         <section class="card" style="margin-top:14px">
 
             <div class="topline">
-                <h2>Live Gate Records</h2>
+                <h2>Live Gate Records · ${currentMonth}</h2>
 
 
             </div>
@@ -2399,14 +2519,18 @@ function entryExit() {
 function gateAuditPreview(){return shell('Entry / exit records',`<div class="notice" style="margin-bottom:14px">Phase 2 preview · Guard-recorded movement. The guard sets the event time; the manager can correct mistakes with an audit trail.</div><div class="grid two"><section class="card"><h2>Movement records</h2><table><thead><tr><th>Time</th><th>Student</th><th>Type</th><th>Recorded by</th><th>Edits</th></tr></thead><tbody>${state.movement.map((m,i)=>`<tr><td>${m[0]}</td><td>${m[1]}</td><td>${m[2]}</td><td>${m[3]}</td><td>${m[4]}</td></tr>`).join('')}</tbody></table></section><section class="card"><h2>Correct a record</h2><form id="correctionForm"><div class="field"><label>Record</label><select name="record">${state.movement.map((m,i)=>`<option value="${i}">${m[0]} · ${m[1]} · ${m[2]}</option>`).join('')}</select></div><div class="field"><label>New type</label><select name="type"><option>Entry</option><option>Exit</option></select></div><div class="field"><label>Reason (required)</label><textarea name="reason" required placeholder="Why is this correction needed?"></textarea></div><button class="btn">Save correction</button></form><p class="subtle">The original record, your name, the time and your reason stay in the audit log.</p></section></div>`)}
 function issues() {
     const allIssues = Array.isArray(state.issues) ? state.issues : [];
+    const currentMonth = getBangladeshMonthString();
+    const currentMonthIssues = allIssues.filter(issue =>
+        getBangladeshMonthOf(issue[3]) === currentMonth
+    );
 
     const filter = state.issueFilter || 'All';
 
     const visibleIssues = filter === 'Open'
-        ? allIssues.filter(
+        ? currentMonthIssues.filter(
             issue => String(issue[4]).toLowerCase() === 'open'
         )
-        : allIssues;
+        : currentMonthIssues;
 
     let selected = visibleIssues.find(
         issue => Number(issue[5]) === Number(state.selectedIssueId)
@@ -2446,7 +2570,7 @@ function issues() {
         });
     }
 
-    const openCount = allIssues.filter(
+    const openCount = currentMonthIssues.filter(
         issue => String(issue[4]).toLowerCase() === 'open'
     ).length;
 
@@ -2549,7 +2673,7 @@ function issues() {
                 )}
 
                 ${button(
-                    `All · ${allIssues.length}`,
+                    `All · ${currentMonthIssues.length}`,
                     'issue-all',
                     filter === 'All' ? '' : 'outline'
                 )}
@@ -2783,7 +2907,7 @@ function downloadCsvFile(filename, headers, rows) {
 }
 
 function reportMonthKey(value) {
-    return String(value ?? '').trim().slice(0, 7);
+    return getBangladeshMonthOf(value);
 }
 
 function downloadMonthlyReport(reportType, month) {
@@ -3052,6 +3176,100 @@ function reports() {
         ['Meal Finance report', 'Student wallet transactions and receipt-based food purchases.', 'Meal Finance'],
         ['Mess Finance report', 'Monthly totals for rent, shared bills, meal charges and food costs.', 'Mess Finance']
     ];
+
+    const months = previousSixMonthKeys();
+    const financeByMonth = new Map(
+        (Array.isArray(messFinanceData.history) ? messFinanceData.history : [])
+            .map(item => [String(item.month), item])
+    );
+    const financeSeries = key => months.map(month =>
+        Number(financeByMonth.get(month)?.[key] || 0)
+    );
+
+    const plannedMeals = buildMonthlySeries(
+        mealPlans,
+        plan => plan.plan_date,
+        plan => Number(Number(plan.breakfast) === 1 || plan.breakfast === true) +
+            Number(Number(plan.lunch) === 1 || plan.lunch === true) +
+            Number(Number(plan.dinner) === 1 || plan.dinner === true),
+        months
+    );
+    const servedMeals = buildMonthlySeries(
+        actualMealRecords,
+        record => record.meal_date,
+        record => Number(record.actual_count || 0),
+        months
+    );
+    const gateEntries = buildMonthlySeries(
+        gateRecords.filter(record => String(record.event_type).toUpperCase() === 'ENTRY'),
+        record => record.occurred_at,
+        () => 1,
+        months
+    );
+    const gateExits = buildMonthlySeries(
+        gateRecords.filter(record => String(record.event_type).toUpperCase() === 'EXIT'),
+        record => record.occurred_at,
+        () => 1,
+        months
+    );
+
+    const charts = [
+        monthlyReportChart(
+            'Rent report',
+            'Approved rent payments collected each month.',
+            months,
+            [{ label: 'Rent collected', values: financeSeries('rent_collected') }],
+            'money'
+        ),
+        monthlyReportChart(
+            'Expense report',
+            'Shared bills recorded for the mess each month.',
+            months,
+            [{ label: 'Shared bills', values: financeSeries('shared_bills_total') }],
+            'money'
+        ),
+        monthlyReportChart(
+            'Meal report',
+            'Meal selections compared with meals confirmed as served.',
+            months,
+            [
+                { label: 'Meals planned', values: plannedMeals },
+                { label: 'Meals served', values: servedMeals }
+            ]
+        ),
+        monthlyReportChart(
+            'Entry / exit report',
+            'Gate entries and exits recorded by guards.',
+            months,
+            [
+                { label: 'Entries', values: gateEntries },
+                { label: 'Exits', values: gateExits }
+            ]
+        ),
+        monthlyReportChart(
+            'Meal Finance report',
+            'Confirmed wallet meal charges compared with receipt-based food costs.',
+            months,
+            [
+                { label: 'Meal charges', values: financeSeries('meal_charges_collected') },
+                { label: 'Food costs', values: financeSeries('meal_food_costs') }
+            ],
+            'money'
+        ),
+        monthlyReportChart(
+            'Mess Finance report',
+            'Monthly rent, shared bills, meal charges and food purchase costs.',
+            months,
+            [
+                { label: 'Rent collected', values: financeSeries('rent_collected') },
+                { label: 'Shared bills', values: financeSeries('shared_bills_total') },
+                { label: 'Meal charges', values: financeSeries('meal_charges_collected') },
+                { label: 'Food costs', values: financeSeries('meal_food_costs') }
+            ],
+            'money'
+        )
+    ];
+
     return shell('Reports', `
         <section class="card" style="margin-bottom:14px">
             <div class="actions" style="align-items:end;gap:14px">
@@ -3061,15 +3279,16 @@ function reports() {
                         id="reportMonth"
                         type="month"
                         value="${esc(reportMonth)}"
-                        max="${getLocalDateString().slice(0, 7)}"
+                        max="${getBangladeshMonthString()}"
                     >
                 </div>
                 <p class="subtle" style="margin:0">
-                    Select a month, then download the CSV report you need.
+                    Select a month, then download the CSV report you need. The graphs show the last six calendar months, including the current month.
                 </p>
             </div>
         </section>
-        <div class="grid three">
+
+        <div class="grid two report-download-grid">
             ${reportTypes.map(([title, description, action]) => `
                 <section class="card">
                     <h3>${title}</h3>
@@ -3077,6 +3296,10 @@ function reports() {
                     ${button('Download CSV', `export-${action}`, 'outline')}
                 </section>
             `).join('')}
+        </div>
+
+        <div class="grid two report-chart-grid">
+            ${charts.join('')}
         </div>
     `);
 }
@@ -3118,7 +3341,7 @@ async function loadManagerData() {
         throw new Error('Mess database ID is missing.');
     }
 
-    const financeMonth = getLocalDateString().slice(0, 7);
+    const financeMonth = getBangladeshMonthString();
 
     const areaResult = await window.smartMessApi.request('/areas').catch(error => {
         if (error.status === 404) return { blocks: [], floors: [] };
@@ -5211,7 +5434,7 @@ app.addEventListener('change', function(event) {
     }
 
     if (event.target && event.target.id === 'reportMonth') {
-        reportMonth = event.target.value || getLocalDateString().slice(0, 7);
+        reportMonth = event.target.value || getBangladeshMonthString();
         render();
     }
 });

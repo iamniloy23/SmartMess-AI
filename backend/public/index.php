@@ -2176,15 +2176,19 @@ try {
         $mess = manager_mess((int)$u['id']);
         ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
 
+        $timezone = new DateTimeZone('Asia/Dhaka');
+        $monthStart = (new DateTimeImmutable('first day of this month', $timezone))->format('Y-m-d');
+        $nextMonth = (new DateTimeImmutable('first day of next month', $timezone))->format('Y-m-d');
         $stmt = db()->prepare(
             'SELECT id, purchase_date, merchant, amount, items_text,
                     receipt_filename, created_at
              FROM meal_food_expenses
              WHERE mess_id = ?
-             ORDER BY purchase_date DESC, id DESC
-             LIMIT 100'
+               AND purchase_date >= ?
+               AND purchase_date < ?
+             ORDER BY purchase_date DESC, id DESC'
         );
-        $stmt->execute([(int)$mess['id']]);
+        $stmt->execute([(int)$mess['id'], $monthStart, $nextMonth]);
         json_response(['expenses' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
     }
 
@@ -2411,6 +2415,12 @@ try {
         $mess = manager_mess((int)$u['id']);
         ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
 
+        $dhakaTimezone = new DateTimeZone('Asia/Dhaka');
+        $utcTimezone = new DateTimeZone('UTC');
+        $monthStartUtc = (new DateTimeImmutable('first day of this month 00:00:00', $dhakaTimezone))
+            ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
+        $nextMonthUtc = (new DateTimeImmutable('first day of next month 00:00:00', $dhakaTimezone))
+            ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
         $stmt = db()->prepare(
             'SELECT r.id, r.membership_id, r.amount, r.payment_method,
                     r.transaction_id, r.student_note, r.status, r.created_at,
@@ -2420,11 +2430,12 @@ try {
              JOIN memberships mm ON mm.id = r.membership_id
              JOIN users u ON u.id = mm.user_id
              WHERE r.mess_id = ?
+               AND r.created_at >= ?
+               AND r.created_at < ?
              ORDER BY CASE WHEN r.status = "pending" THEN 0 ELSE 1 END,
-                      r.id DESC
-             LIMIT 100'
+                      r.id DESC'
         );
-        $stmt->execute([(int)$mess['id']]);
+        $stmt->execute([(int)$mess['id'], $monthStartUtc, $nextMonthUtc]);
         json_response(['requests' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
     }
 
@@ -3415,6 +3426,10 @@ try {
         $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $dutyDate);
         if (!$parsedDate || $parsedDate->format('Y-m-d') !== $dutyDate) {
             json_response(['error' => 'Invalid duty date.'], 422);
+        }
+        $todayInDhaka = (new DateTimeImmutable('now', new DateTimeZone('Asia/Dhaka')))->format('Y-m-d');
+        if ($dutyDate < $todayInDhaka) {
+            json_response(['error' => 'Cleaning duties cannot be assigned for previous days. Choose today or a future date.'], 422);
         }
         if ($dutyName === '' || mb_strlen($dutyName) > 100) {
             json_response(['error' => 'Duty name must contain 1 to 100 characters.'], 422);
