@@ -3319,7 +3319,8 @@ try {
         $mm = active_membership((int)$u['id']);
         if ($u['role'] === 'manager') {
             $mess = manager_mess((int)$u['id']);
-undefined
+            $whereClause = 'WHERE cd.mess_id = ?';
+            $params = [(int)$mess['id']];
         } elseif ($mm) {
             $mess = ['id' => $mm['mess_id']];
             $timezone = new DateTimeZone('Asia/Dhaka');
@@ -3594,7 +3595,9 @@ undefined
         $u = auth_user(['manager', 'student']);
 
         if ($u['role'] === 'manager') {
-undefined
+            $mess = manager_mess((int)$u['id']);
+            $scopeSql = 'i.mess_id = ?';
+            $scopeValues = [(int)$mess['id']];
         } else {
             $membership = active_membership((int)$u['id']);
             if (!$membership) {
