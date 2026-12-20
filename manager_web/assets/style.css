@@ -300,3 +300,98 @@
     align-items: flex-start;
   }
 }
+
+
+/* Compact six-month report charts. */
+.report-chart-grid {
+  align-items: stretch;
+  margin-top: 14px;
+}
+.report-chart-card {
+  min-width: 0;
+}
+.report-chart-card h3 {
+  margin: 0;
+}
+.report-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 13px 0 10px;
+}
+.report-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.report-chart-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.report-chart-months {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  align-items: end;
+  padding-top: 6px;
+}
+.report-chart-month {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+.report-chart-bars {
+  width: 100%;
+  height: 132px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--line);
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0,
+    transparent calc(25% - 1px),
+    var(--line) calc(25% - 1px),
+    var(--line) 25%
+  );
+}
+.report-chart-bar {
+  display: block;
+  width: min(18px, 30%);
+  min-height: 0;
+  border-radius: 4px 4px 0 0;
+  transition: height .2s ease;
+}
+.report-chart-bar-0 { background: #247b60; }
+.report-chart-bar-1 { background: #d99b35; }
+.report-chart-bar-2 { background: #527fb2; }
+.report-chart-bar-3 { background: #9074b8; }
+.report-chart-month-label {
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .report-chart-months {
+    gap: 3px;
+  }
+  .report-chart-bars {
+    height: 108px;
+    gap: 2px;
+  }
+  .report-chart-month-label {
+    font-size: 9px;
+  }
+  .report-chart-legend {
+    gap: 7px 10px;
+  }
+}
