@@ -2375,7 +2375,7 @@ function entryExit() {
                     <label>Select gate record</label>
 
                     <select name="record_id" required>
-                        ${records.map(record => `
+                        ${currentMonthRecords.map(record => `
                             <option value="${Number(record.id)}">
                                 ${esc(record.student_name)}
                                 · ${esc(record.event_type)}
