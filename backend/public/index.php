@@ -3319,13 +3319,7 @@ try {
         $mm = active_membership((int)$u['id']);
         if ($u['role'] === 'manager') {
             $mess = manager_mess((int)$u['id']);
-            $timezone = new DateTimeZone('Asia/Dhaka');
-            $monthStart = (new DateTimeImmutable('first day of this month', $timezone))->format('Y-m-d');
-            $nextMonth = (new DateTimeImmutable('first day of next month', $timezone))->format('Y-m-d');
-            $whereClause = 'WHERE cd.mess_id = ?
-                            AND cd.duty_date >= ?
-                            AND cd.duty_date < ?';
-            $params = [(int)$mess['id'], $monthStart, $nextMonth];
+undefined
         } elseif ($mm) {
             $mess = ['id' => $mm['mess_id']];
             $timezone = new DateTimeZone('Asia/Dhaka');
@@ -3600,15 +3594,7 @@ try {
         $u = auth_user(['manager', 'student']);
 
         if ($u['role'] === 'manager') {
-            $mess = manager_mess((int)$u['id']);
-            $dhakaTimezone = new DateTimeZone('Asia/Dhaka');
-            $utcTimezone = new DateTimeZone('UTC');
-            $monthStartUtc = (new DateTimeImmutable('first day of this month 00:00:00', $dhakaTimezone))
-                ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
-            $nextMonthUtc = (new DateTimeImmutable('first day of next month 00:00:00', $dhakaTimezone))
-                ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
-            $scopeSql = 'i.mess_id = ? AND i.created_at >= ? AND i.created_at < ?';
-            $scopeValues = [(int)$mess['id'], $monthStartUtc, $nextMonthUtc];
+undefined
         } else {
             $membership = active_membership((int)$u['id']);
             if (!$membership) {
