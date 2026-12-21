@@ -1,7 +1,7 @@
 name: smartmess_ai
-description: SmartMess AI student and security guard mobile application.
+description: SmartMess AI mobile application for students and security guards.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.2.0+12
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
