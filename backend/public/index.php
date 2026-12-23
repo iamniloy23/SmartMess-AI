@@ -902,51 +902,278 @@ try {
         if(!$mess)json_response(['error'=>'Mess ID not found'],404);json_response(['mess'=>$mess]);
     }
     if ($method === 'POST' && $path === '/messes/join') {
-        $u=auth_user(['student']);require_fields($data,['mess_code']);
-        if(active_membership((int)$u['id']))json_response(['error'=>'Leave your current mess before joining another'],409);
-        $stmt=db()->prepare('SELECT * FROM messes WHERE mess_code=?');$stmt->execute([$data['mess_code']]);$mess=$stmt->fetch();if(!$mess)json_response(['error'=>'Mess not found'],404);
-        $stmt=db()->prepare('INSERT INTO memberships (mess_id,user_id,status) VALUES (?,?,"pending") ON DUPLICATE KEY UPDATE status="pending"');$stmt->execute([$mess['id'],$u['id']]);
-        notify_user((int)$mess['manager_id'],'New join request',$u['full_name'].' requested to join '.$mess['name'],(int)$mess['id']);json_response(['ok'=>true,'status'=>'pending'],201);
+        $u = auth_user(['student']);
+        require_fields($data, ['mess_code']);
+
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+
+            // Serialize join submissions with manager approvals for this student.
+            $studentLock = $pdo->prepare(
+                'SELECT id FROM users WHERE id = ? AND role = "student" FOR UPDATE'
+            );
+            $studentLock->execute([(int)$u['id']]);
+            if (!$studentLock->fetch()) {
+                $pdo->rollBack();
+                json_response(['error' => 'Student account not found'], 404);
+            }
+
+            if (active_membership((int)$u['id'])) {
+                $pdo->rollBack();
+                json_response(['error' => 'Leave your current mess before joining another'], 409);
+            }
+
+            $messStmt = $pdo->prepare('SELECT * FROM messes WHERE mess_code = ? LIMIT 1');
+            $messStmt->execute([$data['mess_code']]);
+            $mess = $messStmt->fetch();
+            if (!$mess) {
+                $pdo->rollBack();
+                json_response(['error' => 'Mess not found'], 404);
+            }
+
+            $membershipStmt = $pdo->prepare(
+                'INSERT INTO memberships (mess_id, user_id, status)
+                 VALUES (?, ?, "pending")
+                 ON DUPLICATE KEY UPDATE status = "pending"'
+            );
+            $membershipStmt->execute([(int)$mess['id'], (int)$u['id']]);
+
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+
+        try {
+            notify_user(
+                (int)$mess['manager_id'],
+                'New join request',
+                $u['full_name'] . ' requested to join ' . $mess['name'],
+                (int)$mess['id']
+            );
+        } catch (Throwable $notificationError) {
+            error_log('Failed to create join-request notification: ' . $notificationError->getMessage());
+        }
+
+        json_response(['ok' => true, 'status' => 'pending'], 201);
     }
     if ($method === 'POST' && $path === '/messes/leave') {
-        $u=auth_user(['student']);$mm=active_membership((int)$u['id']);if(!$mm)json_response(['error'=>'No active mess'],404);
-        db()->prepare('UPDATE memberships SET status="left",left_at=NOW() WHERE id=?')->execute([$mm['id']]);json_response(['ok'=>true,'history_preserved'=>true]);
+        $u = auth_user(['student']);
+        $pdo = db();
+
+        try {
+            $pdo->beginTransaction();
+
+            // Lock the student row so an approval cannot run concurrently with leaving.
+            $studentLock = $pdo->prepare(
+                'SELECT id FROM users WHERE id = ? AND role = "student" FOR UPDATE'
+            );
+            $studentLock->execute([(int)$u['id']]);
+            if (!$studentLock->fetch()) {
+                $pdo->rollBack();
+                json_response(['error' => 'Student account not found'], 404);
+            }
+
+            // Also clears duplicate active rows created by the previous approval bug.
+            $leaveStmt = $pdo->prepare(
+                'UPDATE memberships
+                 SET status = "left", left_at = NOW()
+                 WHERE user_id = ? AND status = "active"'
+            );
+            $leaveStmt->execute([(int)$u['id']]);
+            $leftCount = $leaveStmt->rowCount();
+
+            if ($leftCount === 0) {
+                $pdo->rollBack();
+                json_response(['error' => 'No active mess'], 404);
+            }
+
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+
+        json_response([
+            'ok' => true,
+            'history_preserved' => true,
+            'left_count' => $leftCount
+        ]);
     }
-    if ($method === 'GET' && preg_match('#^/messes/(\d+)/join-requests$#',$path,$m)) {
-        $u=auth_user(['manager']);$mess=manager_mess((int)$u['id'],(int)$m[1]);
-        $stmt=db()->prepare('SELECT mm.id AS membership_id,u.full_name,u.login_id,mm.created_at FROM memberships mm JOIN users u ON u.id=mm.user_id WHERE mm.mess_id=? AND mm.status="pending" ORDER BY mm.created_at');
-        $stmt->execute([$mess['id']]);json_response(['requests'=>$stmt->fetchAll()]);
+    if ($method === 'GET' && preg_match('#^/messes/(\\d+)/join-requests$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id'], (int)$m[1]);
+        $stmt = db()->prepare(
+            'SELECT mm.id AS membership_id, u.full_name, u.login_id, mm.created_at
+             FROM memberships mm
+             JOIN users u ON u.id = mm.user_id
+             WHERE mm.mess_id = ? AND mm.status = "pending"
+             ORDER BY mm.created_at'
+        );
+        $stmt->execute([(int)$mess['id']]);
+        json_response(['requests' => $stmt->fetchAll()]);
     }
-    if ($method === 'POST' && preg_match('#^/join-requests/(\d+)/review$#', $path, $m)) {
+    if ($method === 'POST' && preg_match('#^/join-requests/(\\d+)/review$#', $path, $m)) {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
         require_fields($data, ['decision']);
+
         if (!in_array($data['decision'], ['approve', 'reject'], true)) {
             json_response(['error' => 'Decision must be approve or reject'], 422);
         }
-        $stmt = db()->prepare(
-            'SELECT mm.id, mm.user_id, mm.mess_id, me.name
+
+        $pdo = db();
+        // Read the student ID first; every operation that can change a student's
+        // active membership then locks this same users row before touching memberships.
+        $candidateStmt = $pdo->prepare(
+            'SELECT mm.user_id
              FROM memberships mm
              JOIN messes me ON me.id = mm.mess_id
-             WHERE mm.id = ? AND me.manager_id = ? AND mm.mess_id = ? AND mm.status = "pending"'
+             WHERE mm.id = ? AND me.manager_id = ? AND mm.mess_id = ? AND mm.status = "pending"
+             LIMIT 1'
         );
-        $stmt->execute([(int)$m[1], (int)$u['id'], (int)$mess['id']]);
-        $request = $stmt->fetch();
-        if (!$request) json_response(['error' => 'Join request not found in the selected mess'], 404);
+        $candidateStmt->execute([(int)$m[1], (int)$u['id'], (int)$mess['id']]);
+        $candidate = $candidateStmt->fetch();
+        if (!$candidate) {
+            json_response(['error' => 'Join request not found in the selected mess'], 404);
+        }
 
-        $status = $data['decision'] === 'approve' ? 'active' : 'rejected';
-        db()->prepare('UPDATE memberships SET status = ?, joined_at = IF(? = "active", NOW(), joined_at) WHERE id = ?')
-            ->execute([$status, $status, $request['id']]);
+        $cancelledRequests = [];
+        try {
+            $pdo->beginTransaction();
 
-        notify_user(
-            (int)$request['user_id'],
-            'Mess join request ' . $data['decision'],
-            $data['decision'] === 'approve'
-                ? 'You joined ' . $request['name']
-                : 'Your request to join ' . $request['name'] . ' was rejected.',
-            (int)$request['mess_id']
-        );
-        json_response(['ok' => true, 'status' => $status]);
+            // This parent-row lock serializes approvals from different mess managers.
+            $studentLock = $pdo->prepare(
+                'SELECT id FROM users WHERE id = ? AND role = "student" FOR UPDATE'
+            );
+            $studentLock->execute([(int)$candidate['user_id']]);
+            if (!$studentLock->fetch()) {
+                $pdo->rollBack();
+                json_response(['error' => 'Student account not found'], 404);
+            }
+
+            // Re-check the request after acquiring the student lock. Another
+            // manager may have approved a different request while we were waiting.
+            $requestStmt = $pdo->prepare(
+                'SELECT mm.id, mm.user_id, mm.mess_id, me.name, u.full_name
+                 FROM memberships mm
+                 JOIN messes me ON me.id = mm.mess_id
+                 JOIN users u ON u.id = mm.user_id
+                 WHERE mm.id = ? AND me.manager_id = ? AND mm.mess_id = ? AND mm.status = "pending"
+                 FOR UPDATE'
+            );
+            $requestStmt->execute([(int)$m[1], (int)$u['id'], (int)$mess['id']]);
+            $request = $requestStmt->fetch();
+            if (!$request) {
+                $pdo->rollBack();
+                json_response([
+                    'error' => 'This join request is no longer pending. The student may have joined another mess.'
+                ], 409);
+            }
+
+            $status = $data['decision'] === 'approve' ? 'active' : 'rejected';
+            if ($status === 'active') {
+                $activeStmt = $pdo->prepare(
+                    'SELECT me.id, me.name
+                     FROM memberships mm
+                     JOIN messes me ON me.id = mm.mess_id
+                     WHERE mm.user_id = ? AND mm.status = "active"
+                     ORDER BY mm.id DESC
+                     LIMIT 1'
+                );
+                $activeStmt->execute([(int)$request['user_id']]);
+                $existingActiveMess = $activeStmt->fetch();
+
+                if ($existingActiveMess) {
+                    $pdo->rollBack();
+                    json_response([
+                        'error' => 'This student already belongs to ' . $existingActiveMess['name'] .
+                            '. Ask the student to leave their current mess before approving another request.'
+                    ], 409);
+                }
+
+                // Closing other pending requests prevents other managers from
+                // approving this student into a second mess later.
+                $otherRequestsStmt = $pdo->prepare(
+                    'SELECT mm.id, mm.mess_id, me.manager_id, me.name
+                     FROM memberships mm
+                     JOIN messes me ON me.id = mm.mess_id
+                     WHERE mm.user_id = ? AND mm.status = "pending" AND mm.id <> ?
+                     ORDER BY mm.id'
+                );
+                $otherRequestsStmt->execute([(int)$request['user_id'], (int)$request['id']]);
+                $cancelledRequests = $otherRequestsStmt->fetchAll();
+            }
+
+            $updateRequestStmt = $pdo->prepare(
+                'UPDATE memberships
+                 SET status = ?, joined_at = IF(? = "active", NOW(), joined_at)
+                 WHERE id = ? AND status = "pending"'
+            );
+            $updateRequestStmt->execute([$status, $status, (int)$request['id']]);
+
+            if ($status === 'active' && $cancelledRequests) {
+                $cancelOtherRequestsStmt = $pdo->prepare(
+                    'UPDATE memberships
+                     SET status = "rejected"
+                     WHERE user_id = ? AND status = "pending" AND id <> ?'
+                );
+                $cancelOtherRequestsStmt->execute([(int)$request['user_id'], (int)$request['id']]);
+            }
+
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+
+        // Notification failures must not undo or misreport a committed approval.
+        try {
+            if ($status === 'active') {
+                $studentMessage = 'You joined ' . $request['name'] . '.';
+                if ($cancelledRequests) {
+                    $studentMessage .= ' Your other pending join requests were automatically closed.';
+                }
+                notify_user(
+                    (int)$request['user_id'],
+                    'Mess join request approved',
+                    $studentMessage,
+                    (int)$request['mess_id']
+                );
+
+                foreach ($cancelledRequests as $otherRequest) {
+                    notify_user(
+                        (int)$otherRequest['manager_id'],
+                        'Join request closed',
+                        $request['full_name'] . ' joined ' . $request['name'] .
+                            ', so this request was automatically closed.',
+                        (int)$otherRequest['mess_id']
+                    );
+                }
+            } else {
+                notify_user(
+                    (int)$request['user_id'],
+                    'Mess join request rejected',
+                    'Your request to join ' . $request['name'] . ' was rejected.',
+                    (int)$request['mess_id']
+                );
+            }
+        } catch (Throwable $notificationError) {
+            error_log('Failed to create join-review notification: ' . $notificationError->getMessage());
+        }
+
+        json_response([
+            'ok' => true,
+            'status' => $status,
+            'cancelled_requests' => count($cancelledRequests)
+        ]);
     }
     if ($method === 'POST' && preg_match('#^/members/(\d+)/remove$#', $path, $m)) {
         $u = auth_user(['manager']);
