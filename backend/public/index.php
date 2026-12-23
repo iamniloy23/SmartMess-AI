@@ -1034,7 +1034,7 @@ try {
             'SELECT mm.user_id
              FROM memberships mm
              JOIN messes me ON me.id = mm.mess_id
-             WHERE mm.id = ? AND me.manager_id = ? AND mm.mess_id = ? AND mm.status = "pending"
+             WHERE mm.id = ? AND me.manager_id = ? AND mm.mess_id = ?
              LIMIT 1'
         );
         $candidateStmt->execute([(int)$m[1], (int)$u['id'], (int)$mess['id']]);
