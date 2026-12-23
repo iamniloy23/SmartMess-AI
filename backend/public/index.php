@@ -697,13 +697,63 @@ try {
             'staff' => $stmt->fetchAll()
         ]);
     }
+    // Browser Maps keys are client-facing and must be restricted to the Manager Portal origin.
+    if ($method === 'GET' && $path === '/maps/config') {
+        $mapsApiKey = trim((string)(getenv('GOOGLE_MAPS_WEB_API_KEY') ?: ''));
+        json_response([
+            'maps_api_key' => $mapsApiKey,
+            'available' => $mapsApiKey !== ''
+        ]);
+    }
+
     if ($method === 'POST' && $path === '/messes') {
-        $u=auth_user(['manager']); require_fields($data,['name']);
+        $u = auth_user(['manager']);
+        require_fields($data, ['name']);
         ensure_mess_coordinates_schema();
-        $code = strtoupper(preg_replace('/[^A-Z0-9]/','',substr($data['name'],0,3))).'-'.random_int(1000,9999);
-        $stmt=db()->prepare('INSERT INTO messes (manager_id,name,mess_code,address,capacity) VALUES (?,?,?,?,?)');
-        $stmt->execute([$u['id'],$data['name'],$code,$data['address']??null,max(1,(int)($data['capacity']??50))]);
-        json_response(['id'=>(int)db()->lastInsertId(),'mess_code'=>$code],201);
+
+        $latitudeText = trim((string)($data['latitude'] ?? ''));
+        $longitudeText = trim((string)($data['longitude'] ?? ''));
+        if (($latitudeText === '') !== ($longitudeText === '')) {
+            json_response(['error' => 'Provide both map coordinates or leave both empty.'], 422);
+        }
+
+        $latitude = null;
+        $longitude = null;
+        if ($latitudeText !== '') {
+            if (!is_numeric($latitudeText) || !is_numeric($longitudeText)) {
+                json_response(['error' => 'Map coordinates must be valid numbers.'], 422);
+            }
+            $latitude = (float)$latitudeText;
+            $longitude = (float)$longitudeText;
+            if ($latitude < -90 || $latitude > 90 || $longitude < -180 || $longitude > 180) {
+                json_response(['error' => 'Map coordinates are outside their valid range.'], 422);
+            }
+        }
+
+        $name = trim((string)$data['name']);
+        if ($name === '' || mb_strlen($name) > 150) {
+            json_response(['error' => 'Mess name must contain 1 to 150 characters.'], 422);
+        }
+        $address = trim((string)($data['address'] ?? ''));
+        if (mb_strlen($address) > 255) {
+            json_response(['error' => 'Address must be 255 characters or fewer.'], 422);
+        }
+
+        $code = strtoupper(preg_replace('/[^A-Z0-9]/', '', substr($name, 0, 3))) . '-' . random_int(1000, 9999);
+        $stmt = db()->prepare(
+            'INSERT INTO messes (manager_id, name, mess_code, address, latitude, longitude, capacity)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            (int)$u['id'],
+            $name,
+            $code,
+            $address === '' ? null : $address,
+            $latitude,
+            $longitude,
+            max(1, (int)($data['capacity'] ?? 50))
+        ]);
+        json_response(['id' => (int)db()->lastInsertId(), 'mess_code' => $code], 201);
     }
     // Return only this manager's messes for the portal's active-mess selector.
     if ($method === 'GET' && $path === '/my-messes') {
