@@ -10,6 +10,8 @@ const state = {
     activeMembers: 0,
     messCapacity: 0,
     messAddress: '',
+    messLatitude: '',
+    messLongitude: '',
     members: [],
     requests: [],
     payments: [],
@@ -970,10 +972,14 @@ function manageMess() {
         <div class="grid two">
             <section class="card">
                 <h2>Edit mess information</h2>
-                <p class="subtle">Update your mess name, address or total seat capacity. Your Mess ID will remain unchanged.</p>
+                <p class="subtle">Update your mess name, address, location coordinates or total seat capacity. Your Mess ID will remain unchanged.</p>
                 <form id="messSettingsForm">
                     <div class="field"><label>Mess name</label><input name="name" type="text" maxlength="150" value="${esc(state.mess)}" required></div>
-                    <div class="field"><label>Address</label><input name="address" type="text" maxlength="255" value="${esc(state.messAddress || '')}" placeholder="Enter your mess address"></div>
+                    <div class="field"><label>Address / area</label><input name="address" type="text" maxlength="255" value="${esc(state.messAddress || '')}" placeholder="Example: Bashundhara R/A, Dhaka"></div>
+                    <div class="field"><label>Mess latitude</label><input name="latitude" type="number" min="-90" max="90" step="any" value="${esc(state.messLatitude ?? '')}" placeholder="Example: 23.7806"></div>
+                    <div class="field"><label>Mess longitude</label><input name="longitude" type="number" min="-180" max="180" step="any" value="${esc(state.messLongitude ?? '')}" placeholder="Example: 90.4074"></div>
+                    <button class="btn outline" type="button" data-action="capture-mess-location">Use my current location</button>
+                    <p class="subtle">Use this while you are physically at the mess, or enter its coordinates manually. Nearby search only shows messes with saved coordinates. Student locations are never stored.</p>
                     <div class="field"><label>Mess ID (cannot be changed)</label><input type="text" value="${esc(state.messId)}" readonly></div>
                     <div class="field"><label>Total seats / capacity</label><input name="capacity" type="number" min="${Math.max(1, activeMembers)}" step="1" value="${capacity}" required><small class="subtle">Capacity cannot be lower than the ${activeMembers} currently active members.</small></div>
                     <button class="btn" type="submit">Save mess changes</button>
@@ -3706,6 +3712,8 @@ function clearManagerMessData() {
     state.messId = '—';
     state.messCapacity = 0;
     state.messAddress = '';
+    state.messLatitude = '';
+    state.messLongitude = '';
     state.activeMembers = 0;
     state.members = [];
     state.requests = [];
@@ -3793,6 +3801,8 @@ async function loadManagerMess(preferredMessId = null) {
         state.messId = mess.mess_code;
         state.messCapacity = Number(mess.capacity);
         state.messAddress = mess.address || '';
+        state.messLatitude = mess.latitude ?? '';
+        state.messLongitude = mess.longitude ?? '';
 
         await loadManagerData();
 
@@ -3803,6 +3813,8 @@ async function loadManagerMess(preferredMessId = null) {
                 name: mess.name,
                 mess_code: mess.mess_code,
                 address: mess.address,
+                latitude: mess.latitude,
+                longitude: mess.longitude,
                 capacity: mess.capacity,
                 active_members: state.activeMembers
             };
@@ -3974,6 +3986,43 @@ app.addEventListener('click', async e => {
     const a = e.target.closest('[data-action]');
     if (!a) return;
     const action = a.dataset.action;
+
+    if (action === 'capture-mess-location') {
+        const latitudeInput = app.querySelector('#messSettingsForm [name="latitude"]');
+        const longitudeInput = app.querySelector('#messSettingsForm [name="longitude"]');
+        if (!latitudeInput || !longitudeInput) return;
+
+        if (!window.isSecureContext || !navigator.geolocation) {
+            notice('Location access requires a supported browser and a secure HTTPS connection.');
+            return;
+        }
+
+        const previousLabel = a.textContent;
+        a.disabled = true;
+        a.textContent = 'Getting location...';
+
+        navigator.geolocation.getCurrentPosition(
+            position => {
+                latitudeInput.value = position.coords.latitude.toFixed(7);
+                longitudeInput.value = position.coords.longitude.toFixed(7);
+                a.disabled = false;
+                a.textContent = previousLabel;
+                notice('Coordinates added. Save mess changes to make this location available to students.');
+            },
+            error => {
+                a.disabled = false;
+                a.textContent = previousLabel;
+                const message = error.code === error.PERMISSION_DENIED
+                    ? 'Location permission was denied. Allow location access in your browser settings or enter coordinates manually.'
+                    : error.code === error.TIMEOUT
+                        ? 'Could not get your location in time. Try again or enter coordinates manually.'
+                        : 'Could not get your current location. Check that device location services are enabled.';
+                notice(message);
+            },
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        );
+        return;
+    }
     const switchMessAction = action.match(/^switch-mess-(\d+)$/);
     if (switchMessAction) {
         await switchManagerMess(Number(switchMessAction[1]));
@@ -4881,6 +4930,25 @@ app.addEventListener('submit', async e => {
   if (form.id === 'messSettingsForm') {
     const name = String(d.name || '').trim();
     const address = String(d.address || '').trim();
+    const latitudeText = String(d.latitude ?? '').trim();
+    const longitudeText = String(d.longitude ?? '').trim();
+
+    if ((latitudeText === '') !== (longitudeText === '')) {
+      notice('Enter both latitude and longitude, or clear both fields.');
+      return;
+    }
+
+    const latitude = latitudeText === '' ? null : Number(latitudeText);
+    const longitude = longitudeText === '' ? null : Number(longitudeText);
+    if (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) {
+      notice('Latitude must be a number between -90 and 90.');
+      return;
+    }
+    if (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) {
+      notice('Longitude must be a number between -180 and 180.');
+      return;
+    }
+
     const capacity = Number(d.capacity);
 
     if (!name || name.length > 150) {
@@ -4908,7 +4976,7 @@ app.addEventListener('submit', async e => {
         '/my-mess',
         {
           method: 'PUT',
-          body: { name, address, capacity }
+          body: { name, address, capacity, latitude, longitude }
         }
       );
 
