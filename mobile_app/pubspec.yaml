@@ -12,6 +12,8 @@ dependencies:
   http: ^1.2.2
   flutter_secure_storage: ^10.3.4
   geolocator: ^14.2.0
+  google_maps_flutter: ^2.20.1
+  flutter_places_sdk: ^0.1.0
 
 dev_dependencies:
   flutter_test:

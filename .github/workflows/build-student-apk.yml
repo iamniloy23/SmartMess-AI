@@ -37,7 +37,14 @@ jobs:
 
       - name: Build release APK
         working-directory: mobile_app
-        run: flutter build apk --release
+        env:
+          GOOGLE_MAPS_ANDROID_API_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_API_KEY }}
+        run: |
+          if [ -z "$GOOGLE_MAPS_ANDROID_API_KEY" ]; then
+            echo "::warning::GOOGLE_MAPS_ANDROID_API_KEY is not configured. The APK will build, but Google Maps features will remain unavailable."
+          fi
+          flutter build apk --release \
+            --dart-define=GOOGLE_MAPS_ANDROID_API_KEY="$GOOGLE_MAPS_ANDROID_API_KEY"
 
       - name: Verify APK
         working-directory: mobile_app
