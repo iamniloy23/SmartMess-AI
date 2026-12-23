@@ -880,6 +880,23 @@ try {
         json_response(['ok' => true, 'id' => (int)db()->lastInsertId()], 201);
     }
 
+    // Public-to-authenticated-students directory of messes with available capacity.
+    if ($method === 'GET' && $path === '/messes') {
+        auth_user(['student']);
+        $stmt = db()->query(
+            'SELECT m.id, m.name, m.mess_code, m.address, m.capacity,
+                    (SELECT COUNT(*) FROM memberships mm
+                     WHERE mm.mess_id = m.id AND mm.status = "active") AS active_members
+             FROM messes m
+             WHERE m.capacity > (
+                 SELECT COUNT(*) FROM memberships mm
+                 WHERE mm.mess_id = m.id AND mm.status = "active"
+             )
+             ORDER BY m.name ASC'
+        );
+        json_response(['messes' => $stmt->fetchAll()]);
+    }
+
     if ($method === 'GET' && preg_match('#^/messes/([A-Za-z0-9-]+)$#',$path,$m)) {
         $stmt=db()->prepare('SELECT id,name,mess_code,address,capacity,(SELECT COUNT(*) FROM memberships mm WHERE mm.mess_id=messes.id AND mm.status="active") AS active_members FROM messes WHERE mess_code=? LIMIT 1');$stmt->execute([$m[1]]);$mess=$stmt->fetch();
         if(!$mess)json_response(['error'=>'Mess ID not found'],404);json_response(['mess'=>$mess]);
