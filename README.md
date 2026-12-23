@@ -106,7 +106,7 @@ curl -X POST http://127.0.0.1:8000/api/auth/register \
 - `GET /api/health`
 - `PUT /api/me` for profile updates; `POST /api/staff` for manager-created guard/kitchen staff accounts
 - `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me`
-- `POST /api/messes`, `GET /api/messes/{MESS_CODE}`, `POST /api/messes/join`, `POST /api/messes/leave`
+- `POST /api/messes`, `GET /api/messes`, `GET /api/messes/{MESS_CODE}`, `POST /api/messes/nearby`, `POST /api/messes/join`, `POST /api/messes/leave`
 - `GET /api/messes/{MESS_ID}/members`, `GET /api/messes/{MESS_ID}/join-requests`
 - `POST /api/join-requests/{membership_id}/review`, `POST /api/members/{membership_id}/remove`, `POST /api/members/{membership_id}/rent`
 - `POST /api/rent-payments`, `GET /api/rent-payments`, `POST /api/rent-payments/{id}/review`
@@ -116,6 +116,8 @@ curl -X POST http://127.0.0.1:8000/api/auth/register \
 - `POST /api/issues`, `GET /api/issues`, `POST /api/issues/{id}/reply`, `GET /api/notifications`
 - Phase 2: `POST /api/gate-events`, `GET /api/gate-events`, `POST /api/gate-events/{id}/correct`, `GET /api/predictions`
 - `GET /api/reports`
+
+Nearby mess discovery uses `POST /api/messes/nearby` with the student's current `latitude`, `longitude` and `radius_km`. The API returns available messes within the requested radius, sorted by distance. The student's coordinates are used only for that request and are not stored. Managers set each mess's coordinates in Manager Portal → Manage mess; they can capture the current browser location while physically at the mess or enter coordinates manually. Existing messes without coordinates remain visible in normal name/address/Mess ID search but are omitted from Nearby results.
 
 Some endpoints are a first implementation scaffold; add pagination, full input validation, audit logging for every sensitive change, and authorization tests before production use. The demo mobile and web page buttons are not yet wired to these endpoints.
 
