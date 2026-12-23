@@ -960,7 +960,7 @@ try {
                     m.capacity,
                     (SELECT COUNT(*) FROM memberships mm
                      WHERE mm.mess_id = m.id AND mm.status = "active") AS active_members,
-                    ROUND(' . $distanceExpression . ', 2) AS distance_km
+                    ' . $distanceExpression . ' AS distance_km
              FROM messes m
              WHERE m.latitude IS NOT NULL
                AND m.longitude IS NOT NULL
