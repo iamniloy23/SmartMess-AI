@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'api_client.dart';
 
 const Color smGreen = Color(0xFF08765B);
@@ -1475,8 +1476,14 @@ class _JoinMessPageState extends State<JoinMessPage> {
   bool checking = false;
   bool sending = false;
   bool sent = false;
+  bool nearbyMode = false;
+
+  double radiusKm = 5;
+  double? nearbyLatitude;
+  double? nearbyLongitude;
 
   String? listErrorMessage;
+  String? listEmptyMessage;
   String? errorMessage;
 
   @override
@@ -1496,6 +1503,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
     setState(() {
       loadingMesses = true;
       listErrorMessage = null;
+      listEmptyMessage = null;
     });
 
     try {
@@ -1523,6 +1531,95 @@ class _JoinMessPageState extends State<JoinMessPage> {
         loadingMesses = false;
       });
     }
+  }
+
+  Future<void> _loadNearbyMesses({bool refreshLocation = true}) async {
+    setState(() {
+      nearbyMode = true;
+      loadingMesses = true;
+      listErrorMessage = null;
+      listEmptyMessage = null;
+    });
+
+    try {
+      if (refreshLocation || nearbyLatitude == null || nearbyLongitude == null) {
+        final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+        if (!serviceEnabled) {
+          throw Exception(
+            'Location services are turned off. Enable them or use Search all.',
+          );
+        }
+
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) {
+          permission = await Geolocator.requestPermission();
+        }
+        if (permission == LocationPermission.denied) {
+          throw Exception(
+            'Location permission was denied. You can still search by area or Mess ID.',
+          );
+        }
+        if (permission == LocationPermission.deniedForever) {
+          throw Exception(
+            'Location permission is permanently denied. Enable it in app settings to use Nearby search.',
+          );
+        }
+
+        final position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 15),
+          ),
+        );
+        nearbyLatitude = position.latitude;
+        nearbyLongitude = position.longitude;
+      }
+
+      final result = await smartMessApi.post(
+        '/messes/nearby',
+        {
+          'latitude': nearbyLatitude,
+          'longitude': nearbyLongitude,
+          'radius_km': radiusKm,
+        },
+      );
+      final rawMesses = result['messes'];
+
+      if (rawMesses is! List) {
+        throw const FormatException('Invalid nearby mess search response.');
+      }
+
+      if (!mounted) return;
+
+      final messes = rawMesses
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      final hasLocatedMesses = result['has_located_available_messes'] == true;
+
+      setState(() {
+        availableMesses = messes;
+        listEmptyMessage = messes.isNotEmpty
+            ? null
+            : hasLocatedMesses
+                ? 'No available messes found within ${radiusKm.toStringAsFixed(0)} km. Try a wider radius or search by area.'
+                : 'No available mess has saved location coordinates yet. Ask mess managers to add their location in the Manager Portal.';
+        loadingMesses = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        listErrorMessage = error.toString().replaceFirst('Exception: ', '');
+        loadingMesses = false;
+      });
+    }
+  }
+
+  Future<void> _refreshMesses() {
+    return nearbyMode
+        ? _loadNearbyMesses(refreshLocation: true)
+        : _loadAvailableMesses();
   }
 
   Future<void> _checkMess() async {
@@ -1625,6 +1722,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
     final members = int.tryParse(item['active_members']?.toString() ?? '') ?? 0;
     final capacity = int.tryParse(item['capacity']?.toString() ?? '') ?? 0;
     final isSelected = mess?['mess_code']?.toString() == code;
+    final distanceKm = double.tryParse(item['distance_km']?.toString() ?? '');
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -1662,6 +1760,13 @@ class _JoinMessPageState extends State<JoinMessPage> {
               MenuLine('Mess ID', code),
               MenuLine('Members', '$members / $capacity'),
               if (address.isNotEmpty) MenuLine('Location', address),
+              if (distanceKm != null)
+                MenuLine(
+                  'Distance',
+                  distanceKm < 1
+                      ? '${(distanceKm * 1000).round()} m away'
+                      : '${distanceKm.toStringAsFixed(1)} km away',
+                ),
               const SizedBox(height: 5),
               Text(
                 '${(capacity - members).clamp(0, capacity)} spots available',
@@ -1697,7 +1802,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
     }).toList();
 
     return RefreshIndicator(
-      onRefresh: _loadAvailableMesses,
+      onRefresh: _refreshMesses,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(18),
@@ -1731,6 +1836,78 @@ class _JoinMessPageState extends State<JoinMessPage> {
             ),
           ),
           const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Search all'),
+                selected: !nearbyMode,
+                onSelected: (selected) {
+                  if (!selected || !nearbyMode) return;
+                  setState(() {
+                    nearbyMode = false;
+                    nearbyLatitude = null;
+                    nearbyLongitude = null;
+                  });
+                  _loadAvailableMesses();
+                },
+              ),
+              ChoiceChip(
+                label: const Text('Nearby'),
+                avatar: const Icon(Icons.my_location, size: 17),
+                selected: nearbyMode,
+                onSelected: (selected) {
+                  if (!selected || nearbyMode) return;
+                  setState(() => nearbyMode = true);
+                  _loadNearbyMesses();
+                },
+              ),
+            ],
+          ),
+          if (nearbyMode) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Search radius',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                SizedBox(
+                  width: 130,
+                  child: DropdownButtonFormField<double>(
+                    value: radiusKm,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [2.0, 5.0, 10.0, 20.0]
+                        .map(
+                          (radius) => DropdownMenuItem<double>(
+                            value: radius,
+                            child: Text('${radius.toStringAsFixed(0)} km'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value == null || value == radiusKm) return;
+                      setState(() => radiusKm = value);
+                      if (nearbyLatitude != null && nearbyLongitude != null) {
+                        _loadNearbyMesses(refreshLocation: false);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            const Text(
+              'Your location is used for this search only and is not saved.',
+              style: TextStyle(color: smMuted, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 12),
           if (loadingMesses)
             const Padding(
               padding: EdgeInsets.all(24),
@@ -1763,9 +1940,11 @@ class _JoinMessPageState extends State<JoinMessPage> {
                   const Icon(Icons.search_off, size: 34, color: smMuted),
                   const SizedBox(height: 8),
                   Text(
-                    availableMesses.isEmpty
-                        ? 'No messes with available spaces right now.'
-                        : 'No messes match your search.',
+                    nearbyMode
+                        ? (listEmptyMessage ?? 'No nearby messes found.')
+                        : availableMesses.isEmpty
+                            ? 'No messes with available spaces right now.'
+                            : 'No messes match your search.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: smMuted),
                   ),
@@ -1774,7 +1953,9 @@ class _JoinMessPageState extends State<JoinMessPage> {
             )
           else ...[
             Text(
-              '${filteredMesses.length} mess${filteredMesses.length == 1 ? '' : 'es'} found',
+              nearbyMode
+                  ? '${filteredMesses.length} nearby mess${filteredMesses.length == 1 ? '' : 'es'} within ${radiusKm.toStringAsFixed(0)} km'
+                  : '${filteredMesses.length} mess${filteredMesses.length == 1 ? '' : 'es'} found',
               style: const TextStyle(color: smMuted, fontSize: 12),
             ),
             const SizedBox(height: 8),
