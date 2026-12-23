@@ -6920,7 +6920,7 @@ class _NearbyMessMapPickerDialogState
             title: name,
             snippet: distance == null
                 ? (mess['address']?.toString() ?? '')
-                : distance.toStringAsFixed(1) + ' km away',
+                : '${distance.toStringAsFixed(1)} km away',
           ),
         ),
       );
@@ -7170,9 +7170,7 @@ class _NearbyMessMapPickerDialogState
                   Expanded(
                     child: Text(
                       _selectedAddress ??
-                          _selectedPosition.latitude.toStringAsFixed(5) +
-                              ', ' +
-                              _selectedPosition.longitude.toStringAsFixed(5),
+                          '${_selectedPosition.latitude.toStringAsFixed(5)}, ${_selectedPosition.longitude.toStringAsFixed(5)}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
