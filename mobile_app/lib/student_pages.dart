@@ -1927,7 +1927,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
                     style: const TextStyle(color: smMuted),
                   ),
                   TextButton(
-                    onPressed: _loadAvailableMesses,
+                    onPressed: _refreshMesses,
                     child: const Text('Try again'),
                   ),
                 ],
@@ -1941,7 +1941,9 @@ class _JoinMessPageState extends State<JoinMessPage> {
                   const SizedBox(height: 8),
                   Text(
                     nearbyMode
-                        ? (listEmptyMessage ?? 'No nearby messes found.')
+                        ? availableMesses.isEmpty
+                            ? (listEmptyMessage ?? 'No nearby messes found.')
+                            : 'No nearby messes match your search.'
                         : availableMesses.isEmpty
                             ? 'No messes with available spaces right now.'
                             : 'No messes match your search.',
