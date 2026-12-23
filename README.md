@@ -219,6 +219,11 @@ flutter pub get
 flutter build apk --release --dart-define=GOOGLE_MAPS_ANDROID_API_KEY="$GOOGLE_MAPS_ANDROID_API_KEY"
 ```
 
-For the GitHub Actions APK workflow, add a repository Actions secret named `GOOGLE_MAPS_ANDROID_API_KEY`. The build can still run without it, but map features will be unavailable in that APK. Never commit an API key to Git.
+For the GitHub Actions APK workflow to build an APK that can use the same Android-restricted key, add two repository Actions secrets:
+
+- `GOOGLE_MAPS_ANDROID_API_KEY`: the Android key described above.
+- `ANDROID_DEBUG_KEYSTORE_BASE64`: Base64 text of the same local debug keystore whose SHA-1 you allowed in Google Cloud. On your Mac, run `base64 -i ~/.android/debug.keystore | pbcopy`, then paste the clipboard value into this GitHub secret. This makes the CI APK use the same debug signing certificate as your local build, so the Android package + SHA-1 restriction matches.
+
+If you do not set the keystore secret, GitHub uses a different runner debug certificate; an Android-restricted key set up for your Mac will not authenticate the CI APK. The workflow still builds, but the map may not load. Never commit either key or keystore to Git.
 
 Google Maps Platform requires billing to be enabled for production keys. Pricing depends on the API and actual usage; the Maps SDK for Android currently has an unlimited no-cost usage cap, while web Dynamic Maps and Places have monthly free usage caps followed by pay-as-you-go charges. Set API restrictions, quotas and budget alerts before sharing the app widely.
