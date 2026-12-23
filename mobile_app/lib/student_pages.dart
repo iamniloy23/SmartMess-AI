@@ -1877,7 +1877,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
                 SizedBox(
                   width: 130,
                   child: DropdownButtonFormField<double>(
-                    value: radiusKm,
+                    initialValue: radiusKm,
                     decoration: const InputDecoration(
                       isDense: true,
                       border: OutlineInputBorder(),
