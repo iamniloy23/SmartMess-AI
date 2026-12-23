@@ -21,6 +21,8 @@ CREATE TABLE messes (
   name VARCHAR(150) NOT NULL,
   mess_code VARCHAR(30) NOT NULL UNIQUE,
   address VARCHAR(255) NULL,
+  latitude DECIMAL(10,7) NULL,
+  longitude DECIMAL(10,7) NULL,
   capacity INT UNSIGNED NOT NULL DEFAULT 50,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (manager_id) REFERENCES users(id)

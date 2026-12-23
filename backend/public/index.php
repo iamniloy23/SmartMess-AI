@@ -188,6 +188,21 @@ function location_column_exists(PDO $pdo, string $table, string $column): bool {
     $stmt->execute([$table, $column]);
     return (int)$stmt->fetchColumn() > 0;
 }
+function ensure_mess_coordinates_schema(): void {
+    static $ready = false;
+    if ($ready) return;
+
+    $pdo = db();
+    if (!location_column_exists($pdo, 'messes', 'latitude')) {
+        $pdo->exec('ALTER TABLE messes ADD COLUMN latitude DECIMAL(10,7) NULL AFTER address');
+    }
+    if (!location_column_exists($pdo, 'messes', 'longitude')) {
+        $pdo->exec('ALTER TABLE messes ADD COLUMN longitude DECIMAL(10,7) NULL AFTER latitude');
+    }
+
+    $ready = true;
+}
+
 function location_index_exists(PDO $pdo, string $table, string $index): bool {
     $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?');
     $stmt->execute([$table, $index]);
@@ -684,6 +699,7 @@ try {
     }
     if ($method === 'POST' && $path === '/messes') {
         $u=auth_user(['manager']); require_fields($data,['name']);
+        ensure_mess_coordinates_schema();
         $code = strtoupper(preg_replace('/[^A-Z0-9]/','',substr($data['name'],0,3))).'-'.random_int(1000,9999);
         $stmt=db()->prepare('INSERT INTO messes (manager_id,name,mess_code,address,capacity) VALUES (?,?,?,?,?)');
         $stmt->execute([$u['id'],$data['name'],$code,$data['address']??null,max(1,(int)($data['capacity']??50))]);
@@ -692,8 +708,9 @@ try {
     // Return only this manager's messes for the portal's active-mess selector.
     if ($method === 'GET' && $path === '/my-messes') {
         $u = auth_user(['manager']);
+        ensure_mess_coordinates_schema();
         $stmt = db()->prepare(
-            'SELECT m.id, m.name, m.mess_code, m.address, m.capacity, m.created_at,
+            'SELECT m.id, m.name, m.mess_code, m.address, m.latitude, m.longitude, m.capacity, m.created_at,
                     (SELECT COUNT(*) FROM memberships mm
                      WHERE mm.mess_id = m.id AND mm.status = "active") AS active_members
              FROM messes m
@@ -707,6 +724,7 @@ try {
     // Get the manager's explicitly selected mess.
     if ($method === 'GET' && $path === '/my-mess') {
         $u = auth_user(['manager']);
+        ensure_mess_coordinates_schema();
 
         // Find the manager's most recently created mess.
         $mess = manager_mess((int)$u['id']);
@@ -717,6 +735,8 @@ try {
                 name,
                 mess_code,
                 address,
+                latitude,
+                longitude,
                 capacity,
                 (
                     SELECT COUNT(*)
@@ -739,10 +759,34 @@ try {
     // Update the authenticated manager's mess information.
     if ($method === 'PUT' && $path === '/my-mess') {
         $u = auth_user(['manager']);
+        ensure_mess_coordinates_schema();
         $mess = manager_mess((int)$u['id']);
 
         $name = trim((string)($data['name'] ?? ''));
         $address = trim((string)($data['address'] ?? ''));
+
+        $latitude = $mess['latitude'] ?? null;
+        $longitude = $mess['longitude'] ?? null;
+        $coordinatesProvided = array_key_exists('latitude', $data) || array_key_exists('longitude', $data);
+        if ($coordinatesProvided) {
+            $latitudeText = trim((string)($data['latitude'] ?? ''));
+            $longitudeText = trim((string)($data['longitude'] ?? ''));
+
+            if ($latitudeText === '' && $longitudeText === '') {
+                $latitude = null;
+                $longitude = null;
+            } elseif ($latitudeText === '' || $longitudeText === '') {
+                json_response(['error' => 'Enter both latitude and longitude, or clear both fields.'], 422);
+            } elseif (!is_numeric($latitudeText) || !is_numeric($longitudeText)) {
+                json_response(['error' => 'Latitude and longitude must be valid numbers.'], 422);
+            } else {
+                $latitude = (float)$latitudeText;
+                $longitude = (float)$longitudeText;
+                if ($latitude < -90 || $latitude > 90 || $longitude < -180 || $longitude > 180) {
+                    json_response(['error' => 'Latitude must be between -90 and 90, and longitude between -180 and 180.'], 422);
+                }
+            }
+        }
 
         $capacity = filter_var(
             $data['capacity'] ?? null,
@@ -792,12 +836,14 @@ try {
         // Update only the mess owned by this manager.
         db()->prepare(
             'UPDATE messes
-            SET name = ?, address = ?, capacity = ?
+            SET name = ?, address = ?, capacity = ?, latitude = ?, longitude = ?
             WHERE id = ? AND manager_id = ?'
         )->execute([
             $name,
             $address === '' ? null : $address,
             $capacity,
+            $latitude,
+            $longitude,
             (int)$mess['id'],
             (int)$u['id']
         ]);
@@ -880,11 +926,76 @@ try {
         json_response(['ok' => true, 'id' => (int)db()->lastInsertId()], 201);
     }
 
+    // Search coordinates are supplied only for this request and are never stored.
+    if ($method === 'POST' && $path === '/messes/nearby') {
+        auth_user(['student']);
+        ensure_mess_coordinates_schema();
+
+        $latitudeRaw = $data['latitude'] ?? null;
+        $longitudeRaw = $data['longitude'] ?? null;
+        $radiusRaw = $data['radius_km'] ?? 5;
+
+        if (!is_numeric($latitudeRaw) || !is_numeric($longitudeRaw) || !is_numeric($radiusRaw)) {
+            json_response(['error' => 'Valid latitude, longitude and radius are required.'], 422);
+        }
+
+        $latitude = (float)$latitudeRaw;
+        $longitude = (float)$longitudeRaw;
+        $radiusKm = (float)$radiusRaw;
+        if ($latitude < -90 || $latitude > 90 || $longitude < -180 || $longitude > 180) {
+            json_response(['error' => 'Latitude or longitude is outside its valid range.'], 422);
+        }
+        if ($radiusKm < 1 || $radiusKm > 50) {
+            json_response(['error' => 'Search radius must be between 1 and 50 km.'], 422);
+        }
+
+        $distanceExpression = '6371.0088 * ACOS(LEAST(1.0, GREATEST(-1.0,
+            COS(RADIANS(?)) * COS(RADIANS(m.latitude)) *
+            COS(RADIANS(m.longitude) - RADIANS(?)) +
+            SIN(RADIANS(?)) * SIN(RADIANS(m.latitude))
+        )))';
+
+        $stmt = db()->prepare(
+            'SELECT m.id, m.name, m.mess_code, m.address, m.latitude, m.longitude,
+                    m.capacity,
+                    (SELECT COUNT(*) FROM memberships mm
+                     WHERE mm.mess_id = m.id AND mm.status = "active") AS active_members,
+                    ' . $distanceExpression . ' AS distance_km
+             FROM messes m
+             WHERE m.latitude IS NOT NULL
+               AND m.longitude IS NOT NULL
+               AND m.capacity > (
+                   SELECT COUNT(*) FROM memberships mm
+                   WHERE mm.mess_id = m.id AND mm.status = "active"
+               )
+             HAVING distance_km <= ?
+             ORDER BY distance_km ASC, m.name ASC'
+        );
+        $stmt->execute([$latitude, $longitude, $latitude, $radiusKm]);
+        $messes = $stmt->fetchAll();
+
+        $locatedAvailableStmt = db()->query(
+            'SELECT COUNT(*) FROM messes m
+             WHERE m.latitude IS NOT NULL AND m.longitude IS NOT NULL
+               AND m.capacity > (
+                   SELECT COUNT(*) FROM memberships mm
+                   WHERE mm.mess_id = m.id AND mm.status = "active"
+               )'
+        );
+
+        json_response([
+            'messes' => $messes,
+            'radius_km' => $radiusKm,
+            'has_located_available_messes' => (int)$locatedAvailableStmt->fetchColumn() > 0
+        ]);
+    }
+
     // Public-to-authenticated-students directory of messes with available capacity.
     if ($method === 'GET' && $path === '/messes') {
         auth_user(['student']);
+        ensure_mess_coordinates_schema();
         $stmt = db()->query(
-            'SELECT m.id, m.name, m.mess_code, m.address, m.capacity,
+            'SELECT m.id, m.name, m.mess_code, m.address, m.latitude, m.longitude, m.capacity,
                     (SELECT COUNT(*) FROM memberships mm
                      WHERE mm.mess_id = m.id AND mm.status = "active") AS active_members
              FROM messes m
