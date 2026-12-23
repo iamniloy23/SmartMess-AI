@@ -4012,9 +4012,9 @@ app.addEventListener('click', async e => {
             error => {
                 a.disabled = false;
                 a.textContent = previousLabel;
-                const message = error.code === error.PERMISSION_DENIED
+                const message = error.code === 1
                     ? 'Location permission was denied. Allow location access in your browser settings or enter coordinates manually.'
-                    : error.code === error.TIMEOUT
+                    : error.code === 3
                         ? 'Could not get your location in time. Try again or enter coordinates manually.'
                         : 'Could not get your current location. Check that device location services are enabled.';
                 notice(message);
