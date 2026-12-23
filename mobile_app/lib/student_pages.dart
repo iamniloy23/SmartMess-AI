@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_places_sdk/flutter_places_sdk.dart' as places;
 import 'api_client.dart';
+
+const String _googleMapsAndroidApiKey =
+    String.fromEnvironment('GOOGLE_MAPS_ANDROID_API_KEY');
 
 const Color smGreen = Color(0xFF08765B);
 const Color smInk = Color(0xFF162721);
@@ -1481,6 +1486,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
   double radiusKm = 5;
   double? nearbyLatitude;
   double? nearbyLongitude;
+  String? nearbyLocationLabel;
 
   String? listErrorMessage;
   String? listEmptyMessage;
@@ -1573,6 +1579,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
         );
         nearbyLatitude = position.latitude;
         nearbyLongitude = position.longitude;
+        nearbyLocationLabel = 'Current device location';
       }
 
       final result = await smartMessApi.post(
@@ -1618,8 +1625,46 @@ class _JoinMessPageState extends State<JoinMessPage> {
 
   Future<void> _refreshMesses() {
     return nearbyMode
-        ? _loadNearbyMesses(refreshLocation: true)
+        ? _loadNearbyMesses(refreshLocation: false)
         : _loadAvailableMesses();
+  }
+
+  Future<void> _chooseNearbyLocation() async {
+    if (_googleMapsAndroidApiKey.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Google Maps is not configured in this app build yet.'),
+        ),
+      );
+      return;
+    }
+
+    final initialPosition = nearbyLatitude != null && nearbyLongitude != null
+        ? LatLng(nearbyLatitude!, nearbyLongitude!)
+        : const LatLng(23.8103, 90.4125);
+
+    final selected = await showDialog<_MapLocationSelection>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _NearbyMessMapPickerDialog(
+        initialPosition: initialPosition,
+        apiKey: _googleMapsAndroidApiKey,
+        messes: availableMesses,
+      ),
+    );
+
+    if (selected == null || !mounted) return;
+
+    setState(() {
+      nearbyLatitude = selected.position.latitude;
+      nearbyLongitude = selected.position.longitude;
+      nearbyLocationLabel = selected.address?.trim().isNotEmpty == true
+          ? selected.address
+          : 'Selected map location';
+      nearbyMode = true;
+    });
+
+    await _loadNearbyMesses(refreshLocation: false);
   }
 
   Future<void> _checkMess() async {
@@ -1848,6 +1893,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
                     nearbyMode = false;
                     nearbyLatitude = null;
                     nearbyLongitude = null;
+                    nearbyLocationLabel = null;
                   });
                   _loadAvailableMesses();
                 },
@@ -1865,6 +1911,22 @@ class _JoinMessPageState extends State<JoinMessPage> {
             ],
           ),
           if (nearbyMode) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _chooseNearbyLocation,
+                icon: const Icon(Icons.map_outlined),
+                label: const Text('Choose area on map'),
+              ),
+            ),
+            if (nearbyLocationLabel != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                'Searching around: $nearbyLocationLabel',
+                style: const TextStyle(color: smMuted, fontSize: 12),
+              ),
+            ],
             const SizedBox(height: 8),
             Row(
               children: [
@@ -6759,3 +6821,384 @@ String _month(int m) => [
       'Nov',
       'Dec'
     ][m];
+
+
+class _MapLocationSelection {
+  const _MapLocationSelection({
+    required this.position,
+    this.address,
+  });
+
+  final LatLng position;
+  final String? address;
+}
+
+class _NearbyMessMapPickerDialog extends StatefulWidget {
+  const _NearbyMessMapPickerDialog({
+    required this.initialPosition,
+    required this.apiKey,
+    required this.messes,
+  });
+
+  final LatLng initialPosition;
+  final String apiKey;
+  final List<Map<String, dynamic>> messes;
+
+  @override
+  State<_NearbyMessMapPickerDialog> createState() =>
+      _NearbyMessMapPickerDialogState();
+}
+
+class _NearbyMessMapPickerDialogState
+    extends State<_NearbyMessMapPickerDialog> {
+  late LatLng _selectedPosition;
+  late final places.FlutterPlacesSdk _places;
+  GoogleMapController? _mapController;
+  final TextEditingController _placeSearchController = TextEditingController();
+  List<places.AutocompletePrediction> _predictions = [];
+  String? _selectedAddress;
+  String? _searchError;
+  bool _searching = false;
+  bool _loadingPlace = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedPosition = widget.initialPosition;
+    _places = places.FlutterPlacesSdk(widget.apiKey);
+  }
+
+  @override
+  void dispose() {
+    _placeSearchController.dispose();
+    _mapController?.dispose();
+    super.dispose();
+  }
+
+  Set<Marker> get _markers {
+    final markers = <Marker>{
+      Marker(
+        markerId: const MarkerId('search-location'),
+        position: _selectedPosition,
+        draggable: true,
+        onDragEnd: (position) {
+          setState(() {
+            _selectedPosition = position;
+            _selectedAddress = null;
+          });
+        },
+        icon: BitmapDescriptor.defaultMarkerWithHue(
+          BitmapDescriptor.hueAzure,
+        ),
+        infoWindow: InfoWindow(
+          title: _selectedAddress ?? 'Search centre',
+        ),
+      ),
+    };
+
+    for (final mess in widget.messes) {
+      final latitude = double.tryParse(mess['latitude']?.toString() ?? '');
+      final longitude = double.tryParse(mess['longitude']?.toString() ?? '');
+      if (latitude == null || longitude == null ||
+          latitude < -90 || latitude > 90 ||
+          longitude < -180 || longitude > 180) {
+        continue;
+      }
+
+      final name = mess['name']?.toString() ?? 'Available mess';
+      final distance = double.tryParse(
+        mess['distance_km']?.toString() ?? '',
+      );
+      final messId = mess['id']?.toString() ??
+          mess['mess_code']?.toString() ??
+          name;
+      markers.add(
+        Marker(
+          markerId: MarkerId('mess-$messId'),
+          position: LatLng(latitude, longitude),
+          infoWindow: InfoWindow(
+            title: name,
+            snippet: distance == null
+                ? (mess['address']?.toString() ?? '')
+                : '${distance.toStringAsFixed(1)} km away',
+          ),
+        ),
+      );
+    }
+
+    return markers;
+  }
+
+  Future<void> _searchPlaces() async {
+    final query = _placeSearchController.text.trim();
+    if (query.length < 2) {
+      setState(() {
+        _searchError = 'Enter at least two characters to search.';
+        _predictions = [];
+      });
+      return;
+    }
+
+    setState(() {
+      _searching = true;
+      _searchError = null;
+      _predictions = [];
+    });
+
+    try {
+      final predictions = await _places.findAutocompletePredictions(
+        query,
+        countries: const ['BD'],
+        origin: places.LatLng(
+          lat: _selectedPosition.latitude,
+          lng: _selectedPosition.longitude,
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _predictions = predictions;
+        _searchError = predictions.isEmpty
+            ? 'No matching place found. Try another search or move the map.'
+            : null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _searchError = 'Place search failed: $error';
+      });
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  Future<void> _selectPrediction(
+    places.AutocompletePrediction prediction,
+  ) async {
+    setState(() {
+      _loadingPlace = true;
+      _searchError = null;
+    });
+
+    try {
+      final place = await _places.fetchPlace(
+        prediction.placeId,
+        fields: const [
+          places.PlaceField.location,
+          places.PlaceField.address,
+        ],
+      );
+      final location = place?.latLng;
+      if (location == null) {
+        throw Exception('Google Maps did not return a location for this result.');
+      }
+
+      final position = LatLng(location.lat, location.lng);
+      setState(() {
+        _selectedPosition = position;
+        _selectedAddress = place?.formattedAddress ?? prediction.fullText;
+        _predictions = [];
+        _placeSearchController.text = prediction.fullText;
+      });
+      await _mapController?.animateCamera(
+        CameraUpdate.newLatLngZoom(position, 16),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _searchError = 'Could not open this place: $error');
+    } finally {
+      if (mounted) setState(() => _loadingPlace = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenHeight = MediaQuery.of(context).size.height;
+
+    return Dialog(
+      insetPadding: const EdgeInsets.all(12),
+      child: SizedBox(
+        width: 620,
+        height: screenHeight * 0.88,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Choose a search location',
+                      style: TextStyle(
+                        color: smInk,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _placeSearchController,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _searchPlaces(),
+                      decoration: const InputDecoration(
+                        hintText: 'Search a place, area or address in Bangladesh',
+                        prefixIcon: Icon(Icons.search),
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    tooltip: 'Search place',
+                    onPressed: _searching || _loadingPlace
+                        ? null
+                        : _searchPlaces,
+                    icon: _searching
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.search),
+                  ),
+                ],
+              ),
+            ),
+            if (_searchError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _searchError!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ),
+              ),
+            if (_predictions.isNotEmpty)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 150),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  itemCount: _predictions.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final prediction = _predictions[index];
+                    return ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.place_outlined),
+                      title: Text(prediction.primaryText),
+                      subtitle: prediction.secondaryText.isEmpty
+                          ? null
+                          : Text(prediction.secondaryText),
+                      onTap: _loadingPlace
+                          ? null
+                          : () => _selectPrediction(prediction),
+                    );
+                  },
+                ),
+              ),
+            if (_loadingPlace)
+              const LinearProgressIndicator(minHeight: 2),
+            Expanded(
+              child: Stack(
+                children: [
+                  GoogleMap(
+                    initialCameraPosition: CameraPosition(
+                      target: _selectedPosition,
+                      zoom: 14,
+                    ),
+                    markers: _markers,
+                    mapToolbarEnabled: false,
+                    myLocationButtonEnabled: false,
+                    zoomControlsEnabled: true,
+                    onMapCreated: (controller) {
+                      _mapController = controller;
+                    },
+                    onTap: (position) {
+                      setState(() {
+                        _selectedPosition = position;
+                        _selectedAddress = null;
+                      });
+                    },
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    right: 10,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Text(
+                            'Tap the map or drag the blue pin to choose the centre. Mess pins show available results.',
+                            style: TextStyle(fontSize: 11, color: smInk),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _selectedAddress ??
+                          '${_selectedPosition.latitude.toStringAsFixed(5)}, ${_selectedPosition.longitude.toStringAsFixed(5)}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: smMuted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _loadingPlace
+                        ? null
+                        : () => Navigator.pop(
+                              context,
+                              _MapLocationSelection(
+                                position: _selectedPosition,
+                                address: _selectedAddress,
+                              ),
+                            ),
+                    child: const Text('Search here'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+

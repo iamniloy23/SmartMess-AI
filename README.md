@@ -200,3 +200,30 @@ The original PDF's 30 pages map to the code as follows:
 ## AI receipt scanner setup
 
 The receipt scan endpoint is called by the authenticated PHP API and protected by a shared service token. In Railway, set the same `AI_SERVICE_TOKEN` value on both the PHP backend service and the Python AI service. Keep it private and do not commit it to this repository. The Python AI Docker image installs Tesseract OCR with English and Bengali language data. The existing `AI_SERVICE_URL` variable should point from the backend to the AI service URL.
+
+
+## Google Maps location picker setup
+
+SmartMess uses Google Maps to let managers pin a mess location and students search around any selected place. The existing nearby API still calculates distances and does not store a student's selected search point.
+
+Configure two separate, restricted client keys in Google Cloud:
+
+1. **Manager Portal web key**: enable Maps JavaScript API and Places API (New). Restrict the key to Websites and add `https://smartmess-ai-manager.vercel.app/*` (plus your exact local development origin if needed). In the Railway API service, add the variable `GOOGLE_MAPS_WEB_API_KEY`. The `GET /api/maps/config` endpoint returns this browser key; Google must restrict it to the Manager Portal origin and the two APIs.
+2. **Android app key**: enable Maps SDK for Android and Places API (New). Restrict the key to Android apps, package `com.example.mobile_app`, and the SHA-1 certificate fingerprint used to sign the APK. From the project, run `cd mobile_app/android && ./gradlew signingReport` and copy the SHA-1 for the signing configuration you use.
+
+For a local Android build, set the key in the terminal (do not commit it):
+```bash
+export GOOGLE_MAPS_ANDROID_API_KEY="YOUR_RESTRICTED_ANDROID_KEY"
+cd ~/Desktop/smartmess_ai_code/mobile_app
+flutter pub get
+flutter build apk --release --dart-define=GOOGLE_MAPS_ANDROID_API_KEY="$GOOGLE_MAPS_ANDROID_API_KEY"
+```
+
+For the GitHub Actions APK workflow to build an APK that can use the same Android-restricted key, add two repository Actions secrets:
+
+- `GOOGLE_MAPS_ANDROID_API_KEY`: the Android key described above.
+- `ANDROID_DEBUG_KEYSTORE_BASE64`: Base64 text of the same local debug keystore whose SHA-1 you allowed in Google Cloud. On your Mac, run `base64 -i ~/.android/debug.keystore | pbcopy`, then paste the clipboard value into this GitHub secret. This makes the CI APK use the same debug signing certificate as your local build, so the Android package + SHA-1 restriction matches.
+
+If you do not set the keystore secret, GitHub uses a different runner debug certificate; an Android-restricted key set up for your Mac will not authenticate the CI APK. The workflow still builds, but the map may not load. Never commit either key or keystore to Git.
+
+Google Maps Platform requires billing to be enabled for production keys. Pricing depends on the API and actual usage; the Maps SDK for Android currently has an unlimited no-cost usage cap, while web Dynamic Maps and Places have monthly free usage caps followed by pay-as-you-go charges. Set API restrictions, quotas and budget alerts before sharing the app widely.

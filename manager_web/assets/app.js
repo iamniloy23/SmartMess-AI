@@ -951,6 +951,13 @@ function manageMess() {
             <form id="messForm">
                 <div class="field"><label>Mess name</label><input name="name" maxlength="150" required placeholder="Example: Green Valley Mess"></div>
                 <div class="field"><label>Address</label><input name="address" maxlength="255" placeholder="Mess address"></div>
+                <input name="latitude" type="hidden">
+                <input name="longitude" type="hidden">
+                <div class="location-picker-actions">
+                    <button class="btn outline" type="button" data-action="choose-mess-location" data-form-id="messForm">Choose location on map</button>
+                    <button class="btn outline" type="button" data-action="capture-mess-location" data-form-id="messForm">Use my current location</button>
+                </div>
+                <p class="subtle">Search for the area or place, then pin the exact mess location. You can create the mess from anywhere.</p>
                 <div class="field"><label>Total seats / capacity</label><input name="capacity" type="number" min="1" step="1" value="50" required></div>
                 <button class="btn" type="submit">Create mess</button>
             </form>
@@ -978,8 +985,11 @@ function manageMess() {
                     <div class="field"><label>Address / area</label><input name="address" type="text" maxlength="255" value="${esc(state.messAddress || '')}" placeholder="Example: Bashundhara R/A, Dhaka"></div>
                     <div class="field"><label>Mess latitude</label><input name="latitude" type="number" min="-90" max="90" step="any" value="${esc(state.messLatitude ?? '')}" placeholder="Example: 23.7806"></div>
                     <div class="field"><label>Mess longitude</label><input name="longitude" type="number" min="-180" max="180" step="any" value="${esc(state.messLongitude ?? '')}" placeholder="Example: 90.4074"></div>
-                    <button class="btn outline" type="button" data-action="capture-mess-location">Use my current location</button>
-                    <p class="subtle">Use this while you are physically at the mess, or enter its coordinates manually. Nearby search only shows messes with saved coordinates. Student locations are never stored.</p>
+                    <div class="location-picker-actions">
+                        <button class="btn outline" type="button" data-action="choose-mess-location" data-form-id="messSettingsForm">Choose location on map</button>
+                        <button class="btn outline" type="button" data-action="capture-mess-location" data-form-id="messSettingsForm">Use my current location</button>
+                    </div>
+                    <p class="subtle">Search for the address or move the map pin to the exact mess entrance. You can set the location while sitting anywhere.</p>
                     <div class="field"><label>Mess ID (cannot be changed)</label><input type="text" value="${esc(state.messId)}" readonly></div>
                     <div class="field"><label>Total seats / capacity</label><input name="capacity" type="number" min="${Math.max(1, activeMembers)}" step="1" value="${capacity}" required><small class="subtle">Capacity cannot be lower than the ${activeMembers} currently active members.</small></div>
                     <button class="btn" type="submit">Save mess changes</button>
@@ -3768,6 +3778,168 @@ function clearManagerMessData() {
     receiptScanDraft = null;
 }
 
+
+let managerGoogleMapsPromise = null;
+
+async function ensureManagerGoogleMapsLoaded() {
+    if (!managerGoogleMapsPromise) {
+        managerGoogleMapsPromise = (async () => {
+            if (!window.google?.maps?.importLibrary) {
+                const config = await window.smartMessApi.request('/maps/config');
+                const apiKey = String(config.maps_api_key || '').trim();
+                if (!apiKey) {
+                    throw new Error('Google Maps is not configured yet. Add GOOGLE_MAPS_WEB_API_KEY to the Railway API service.');
+                }
+                await new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.src = 'https://maps.googleapis.com/maps/api/js?key='
+                        + encodeURIComponent(apiKey) + '&v=weekly';
+                    script.async = true;
+                    script.defer = true;
+                    script.onload = resolve;
+                    script.onerror = () => reject(new Error('Google Maps could not load. Check the web API key and enabled APIs.'));
+                    document.head.appendChild(script);
+                });
+            }
+            await Promise.all([
+                window.google.maps.importLibrary('maps'),
+                window.google.maps.importLibrary('places')
+            ]);
+        })().catch(error => {
+            managerGoogleMapsPromise = null;
+            throw error;
+        });
+    }
+    return managerGoogleMapsPromise;
+}
+
+async function openManagerMessLocationPicker(formId) {
+    const form = document.getElementById(formId);
+    if (!form) return;
+
+    const latitudeInput = form.querySelector('[name="latitude"]');
+    const longitudeInput = form.querySelector('[name="longitude"]');
+    const addressInput = form.querySelector('[name="address"]');
+    if (!latitudeInput || !longitudeInput) {
+        notice('The location fields could not be found. Refresh the page and try again.');
+        return;
+    }
+
+    const startingLatitude = Number(latitudeInput.value);
+    const startingLongitude = Number(longitudeInput.value);
+    const hasStartingPoint = latitudeInput.value.trim() !== ''
+        && longitudeInput.value.trim() !== ''
+        && Number.isFinite(startingLatitude)
+        && Number.isFinite(startingLongitude);
+    const startingPoint = hasStartingPoint
+        ? { lat: startingLatitude, lng: startingLongitude }
+        : { lat: 23.8103, lng: 90.4125 };
+
+    const overlay = document.createElement('div');
+    overlay.className = 'location-map-overlay';
+    overlay.innerHTML =
+        '<section class="location-map-dialog" role="dialog" aria-modal="true" aria-label="Choose mess location">' +
+          '<header class="location-map-header"><div><h2>Choose mess location</h2>' +
+          '<p>Search for a place, then move or tap the pin to mark the exact spot.</p></div>' +
+          '<button type="button" class="location-map-close" aria-label="Close map">×</button></header>' +
+          '<div class="location-map-search" id="managerMapSearch"></div>' +
+          '<div class="location-map-canvas" id="managerLocationMap"></div>' +
+          '<footer class="location-map-footer"><span id="managerMapCoordinates">Move the map pin to the mess location.</span>' +
+          '<div><button type="button" class="btn outline" data-map-cancel>Cancel</button>' +
+          '<button type="button" class="btn" data-map-confirm>Use this location</button></div></footer>' +
+        '</section>';
+    document.body.appendChild(overlay);
+
+    const close = () => overlay.remove();
+    overlay.querySelector('.location-map-close').addEventListener('click', close);
+    overlay.querySelector('[data-map-cancel]').addEventListener('click', close);
+    overlay.addEventListener('click', event => {
+        if (event.target === overlay) close();
+    });
+
+    try {
+        await ensureManagerGoogleMapsLoaded();
+        if (!overlay.isConnected) return;
+
+        const { Map } = await window.google.maps.importLibrary('maps');
+        const { PlaceAutocompleteElement } = await window.google.maps.importLibrary('places');
+        const mapElement = overlay.querySelector('#managerLocationMap');
+        const searchElement = overlay.querySelector('#managerMapSearch');
+        const coordinatesLabel = overlay.querySelector('#managerMapCoordinates');
+
+        const map = new Map(mapElement, {
+            center: startingPoint,
+            zoom: hasStartingPoint ? 16 : 13,
+            mapTypeControl: false,
+            streetViewControl: false,
+            fullscreenControl: true,
+            clickableIcons: false
+        });
+        const marker = new window.google.maps.Marker({
+            map: map,
+            position: startingPoint,
+            draggable: true,
+            title: 'Selected mess location'
+        });
+
+        let selectedAddress = addressInput?.value?.trim() || '';
+        const updateCoordinates = () => {
+            const position = marker.getPosition();
+            if (!position) return;
+            coordinatesLabel.textContent =
+                position.lat().toFixed(6) + ', ' + position.lng().toFixed(6);
+        };
+        map.addListener('click', event => {
+            if (!event.latLng) return;
+            marker.setPosition(event.latLng);
+            selectedAddress = '';
+            updateCoordinates();
+        });
+        marker.addListener('dragend', updateCoordinates);
+        updateCoordinates();
+
+        const autocomplete = new PlaceAutocompleteElement();
+        autocomplete.placeholder = 'Search a place, area, road or address';
+        autocomplete.includedRegionCodes = ['bd'];
+        searchElement.appendChild(autocomplete);
+        autocomplete.addEventListener('gmp-select', async event => {
+            try {
+                const place = event.placePrediction.toPlace();
+                await place.fetchFields({
+                    fields: ['displayName', 'formattedAddress', 'location']
+                });
+                if (!place.location) {
+                    notice('Google Maps did not return a pin for that place. Try another result or tap the map.');
+                    return;
+                }
+                map.setCenter(place.location);
+                map.setZoom(17);
+                marker.setPosition(place.location);
+                selectedAddress = place.formattedAddress || place.displayName || '';
+                updateCoordinates();
+            } catch (error) {
+                notice('Could not select that place: ' + (error.message || error));
+            }
+        });
+
+        overlay.querySelector('[data-map-confirm]').addEventListener('click', () => {
+            const position = marker.getPosition();
+            if (!position) {
+                notice('Choose a location on the map first.');
+                return;
+            }
+            latitudeInput.value = position.lat().toFixed(7);
+            longitudeInput.value = position.lng().toFixed(7);
+            if (addressInput && selectedAddress) addressInput.value = selectedAddress;
+            close();
+            notice('Map location added. Save the mess form to apply the location.');
+        });
+    } catch (error) {
+        close();
+        notice(error.message || 'Could not open Google Maps.');
+    }
+}
+
 async function loadManagerMess(preferredMessId = null) {
     const listResult = await window.smartMessApi.request('/my-messes');
     state.messes = Array.isArray(listResult.messes) ? listResult.messes : [];
@@ -3987,9 +4159,15 @@ app.addEventListener('click', async e => {
     if (!a) return;
     const action = a.dataset.action;
 
+    if (action === 'choose-mess-location') {
+        await openManagerMessLocationPicker(a.dataset.formId || 'messSettingsForm');
+        return;
+    }
+
     if (action === 'capture-mess-location') {
-        const latitudeInput = app.querySelector('#messSettingsForm [name="latitude"]');
-        const longitudeInput = app.querySelector('#messSettingsForm [name="longitude"]');
+        const targetForm = document.getElementById(a.dataset.formId || 'messSettingsForm');
+        const latitudeInput = targetForm?.querySelector('[name="latitude"]');
+        const longitudeInput = targetForm?.querySelector('[name="longitude"]');
         if (!latitudeInput || !longitudeInput) return;
 
         if (!window.isSecureContext || !navigator.geolocation) {
@@ -4890,6 +5068,23 @@ app.addEventListener('submit', async e => {
   if (form.id === 'messForm') {
     const name = String(d.name || '').trim();
     const address = String(d.address || '').trim();
+    const latitudeText = String(d.latitude ?? '').trim();
+    const longitudeText = String(d.longitude ?? '').trim();
+
+    if ((latitudeText === '') !== (longitudeText === '')) {
+      notice('Choose a complete map location, or leave both coordinates empty.');
+      return;
+    }
+    const latitude = latitudeText === '' ? null : Number(latitudeText);
+    const longitude = longitudeText === '' ? null : Number(longitudeText);
+    if (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) {
+      notice('Latitude must be a number between -90 and 90.');
+      return;
+    }
+    if (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) {
+      notice('Longitude must be a number between -180 and 180.');
+      return;
+    }
     const capacity = Number(d.capacity);
 
     if (!name || name.length > 150) {
@@ -4912,7 +5107,7 @@ app.addEventListener('submit', async e => {
         '/messes',
         {
           method: 'POST',
-          body: { name, address, capacity }
+          body: { name, address, capacity, latitude, longitude }
         }
       );
 
