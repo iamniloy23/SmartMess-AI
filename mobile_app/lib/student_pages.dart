@@ -1466,19 +1466,63 @@ class JoinMessPage extends StatefulWidget {
 
 class _JoinMessPageState extends State<JoinMessPage> {
   final id = TextEditingController();
+  final search = TextEditingController();
 
+  List<Map<String, dynamic>> availableMesses = [];
   Map<String, dynamic>? mess;
 
+  bool loadingMesses = true;
   bool checking = false;
   bool sending = false;
   bool sent = false;
 
+  String? listErrorMessage;
   String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAvailableMesses();
+  }
 
   @override
   void dispose() {
     id.dispose();
+    search.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadAvailableMesses() async {
+    setState(() {
+      loadingMesses = true;
+      listErrorMessage = null;
+    });
+
+    try {
+      final result = await smartMessApi.get('/messes');
+      final rawMesses = result['messes'];
+
+      if (rawMesses is! List) {
+        throw const FormatException('Invalid mess directory response.');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        availableMesses = rawMesses
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        loadingMesses = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        listErrorMessage = error.toString();
+        loadingMesses = false;
+      });
+    }
   }
 
   Future<void> _checkMess() async {
@@ -1529,6 +1573,15 @@ class _JoinMessPageState extends State<JoinMessPage> {
     }
   }
 
+  void _selectMess(Map<String, dynamic> selected) {
+    setState(() {
+      mess = selected;
+      id.text = selected['mess_code']?.toString() ?? '';
+      errorMessage = null;
+      sent = false;
+    });
+  }
+
   Future<void> _sendJoinRequest() async {
     if (mess == null) return;
 
@@ -1540,9 +1593,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
     try {
       await smartMessApi.post(
         '/messes/join',
-        {
-          'mess_code': mess!['mess_code'],
-        },
+        {'mess_code': mess!['mess_code']},
       );
 
       if (!mounted) return;
@@ -1552,11 +1603,7 @@ class _JoinMessPageState extends State<JoinMessPage> {
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Join request sent successfully!',
-          ),
-        ),
+        const SnackBar(content: Text('Join request sent successfully!')),
       );
     } catch (error) {
       if (!mounted) return;
@@ -1571,133 +1618,257 @@ class _JoinMessPageState extends State<JoinMessPage> {
     }
   }
 
+  Widget _messCard(Map<String, dynamic> item) {
+    final name = item['name']?.toString() ?? 'Unnamed mess';
+    final code = item['mess_code']?.toString() ?? '';
+    final address = item['address']?.toString().trim() ?? '';
+    final members = int.tryParse(item['active_members']?.toString() ?? '') ?? 0;
+    final capacity = int.tryParse(item['capacity']?.toString() ?? '') ?? 0;
+    final isSelected = mess?['mess_code']?.toString() == code;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _selectMess(item),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: Color(0xFFDDF2E8),
+                    child: Icon(Icons.home_work_outlined, color: smGreen),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  if (isSelected)
+                    const Icon(Icons.check_circle, color: smGreen)
+                  else
+                    const Icon(Icons.chevron_right, color: smMuted),
+                ],
+              ),
+              const SizedBox(height: 10),
+              MenuLine('Mess ID', code),
+              MenuLine('Members', '$members / $capacity'),
+              if (address.isNotEmpty) MenuLine('Location', address),
+              const SizedBox(height: 5),
+              Text(
+                '${(capacity - members).clamp(0, capacity)} spots available',
+                style: const TextStyle(
+                  color: smGreen,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final messName = mess?['name']?.toString() ?? '';
     final messCode = mess?['mess_code']?.toString() ?? '';
     final address = mess?['address']?.toString() ?? 'Not provided';
-
     final activeMembers = mess?['active_members'] ?? 0;
     final capacity = mess?['capacity'] ?? 0;
 
-    return ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        const Text(
-          'Ask your manager for the Mess ID, then send a request. '
-          'You can belong to one active mess at a time.',
-          style: TextStyle(color: smMuted),
-        ),
-        const SizedBox(height: 18),
-        TextField(
-          controller: id,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            labelText: 'Mess ID',
-            hintText: 'Example: N-7555',
+    final query = search.text.trim().toLowerCase();
+    final filteredMesses = availableMesses.where((item) {
+      final searchable = [
+        item['name'],
+        item['mess_code'],
+        item['address'],
+      ].whereType<Object>().join(' ').toLowerCase();
+      return searchable.contains(query);
+    }).toList();
+
+    return RefreshIndicator(
+      onRefresh: _loadAvailableMesses,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(18),
+        children: [
+          const Text(
+            'Find a mess that suits you. Select one to view its details and request to join.',
+            style: TextStyle(color: smMuted),
           ),
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton(
-          onPressed: checking ? null : _checkMess,
-          child: Text(
-            checking ? 'Checking...' : 'Check Mess ID',
+          const SizedBox(height: 18),
+          const Text(
+            'Available messes',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
-        ),
-        if (errorMessage != null) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'Search by mess name, location or ID',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      onPressed: () {
+                        search.clear();
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.clear),
+                    ),
+              border: const OutlineInputBorder(),
+            ),
+          ),
           const SizedBox(height: 12),
-          Text(
-            errorMessage!,
-            style: const TextStyle(
-              color: Colors.red,
-              fontSize: 13,
-            ),
-          ),
-        ],
-        if (mess != null) ...[
-          const SizedBox(height: 16),
-          InfoCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        messName,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                        ),
-                      ),
-                    ),
-                    const StatusPill(
-                      'Found',
-                      color: Color(0xFFDDF2E8),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                MenuLine('Mess ID', messCode),
-                MenuLine(
-                  'Active members',
-                  '$activeMembers / $capacity',
-                ),
-                MenuLine('Address', address),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (!sent)
-            FilledButton(
-              onPressed: sending ? null : _sendJoinRequest,
-              child: Text(
-                sending ? 'Sending request...' : 'Send join request',
-              ),
-            ),
-          if (sent)
-            const InfoCard(
-              color: Color(0xFFDDF2E8),
+          if (loadingMesses)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (listErrorMessage != null)
+            InfoCard(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Icon(Icons.error_outline, color: Colors.red, size: 30),
+                  const SizedBox(height: 8),
+                  const Text('Could not load available messes'),
+                  const SizedBox(height: 6),
                   Text(
-                    'Request sent successfully!',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: smGreen,
-                    ),
+                    listErrorMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: smMuted),
                   ),
-                  SizedBox(height: 6),
-                  Text(
-                    'Your request is waiting for manager approval.',
+                  TextButton(
+                    onPressed: _loadAvailableMesses,
+                    child: const Text('Try again'),
                   ),
                 ],
               ),
-            ),
-        ],
-        const SizedBox(height: 20),
-        const InfoCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'What happens next',
-                style: TextStyle(fontWeight: FontWeight.bold),
+            )
+          else if (filteredMesses.isEmpty)
+            InfoCard(
+              child: Column(
+                children: [
+                  const Icon(Icons.search_off, size: 34, color: smMuted),
+                  const SizedBox(height: 8),
+                  Text(
+                    availableMesses.isEmpty
+                        ? 'No messes with available spaces right now.'
+                        : 'No messes match your search.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: smMuted),
+                  ),
+                ],
               ),
-              StepLine('1', 'Request sent to the manager'),
-              StepLine('2', 'Manager approves or rejects'),
-              StepLine('3', 'Mess becomes your active mess'),
-            ],
+            )
+          else ...[
+            Text(
+              '${filteredMesses.length} mess${filteredMesses.length == 1 ? '' : 'es'} found',
+              style: const TextStyle(color: smMuted, fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            ...filteredMesses.map(_messCard),
+          ],
+          const Divider(height: 28),
+          const Text(
+            'Have a Mess ID?',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           ),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Already in a mess? Leave it from Profile → My mess '
-          'before joining another. Your history is kept.',
-          style: TextStyle(color: smMuted),
-        ),
-      ],
+          const SizedBox(height: 8),
+          TextField(
+            controller: id,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(
+              labelText: 'Mess ID',
+              hintText: 'Example: N-7555',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: checking ? null : _checkMess,
+            child: Text(checking ? 'Checking...' : 'Search by Mess ID'),
+          ),
+          if (errorMessage != null) ...[
+            const SizedBox(height: 10),
+            Text(errorMessage!, style: const TextStyle(color: Colors.red, fontSize: 13)),
+          ],
+          if (mess != null) ...[
+            const SizedBox(height: 14),
+            InfoCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          messName,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                        ),
+                      ),
+                      const StatusPill('Selected', color: Color(0xFFDDF2E8)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  MenuLine('Mess ID', messCode),
+                  MenuLine('Active members', '$activeMembers / $capacity'),
+                  MenuLine('Address', address),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (!sent)
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: sending ? null : _sendJoinRequest,
+                  child: Text(sending ? 'Sending request...' : 'Send join request'),
+                ),
+              ),
+            if (sent)
+              const InfoCard(
+                color: Color(0xFFDDF2E8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Request sent successfully!', style: TextStyle(fontWeight: FontWeight.bold, color: smGreen)),
+                    SizedBox(height: 6),
+                    Text('Your request is waiting for manager approval.'),
+                  ],
+                ),
+              ),
+          ],
+          const SizedBox(height: 18),
+          const InfoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('What happens next', style: TextStyle(fontWeight: FontWeight.bold)),
+                StepLine('1', 'Request sent to the manager'),
+                StepLine('2', 'Manager approves or rejects'),
+                StepLine('3', 'Mess becomes your active mess'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Already in a mess? Leave it from Profile → My mess before joining another. Your history is kept.',
+            style: TextStyle(color: smMuted),
+          ),
+        ],
+      ),
     );
   }
 }
