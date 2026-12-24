@@ -4990,7 +4990,13 @@ app.addEventListener('submit', async e => {
       try {
           const result = await window.smartMessApi.request('/notices', { method: 'POST', body: payload });
           render();
-          notice('Notice saved for ' + Number(result.recipients_count || 0) + ' student(s). Push sent: ' + Number(result.push_sent_count || 0) + '; push failed/unavailable: ' + Number(result.push_failed_count || 0) + '.');
+          notice(
+              'Notice saved for ' + Number(result.recipients_count || 0) + ' student(s). Push sent: ' +
+              Number(result.push_sent_count || 0) + '; registered devices: ' +
+              Number(result.push_registered_device_count || 0) + '; students without a registered device: ' +
+              Number(result.push_missing_device_count || 0) + '; push failed: ' +
+              Number(result.push_failed_count || 0) + '.'
+          );
       } catch (error) { notice('Could not send notice: ' + error.message); }
       return;
   }
