@@ -54,8 +54,7 @@ class OpenStreetMapPlaceSearch {
   static Future<Map<String, dynamic>> _requestThroughSmartMessApi(
     String query,
   ) {
-    final path =
-        '/maps/places/search?q=' + Uri.encodeQueryComponent(query);
+    final path = '/maps/places/search?q=${Uri.encodeQueryComponent(query)}';
     return smartMessApi.get(path);
   }
 
@@ -67,7 +66,7 @@ class OpenStreetMapPlaceSearch {
       );
     }
 
-    final cacheKey = _baseUrl + '|' + normalizedQuery.toLowerCase();
+    final cacheKey = '$_baseUrl|${normalizedQuery.toLowerCase()}';
     final cachedResults = _queryCache[cacheKey];
     if (cachedResults != null) return cachedResults;
 
@@ -83,8 +82,7 @@ class OpenStreetMapPlaceSearch {
         );
       }
       throw OsmPlaceSearchException(
-        'Place search is unavailable right now (' +
-            error.statusCode.toString() + ').',
+        'Place search is unavailable right now (${error.statusCode}).',
       );
     } on TimeoutException {
       throw const OsmPlaceSearchException(
