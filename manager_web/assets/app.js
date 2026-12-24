@@ -1947,7 +1947,7 @@ function guardManagement() {
                 <td><strong>${esc(guard.full_name)}</strong></td>
                 <td>${esc(guard.staff_code)}</td>
                 <td>${esc(String(guard.created_at || '').slice(0, 10) || '—')}</td>
-                <td><div class="actions"><button class="btn small outline" type="button" data-action="reset-guard-password-${Number(guard.staff_record_id)}">Change password</button><button class="btn small danger" type="button" data-action="remove-guard-${Number(guard.staff_record_id)}">Remove</button></div></td>
+                <td><div class="guard-row-actions"><button class="btn small outline" type="button" data-action="reset-guard-password-${Number(guard.staff_record_id)}">Change password</button><button class="btn small danger" type="button" data-action="remove-guard-${Number(guard.staff_record_id)}">Remove</button></div></td>
             </tr>
         `,
         4,

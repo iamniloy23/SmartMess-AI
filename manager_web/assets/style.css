@@ -12,15 +12,19 @@
 @media(min-width:901px){
   .guard-management-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
 }
-.guard-management-grid .table-wrap table{min-width:0;table-layout:fixed}
+.guard-management-grid .table-wrap table{min-width:540px;table-layout:fixed}
 .guard-management-grid .table-wrap th,
-.guard-management-grid .table-wrap td{padding:9px 5px;font-size:12px;overflow-wrap:anywhere}
+.guard-management-grid .table-wrap td{padding:9px 6px;font-size:12px;overflow-wrap:anywhere}
 .guard-management-grid .table-wrap th:nth-child(1),
-.guard-management-grid .table-wrap td:nth-child(1){width:38%}
+.guard-management-grid .table-wrap td:nth-child(1){width:26%}
 .guard-management-grid .table-wrap th:nth-child(2),
-.guard-management-grid .table-wrap td:nth-child(2){width:27%}
+.guard-management-grid .table-wrap td:nth-child(2){width:20%}
 .guard-management-grid .table-wrap th:nth-child(3),
-.guard-management-grid .table-wrap td:nth-child(3){width:35%}
+.guard-management-grid .table-wrap td:nth-child(3){width:18%}
+.guard-management-grid .table-wrap th:nth-child(4),
+.guard-management-grid .table-wrap td:nth-child(4){width:36%}
+.guard-row-actions{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;flex-wrap:nowrap;gap:6px;white-space:nowrap}
+.guard-row-actions .btn{flex:0 0 auto;padding:6px 8px;font-size:11px;line-height:1.2}
 
 /* Shared styling for compact expandable lists and tables. */
 .see-more-control{display:flex;justify-content:center;align-items:center;margin:14px 0 2px}
