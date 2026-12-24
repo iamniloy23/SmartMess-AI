@@ -697,13 +697,105 @@ try {
             'staff' => $stmt->fetchAll()
         ]);
     }
-    // Browser Maps keys are client-facing and must be restricted to the Manager Portal origin.
+    // Map endpoints are returned at runtime so tile/geocoding providers can be
+    // switched from Railway variables without requiring a new mobile APK.
     if ($method === 'GET' && $path === '/maps/config') {
         $mapsApiKey = trim((string)(getenv('GOOGLE_MAPS_WEB_API_KEY') ?: ''));
+        $osmTileUrl = trim((string)(getenv('OSM_TILE_URL_TEMPLATE') ?: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'));
+        $osmGeocodingBaseUrl = trim((string)(getenv('OSM_GEOCODING_BASE_URL') ?: 'https://nominatim.openstreetmap.org'));
         json_response([
             'maps_api_key' => $mapsApiKey,
-            'available' => $mapsApiKey !== ''
+            'available' => $mapsApiKey !== '',
+            'osm_tile_url_template' => $osmTileUrl,
+            'osm_geocoding_base_url' => $osmGeocodingBaseUrl
         ]);
+    }
+
+    // Nominatim's public service is shared by the whole application. Cache
+    // normalized queries in MySQL and enforce one upstream request per second
+    // globally, rather than separately on each student's phone.
+    if ($method === 'GET' && $path === '/maps/places/search') {
+        $query = trim((string)($_GET['q'] ?? ''));
+        $query = preg_replace('/\s+/', ' ', $query) ?? $query;
+        if (mb_strlen($query) < 2 || mb_strlen($query) > 120) {
+            json_response(['error' => 'Enter a search between 2 and 120 characters.'], 422);
+        }
+
+        $baseUrl = rtrim(trim((string)(getenv('OSM_GEOCODING_BASE_URL') ?: 'https://nominatim.openstreetmap.org')), '/');
+        if (!preg_match('#^https://[a-z0-9.-]+(?::[0-9]+)?(?:/[^\s]*)?$#i', $baseUrl)) {
+            json_response(['error' => 'The configured place-search service URL is invalid.'], 503);
+        }
+
+        $pdo = db();
+        $pdo->exec('CREATE TABLE IF NOT EXISTS map_place_search_cache (
+            query_hash CHAR(64) PRIMARY KEY,
+            query_text VARCHAR(120) NOT NULL,
+            results_json LONGTEXT NOT NULL,
+            cached_at DATETIME NOT NULL,
+            INDEX idx_map_place_search_cache_time (cached_at)
+        ) ENGINE=InnoDB');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS map_place_search_rate_limits (
+            service_key VARCHAR(40) PRIMARY KEY,
+            next_request_at DATETIME(6) NOT NULL
+        ) ENGINE=InnoDB');
+        $pdo->exec("INSERT IGNORE INTO map_place_search_rate_limits (service_key, next_request_at) VALUES ('nominatim', '1970-01-01 00:00:00.000000')");
+
+        $queryHash = hash('sha256', mb_strtolower($query));
+        $pdo->beginTransaction();
+        $cacheStmt = $pdo->prepare('SELECT results_json FROM map_place_search_cache WHERE query_hash = ? AND cached_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY) LIMIT 1');
+        $cacheStmt->execute([$queryHash]);
+        $cachedJson = $cacheStmt->fetchColumn();
+        if ($cachedJson !== false) {
+            $pdo->commit();
+            $cachedResults = json_decode((string)$cachedJson, true);
+            json_response(['results' => is_array($cachedResults) ? $cachedResults : [], 'cached' => true]);
+        }
+
+        $rateStmt = $pdo->query("SELECT (next_request_at > UTC_TIMESTAMP(6)) AS waiting FROM map_place_search_rate_limits WHERE service_key = 'nominatim' FOR UPDATE");
+        $rateState = $rateStmt->fetch();
+        if ((int)($rateState['waiting'] ?? 0) === 1) {
+            $pdo->commit();
+            header('Retry-After: 1');
+            json_response(['error' => 'Place search is busy. Please wait a moment and try again.'], 429);
+        }
+
+        $pdo->exec("UPDATE map_place_search_rate_limits SET next_request_at = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE service_key = 'nominatim'");
+        $pdo->commit();
+
+        $searchUrl = $baseUrl . '/search?' . http_build_query([
+            'q' => $query,
+            'format' => 'jsonv2',
+            'addressdetails' => '1',
+            'countrycodes' => 'bd',
+            'limit' => '6'
+        ]);
+        $requestContext = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'header' => "Accept: application/json\r\nUser-Agent: SmartMessAI/1.2 (+https://smartmess-ai-public.vercel.app; contact: smartmessai@gmail.com)\r\n",
+                'timeout' => 12,
+                'ignore_errors' => true
+            ]
+        ]);
+        $responseBody = @file_get_contents($searchUrl, false, $requestContext);
+        $statusLine = $http_response_header[0] ?? '';
+        preg_match('/\s([0-9]{3})\s/', $statusLine, $statusMatches);
+        $upstreamStatus = (int)($statusMatches[1] ?? 0);
+        if ($responseBody === false || $upstreamStatus !== 200) {
+            if ($upstreamStatus === 429) {
+                json_response(['error' => 'Place search is temporarily busy. Please try again later.'], 503);
+            }
+            json_response(['error' => 'The place-search service is temporarily unavailable.'], 502);
+        }
+
+        $upstreamResults = json_decode($responseBody, true);
+        if (!is_array($upstreamResults)) {
+            json_response(['error' => 'The place-search service returned an invalid response.'], 502);
+        }
+
+        $cacheWrite = $pdo->prepare('INSERT INTO map_place_search_cache (query_hash, query_text, results_json, cached_at) VALUES (?, ?, ?, UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE query_text = VALUES(query_text), results_json = VALUES(results_json), cached_at = UTC_TIMESTAMP()');
+        $cacheWrite->execute([$queryHash, $query, json_encode($upstreamResults, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        json_response(['results' => $upstreamResults, 'cached' => false]);
     }
 
     if ($method === 'POST' && $path === '/messes') {
