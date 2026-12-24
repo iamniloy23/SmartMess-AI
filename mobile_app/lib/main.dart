@@ -22,6 +22,7 @@ class SmartMessApp extends StatelessWidget {
   Widget build(BuildContext context) {
     const seed = Color(0xFF08765B);
     return MaterialApp(
+      scaffoldMessengerKey: SmartMessNotifications.messengerKey,
       title: 'SmartMess AI',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
