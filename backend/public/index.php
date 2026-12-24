@@ -4125,24 +4125,33 @@ try {
 
     if ($method === 'PUT' && $path === '/devices/fcm-token') {
         $u = auth_user(['student']);
-        require_fields($data, ['token']);
-        $token = trim((string)$data['token']);
+        $identifier = trim((string)($data['identifier'] ?? $data['token'] ?? ''));
+        $identifierType = trim((string)($data['identifier_type'] ?? 'token'));
         $platform = trim((string)($data['platform'] ?? 'android'));
-        if ($token === '' || strlen($token) > 4096 || $platform !== 'android') {
-            json_response(['error' => 'A valid Android FCM token is required.'], 422);
+        if (
+            $identifier === '' ||
+            strlen($identifier) > 4096 ||
+            $platform !== 'android' ||
+            !in_array($identifierType, ['fid', 'token'], true)
+        ) {
+            json_response(['error' => 'A valid Android FCM installation identifier is required.'], 422);
         }
-        sm_fcm_store_user_token((int)$u['id'], $token, $platform);
+        sm_fcm_store_user_token((int)$u['id'], $identifier, $platform, $identifierType);
         json_response(['ok' => true]);
     }
 
     if ($method === 'DELETE' && $path === '/devices/fcm-token') {
         $u = auth_user(['student']);
-        require_fields($data, ['token']);
-        $token = trim((string)$data['token']);
-        if ($token === '' || strlen($token) > 4096) {
-            json_response(['error' => 'A valid FCM token is required.'], 422);
+        $identifier = trim((string)($data['identifier'] ?? $data['token'] ?? ''));
+        $identifierType = trim((string)($data['identifier_type'] ?? 'token'));
+        if (
+            $identifier === '' ||
+            strlen($identifier) > 4096 ||
+            !in_array($identifierType, ['fid', 'token'], true)
+        ) {
+            json_response(['error' => 'A valid FCM installation identifier is required.'], 422);
         }
-        sm_fcm_remove_user_token((int)$u['id'], $token);
+        sm_fcm_remove_user_token((int)$u['id'], $identifier, $identifierType);
         json_response(['ok' => true]);
     }
 
