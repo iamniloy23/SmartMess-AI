@@ -4255,12 +4255,19 @@ try {
 
         $pushSent = 0;
         $pushFailed = 0;
+        $pushRegisteredDeviceCount = 0;
+        $pushMissingDeviceCount = 0;
         foreach ($recipientIds as $recipientId) {
             try {
                 $delivery = sm_fcm_send_to_user($recipientId, $title, $body, [
                     'type' => 'notice',
                     'mess_id' => (string)$mess['id']
                 ]);
+                $registeredDevices = (int)($delivery['registered'] ?? 0);
+                $pushRegisteredDeviceCount += $registeredDevices;
+                if ($registeredDevices === 0) {
+                    $pushMissingDeviceCount++;
+                }
                 $pushSent += (int)$delivery['sent'];
                 $pushFailed += (int)$delivery['failed'];
             } catch (Throwable $error) {
@@ -4272,6 +4279,8 @@ try {
         json_response([
             'ok' => true,
             'recipients_count' => count($recipientIds),
+            'push_registered_device_count' => $pushRegisteredDeviceCount,
+            'push_missing_device_count' => $pushMissingDeviceCount,
             'push_sent_count' => $pushSent,
             'push_failed_count' => $pushFailed
         ], 201);
@@ -4292,7 +4301,8 @@ try {
                 ->setTimezone($utcTimezone)->format('Y-m-d H:i:s');
 
             $stmt = db()->prepare(
-                'SELECT id, title, body, read_at, created_at
+                'SELECT id, title, body, read_at,
+                        DATE_FORMAT(created_at, \'%Y-%m-%dT%H:%i:%sZ\') AS created_at
                  FROM notifications
                  WHERE user_id = ?
                    AND created_at >= ?
@@ -4304,7 +4314,8 @@ try {
         } else {
             $mess = manager_mess((int)$u['id']);
             $stmt = db()->prepare(
-                'SELECT id, title, body, read_at, created_at
+                'SELECT id, title, body, read_at,
+                        DATE_FORMAT(created_at, \'%Y-%m-%dT%H:%i:%sZ\') AS created_at
                  FROM notifications
                  WHERE user_id = ? AND mess_id = ?
                  ORDER BY created_at DESC, id DESC
