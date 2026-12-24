@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'osm_place_search.dart';
-
-const String _openStreetMapTileUrlTemplate = String.fromEnvironment(
-  'SMARTMESS_OSM_TILE_URL',
-  defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-);
 
 import 'api_client.dart';
+import 'osm_place_search.dart';
+
+const String _defaultOpenStreetMapTileUrlTemplate =
+    'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const String _defaultOpenStreetMapGeocodingBaseUrl =
+    'https://nominatim.openstreetmap.org';
 
 const Color smGreen = Color(0xFF08765B);
 const Color smInk = Color(0xFF162721);
@@ -1634,6 +1634,20 @@ class _JoinMessPageState extends State<JoinMessPage> {
   }
 
   Future<void> _chooseNearbyLocation() async {
+    Map<String, dynamic> mapConfig = const {};
+    try {
+      mapConfig = await smartMessApi.get('/maps/config');
+    } catch (_) {
+      // Keep the default OpenStreetMap services available if remote
+      // configuration cannot be reached temporarily.
+    }
+    if (!mounted) return;
+
+    final tileUrlTemplate =
+        mapConfig['osm_tile_url_template']?.toString().trim();
+    final geocodingBaseUrl =
+        mapConfig['osm_geocoding_base_url']?.toString().trim();
+
     final initialPosition = nearbyLatitude != null && nearbyLongitude != null
         ? LatLng(nearbyLatitude!, nearbyLongitude!)
         : const LatLng(23.8103, 90.4125);
@@ -1644,6 +1658,13 @@ class _JoinMessPageState extends State<JoinMessPage> {
       builder: (context) => _NearbyMessMapPickerDialog(
         initialPosition: initialPosition,
         messes: availableMesses,
+        tileUrlTemplate: tileUrlTemplate == null || tileUrlTemplate.isEmpty
+            ? _defaultOpenStreetMapTileUrlTemplate
+            : tileUrlTemplate,
+        geocodingBaseUrl:
+            geocodingBaseUrl == null || geocodingBaseUrl.isEmpty
+                ? _defaultOpenStreetMapGeocodingBaseUrl
+                : geocodingBaseUrl,
       ),
     );
 
@@ -6832,10 +6853,14 @@ class _NearbyMessMapPickerDialog extends StatefulWidget {
   const _NearbyMessMapPickerDialog({
     required this.initialPosition,
     required this.messes,
+    required this.tileUrlTemplate,
+    required this.geocodingBaseUrl,
   });
 
   final LatLng initialPosition;
   final List<Map<String, dynamic>> messes;
+  final String tileUrlTemplate;
+  final String geocodingBaseUrl;
 
   @override
   State<_NearbyMessMapPickerDialog> createState() =>
@@ -6858,7 +6883,7 @@ class _NearbyMessMapPickerDialogState
   void initState() {
     super.initState();
     _selectedPosition = widget.initialPosition;
-    _placeSearch = OpenStreetMapPlaceSearch();
+    _placeSearch = OpenStreetMapPlaceSearch(baseUrl: widget.geocodingBaseUrl);
   }
 
   @override
@@ -7135,10 +7160,10 @@ class _NearbyMessMapPickerDialogState
                     ),
                     children: [
                       TileLayer(
-                        urlTemplate: _openStreetMapTileUrlTemplate,
+                        urlTemplate: widget.tileUrlTemplate,
                         userAgentPackageName: 'com.example.mobile_app',
                         tileProvider: NetworkTileProvider(
-                          headers: const {
+                          headers: {
                             'User-Agent':
                                 'SmartMessAI/1.2 (+https://smartmess-ai-public.vercel.app; contact: smartmessai@gmail.com)',
                           },
