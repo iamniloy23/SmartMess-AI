@@ -248,7 +248,6 @@ const pages=[
     'Manage mess',
     'Members',
     'Guard Management',
-    'Manager Notices',
     'Rent & payments',
     'Shared bills',
     'Meals & menu',
@@ -273,7 +272,6 @@ const managerPageRoutes = {
     'Manage mess': '/manage-mess',
     Members: '/members',
     'Guard Management': '/guards',
-    'Manager Notices': '/notices',
     'Rent & payments': '/rent-payments',
     'Shared bills': '/shared-bills',
     'Meals & menu': '/meals',
@@ -293,6 +291,7 @@ const managerAuthPages = new Set([
 
 function managerPageFromPath(pathname) {
     const trimmed = String(pathname || '/').replace(/\/+$/, '') || '/';
+    if (trimmed.toLowerCase() === '/notices') return 'Issues & comments';
     return managerRoutePages.get(trimmed.toLowerCase()) || null;
 }
 
@@ -328,7 +327,11 @@ function isManagerContentPage(page) {
 
 function savedManagerPage() {
     const saved = localStorage.getItem('smartmess_manager_page');
-    const migrated = saved === 'Staff Management' ? 'Guard Management' : saved;
+    const migrated = saved === 'Staff Management'
+        ? 'Guard Management'
+        : saved === 'Manager Notices'
+            ? 'Issues & comments'
+            : saved;
     return pages.includes(migrated) ? migrated : 'Dashboard';
 }
 
@@ -2035,11 +2038,11 @@ function guardManagement() {
     );
 }
 
-function managerNotices() {
+function managerNoticesSection() {
     const floorOptions = messFloors.map(floor => '<option value="' + Number(floor.id) + '">' + esc(floor.name) + '</option>').join('');
     const blockOptions = messBlocks.map(block => '<option value="' + Number(block.id) + '">' + esc(block.name) + '</option>').join('');
     const studentOptions = state.members.filter(member => member[4] === 'Active').map(member => '<option value="' + Number(member[14]) + '">' + esc(member[0]) + ' · ' + esc(member[1]) + '</option>').join('');
-    return shell('Manager Notices', '<section class="card"><h2>Send a notice</h2>' +
+    return '<section class="card manager-notices-section"><h2>Manager notices</h2>' +
         '<p class="subtle">Send a message to all active students, a floor, a block, or one student in ' + esc(state.mess) + '. Saved notices remain in the student Notifications page if push delivery fails.</p>' +
         '<form id="managerNoticeForm">' +
         '<div class="field"><label>Title</label><input name="title" maxlength="120" required placeholder="Notice title"></div>' +
@@ -2048,7 +2051,7 @@ function managerNotices() {
         '<div class="field"><label>Floor (floor target)</label><select name="floor_id"><option value="">Select floor</option>' + floorOptions + '</select></div>' +
         '<div class="field"><label>Block (block target)</label><select name="block_id"><option value="">Select block</option>' + blockOptions + '</select></div>' +
         '<div class="field"><label>Student (individual target)</label><select name="student_id"><option value="">Select student</option>' + studentOptions + '</select></div>' +
-        '<button class="btn" type="submit">Send notice</button></form></section>');
+        '<button class="btn" type="submit">Send notice</button></form></section>';
 }
 
 function mealFinance() {
@@ -2749,7 +2752,7 @@ function issues() {
 
         </div>
 
-        ${managerReportsSection()}
+        ${managerNoticesSection()}
 
         ${mealFeedbackSection()}
         `
@@ -3348,7 +3351,7 @@ function reports() {
     return shell('Reports', managerReportsSection());
 }
 
-function render(){syncManagerPageUrl();if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='forgot'){app.innerHTML=forgotPasswordPage();return}if(state.page==='reset-password'){app.innerHTML=resetPasswordPage();return}if(state.page==='verify-registration'){app.innerHTML=registrationVerificationPage();return}if(state.page==='account'){app.innerHTML=accountSettingsPage();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Manager Notices':managerNotices,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){syncManagerPageUrl();if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='forgot'){app.innerHTML=forgotPasswordPage();return}if(state.page==='reset-password'){app.innerHTML=resetPasswordPage();return}if(state.page==='verify-registration'){app.innerHTML=registrationVerificationPage();return}if(state.page==='account'){app.innerHTML=accountSettingsPage();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
