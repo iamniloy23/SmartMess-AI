@@ -237,7 +237,12 @@ function sm_fcm_send_to_user(int $userId, string $title, string $body, array $da
     $configured = trim((string)(getenv('FCM_SERVICE_ACCOUNT_JSON') ?: '')) !== '';
     if (!$configured) {
         error_log('FCM is not configured; persistent in-app notice was retained.');
-        return ['sent' => 0, 'failed' => count($tokens), 'configured' => false];
+        return [
+            'registered' => count($tokens),
+            'sent' => 0,
+            'failed' => count($tokens),
+            'configured' => false
+        ];
     }
 
     $sent = 0;
