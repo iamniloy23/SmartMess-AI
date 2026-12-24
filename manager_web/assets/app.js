@@ -248,6 +248,7 @@ const pages=[
     'Manage mess',
     'Members',
     'Guard Management',
+    'Manager Notices',
     'Rent & payments',
     'Shared bills',
     'Meals & menu',
@@ -272,6 +273,7 @@ const managerPageRoutes = {
     'Manage mess': '/manage-mess',
     Members: '/members',
     'Guard Management': '/guards',
+    'Manager Notices': '/notices',
     'Rent & payments': '/rent-payments',
     'Shared bills': '/shared-bills',
     'Meals & menu': '/meals',
@@ -1945,10 +1947,11 @@ function guardManagement() {
                 <td><strong>${esc(guard.full_name)}</strong></td>
                 <td>${esc(guard.staff_code)}</td>
                 <td>${esc(String(guard.created_at || '').slice(0, 10) || '—')}</td>
+                <td><div class="actions"><button class="btn small outline" type="button" data-action="reset-guard-password-${Number(guard.staff_record_id)}">Change password</button><button class="btn small danger" type="button" data-action="remove-guard-${Number(guard.staff_record_id)}">Remove</button></div></td>
             </tr>
         `,
-        3,
-        '<tr><td colspan="3" style="text-align:center">No guard accounts created yet.</td></tr>'
+        4,
+        '<tr><td colspan="4" style="text-align:center">No guard accounts created yet.</td></tr>'
     );
 
     return shell(
@@ -2018,6 +2021,7 @@ function guardManagement() {
                             <th>Full name</th>
                             <th>Guard ID</th>
                             <th>Created date</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -2029,6 +2033,22 @@ function guardManagement() {
         </div>
         `
     );
+}
+
+function managerNotices() {
+    const floorOptions = messFloors.map(floor => '<option value="' + Number(floor.id) + '">' + esc(floor.name) + '</option>').join('');
+    const blockOptions = messBlocks.map(block => '<option value="' + Number(block.id) + '">' + esc(block.name) + '</option>').join('');
+    const studentOptions = state.members.filter(member => member[4] === 'Active').map(member => '<option value="' + Number(member[14]) + '">' + esc(member[0]) + ' · ' + esc(member[1]) + '</option>').join('');
+    return shell('Manager Notices', '<section class="card"><h2>Send a notice</h2>' +
+        '<p class="subtle">Send a message to all active students, a floor, a block, or one student in ' + esc(state.mess) + '. Saved notices remain in the student Notifications page if push delivery fails.</p>' +
+        '<form id="managerNoticeForm">' +
+        '<div class="field"><label>Title</label><input name="title" maxlength="120" required placeholder="Notice title"></div>' +
+        '<div class="field"><label>Message</label><textarea name="body" maxlength="2000" rows="4" required placeholder="Write your notice..."></textarea></div>' +
+        '<div class="field"><label>Send to</label><select name="target_type" required><option value="whole_mess">Whole mess</option><option value="floor">One floor</option><option value="block">One block</option><option value="individual_student">One student</option></select></div>' +
+        '<div class="field"><label>Floor (floor target)</label><select name="floor_id"><option value="">Select floor</option>' + floorOptions + '</select></div>' +
+        '<div class="field"><label>Block (block target)</label><select name="block_id"><option value="">Select block</option>' + blockOptions + '</select></div>' +
+        '<div class="field"><label>Student (individual target)</label><select name="student_id"><option value="">Select student</option>' + studentOptions + '</select></div>' +
+        '<button class="btn" type="submit">Send notice</button></form></section>');
 }
 
 function mealFinance() {
@@ -3320,7 +3340,7 @@ function reports() {
     `);
 }
 
-function render(){syncManagerPageUrl();if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='forgot'){app.innerHTML=forgotPasswordPage();return}if(state.page==='reset-password'){app.innerHTML=resetPasswordPage();return}if(state.page==='verify-registration'){app.innerHTML=registrationVerificationPage();return}if(state.page==='account'){app.innerHTML=accountSettingsPage();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
+function render(){syncManagerPageUrl();if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='forgot'){app.innerHTML=forgotPasswordPage();return}if(state.page==='reset-password'){app.innerHTML=resetPasswordPage();return}if(state.page==='verify-registration'){app.innerHTML=registrationVerificationPage();return}if(state.page==='account'){app.innerHTML=accountSettingsPage();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Manager Notices':managerNotices,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 function notice(msg) {
     const message = String(msg ?? '').trim();
     if (!message) return;
@@ -3481,7 +3501,8 @@ async function loadManagerData() {
             member.block_id ? Number(member.block_id) : '',
             member.block_name || '',
             member.floor_id ? Number(member.floor_id) : '',
-            member.floor_name || ''
+            member.floor_name || '',
+            Number(member.user_id)
         ]);
 
     if (!state.members.some(
@@ -4158,6 +4179,23 @@ app.addEventListener('click', async e => {
     const a = e.target.closest('[data-action]');
     if (!a) return;
     const action = a.dataset.action;
+
+    if (action.startsWith('reset-guard-password-')) {
+        const staffRecordId = Number(action.slice('reset-guard-password-'.length));
+        const password = window.prompt('Enter the new guard password (at least 8 characters):');
+        if (password === null) return;
+        if (password.length < 8) { notice('Password must contain at least 8 characters.'); return; }
+        try { await window.smartMessApi.request('/staff/' + staffRecordId + '/password', { method: 'PUT', body: { new_password: password } }); notice('Guard password updated. The guard must log in again.'); }
+        catch (error) { notice('Could not update guard password: ' + error.message); }
+        return;
+    }
+    if (action.startsWith('remove-guard-')) {
+        const staffRecordId = Number(action.slice('remove-guard-'.length));
+        if (!window.confirm('Remove this guard from the selected mess? Historical entry/exit records will be preserved.')) return;
+        try { await window.smartMessApi.request('/staff/' + staffRecordId, { method: 'DELETE' }); await loadManagerData(); render(); notice('Guard removed. Historical entry/exit records were preserved.'); }
+        catch (error) { notice('Could not remove guard: ' + error.message); }
+        return;
+    }
 
     if (action === 'choose-mess-location') {
         await openManagerMessLocationPicker(a.dataset.formId || 'messSettingsForm');
@@ -4943,6 +4981,20 @@ app.addEventListener('submit', async e => {
   }
 
   // Create a security guard account only.
+  if (form.id === 'managerNoticeForm') {
+      const targetType = String(data.target_type || '');
+      const payload = { title: String(data.title || '').trim(), body: String(data.body || '').trim(), target_type: targetType };
+      if (targetType === 'floor') payload.floor_id = Number(data.floor_id);
+      if (targetType === 'block') payload.block_id = Number(data.block_id);
+      if (targetType === 'individual_student') payload.student_id = Number(data.student_id);
+      try {
+          const result = await window.smartMessApi.request('/notices', { method: 'POST', body: payload });
+          render();
+          notice('Notice saved for ' + Number(result.recipients_count || 0) + ' student(s). Push sent: ' + Number(result.push_sent_count || 0) + '; push failed/unavailable: ' + Number(result.push_failed_count || 0) + '.');
+      } catch (error) { notice('Could not send notice: ' + error.message); }
+      return;
+  }
+
   if (form.id === 'guardForm') {
       const fullName = data.full_name.trim();
       const guardCode = data.staff_code.trim();
