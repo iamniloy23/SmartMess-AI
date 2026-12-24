@@ -133,6 +133,23 @@ CREATE TABLE expense_shares (
   FOREIGN KEY (membership_id) REFERENCES memberships(id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE expense_payments (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  membership_id BIGINT UNSIGNED NOT NULL,
+  bill_month CHAR(7) NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  method VARCHAR(30) NOT NULL,
+  transaction_id VARCHAR(100) NOT NULL,
+  status ENUM('submitted', 'approved', 'rejected') NOT NULL DEFAULT 'submitted',
+  reviewed_by BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  reviewed_at TIMESTAMP NULL DEFAULT NULL,
+  INDEX idx_expense_payments_membership_month_status (membership_id, bill_month, status),
+  INDEX idx_expense_payments_created_at (created_at),
+  FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE,
+  FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
 -- Private manager-only personal spending and monthly budget records.
 CREATE TABLE manager_personal_budgets (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
