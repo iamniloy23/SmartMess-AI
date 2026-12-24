@@ -6888,7 +6888,6 @@ class _NearbyMessMapPickerDialogState
 
   @override
   void dispose() {
-    _placeSearch.dispose();
     _placeSearchController.dispose();
     _mapController.dispose();
     super.dispose();
@@ -7171,7 +7170,7 @@ class _NearbyMessMapPickerDialogState
                         maxZoom: 19,
                       ),
                       MarkerLayer(markers: _buildMarkers()),
-                      const SimpleAttributionLayer.singleLink(
+                      SimpleAttributionLayer.singleLink(
                         text: '© OpenStreetMap contributors',
                         foregroundColor: smInk,
                         backgroundColor: Colors.white,
