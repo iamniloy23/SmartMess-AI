@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - build/student-release-apk-2026-12-19
+      - fix/production-student-apk
 
 permissions:
   contents: read
@@ -37,7 +38,7 @@ jobs:
 
       - name: Build release APK
         working-directory: mobile_app
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=SMARTMESS_API_URL=https://smartmess-api-production.up.railway.app/api
 
       - name: Verify APK
         working-directory: mobile_app
