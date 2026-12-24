@@ -331,7 +331,7 @@ class _GuardPageState extends State<GuardPage> {
               Text(messLabel(selected))
             else
               DropdownButtonFormField<String>(
-                value: selectedMessId,
+                initialValue: selectedMessId,
                 isExpanded: true,
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
