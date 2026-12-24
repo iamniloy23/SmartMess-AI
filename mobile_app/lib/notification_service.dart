@@ -10,10 +10,11 @@ class SmartMessNotifications {
   SmartMessNotifications._();
 
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
-  static const String _permissionAskedKey = 'smartmess_notification_permission_asked';
+  static const String _permissionAskedKey =
+      'smartmess_notification_permission_asked';
   static bool _initialized = false;
   static bool _permissionGranted = false;
-  static StreamSubscription<String>? _tokenSubscription;
+  static StreamSubscription<String>? _registrationSubscription;
 
   static Future<void> initialize() async {
     if (_initialized) return;
@@ -22,7 +23,8 @@ class SmartMessNotifications {
       await Firebase.initializeApp();
       _initialized = true;
 
-      final alreadyAsked = await _storage.read(key: _permissionAskedKey) == 'true';
+      final alreadyAsked =
+          await _storage.read(key: _permissionAskedKey) == 'true';
       if (!alreadyAsked) {
         final settings = await FirebaseMessaging.instance.requestPermission(
           alert: true,
@@ -36,50 +38,65 @@ class SmartMessNotifications {
           await _storage.write(key: _permissionAskedKey, value: 'true');
         }
       } else {
-        final settings = await FirebaseMessaging.instance.getNotificationSettings();
+        final settings =
+            await FirebaseMessaging.instance.getNotificationSettings();
         _permissionGranted =
             settings.authorizationStatus == AuthorizationStatus.authorized;
       }
 
-      await _tokenSubscription?.cancel();
-      _tokenSubscription = FirebaseMessaging.instance.onTokenRefresh.listen(
-        (token) => _registerToken(token),
+      await _registrationSubscription?.cancel();
+      _registrationSubscription =
+          FirebaseMessaging.instance.onRegistered.listen(
+        (installationId) => _registerIdentifier(installationId, 'fid'),
         onError: (Object error) {
-          // Token refresh is best-effort; persistent in-app notices remain available.
+          // Registration is best-effort; persistent in-app notices remain available.
         },
       );
-    } catch (error) {
-      // Firebase is optional until the Android app is registered/configured.
-      // The rest of SmartMess must continue to work without push setup.
+    } catch (_) {
+      // Keep the rest of SmartMess usable if Firebase setup is temporarily unavailable.
     }
   }
 
   static Future<void> registerForCurrentStudent() async {
-    if (!_initialized || !_permissionGranted || smartMessApi.token == null) return;
+    if (!_initialized ||
+        !_permissionGranted ||
+        _registrationSubscription == null ||
+        smartMessApi.token == null) {
+      return;
+    }
+
     try {
-      final token = await FirebaseMessaging.instance.getToken();
-      if (token != null && token.isNotEmpty) {
-        await _registerToken(token);
-      }
+      // The FID is delivered asynchronously through the onRegistered stream.
+      await FirebaseMessaging.instance.register();
     } catch (_) {
-      // Keep the app usable when FCM registration is temporarily unavailable.
+      // The next authenticated app session will retry registration.
     }
   }
 
-  static Future<void> _registerToken(String token) async {
-    if (!_initialized || !_permissionGranted || smartMessApi.token == null) return;
+  static Future<void> _registerIdentifier(
+    String identifier,
+    String identifierType,
+  ) async {
+    if (!_initialized ||
+        !_permissionGranted ||
+        smartMessApi.token == null ||
+        identifier.isEmpty) {
+      return;
+    }
+
     try {
       await smartMessApi.put('/devices/fcm-token', {
-        'token': token,
+        'identifier': identifier,
+        'identifier_type': identifierType,
         'platform': 'android',
       });
     } catch (_) {
-      // The next app launch/session restore will retry token registration.
+      // A later FID callback or authenticated app session retries registration.
     }
   }
 
   static Future<void> dispose() async {
-    await _tokenSubscription?.cancel();
-    _tokenSubscription = null;
+    await _registrationSubscription?.cancel();
+    _registrationSubscription = null;
   }
 }
