@@ -206,10 +206,15 @@ The receipt scan endpoint is called by the authenticated PHP API and protected b
 
 The Manager Portal continues to use Google Maps JavaScript API and Places API (New). Its browser key is returned by GET /api/maps/config; configure GOOGLE_MAPS_WEB_API_KEY on the Railway PHP API service. The Manager Portal can use the Google Maps Demo Key for testing when eligible. Keep that key restricted to the Manager Portal website and do not commit it.
 
-The student Android app uses OpenStreetMap tiles through flutter_map and searches for places with the public Nominatim API. It does not need a Google Android API key, Google Cloud billing account, or Android signing-key fingerprint.
+The student Android app uses OpenStreetMap tiles through flutter_map. It does not need a Google Android API key, Google Cloud billing account, or Android signing-key fingerprint.
 
-The student place search intentionally runs only after the user submits a search (there is no autocomplete). Requests are limited to at most one per second and matching queries are cached in memory for the current app process, following the public Nominatim usage policy: https://operations.osmfoundation.org/policies/nominatim/.
+Student place searches are sent to the SmartMess Railway API, which proxies the configured Nominatim-compatible service. The API caches normalized queries in MySQL for 30 days and enforces one upstream request per second globally across the whole application. Search is only sent after the student submits the form; no autocomplete is implemented. Search is restricted to Bangladesh.
 
-The map displays visible OpenStreetMap attribution. The default tile source is https://tile.openstreetmap.org/{z}/{x}/{y}.png; SMARTMESS_OSM_TILE_URL can be supplied as a Dart build define to switch to another compatible tile provider. The public OpenStreetMap tile service is best-effort and has no uptime guarantee. Its usage policy requires visible attribution, a recognizable app User-Agent, HTTP caching, and prohibits bulk prefetch/offline downloads. For sustained public traffic, select a tile provider whose terms and capacity fit the app or host your own tile infrastructure: https://operations.osmfoundation.org/policies/tiles/.
+Map providers can be switched without publishing a new APK by changing these Railway PHP API service variables:
+
+- OSM_TILE_URL_TEMPLATE (defaults to https://tile.openstreetmap.org/{z}/{x}/{y}.png)
+- OSM_GEOCODING_BASE_URL (defaults to https://nominatim.openstreetmap.org; must provide a compatible /search endpoint)
+
+The map displays visible OpenStreetMap attribution. flutter_map 8.4 includes built-in tile caching with NetworkTileProvider. Do not add bulk tile prefetch or offline tile downloads when using the public OSM tile server. Its use is best-effort with no uptime guarantee; select a suitable hosted tile provider or self-host tiles if public usage grows. Review https://operations.osmfoundation.org/policies/tiles/ and https://operations.osmfoundation.org/policies/nominatim/.
 
 To build the Android app, no Google Maps key or related GitHub Actions secrets are required. From the mobile_app directory, run flutter pub get, flutter analyze, flutter test, and flutter build apk --release.
