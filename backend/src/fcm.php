@@ -16,6 +16,7 @@ function sm_fcm_ensure_schema(): void {
         id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         user_id BIGINT UNSIGNED NOT NULL,
         token_hash CHAR(64) NOT NULL,
+        identifier_type VARCHAR(20) NOT NULL DEFAULT "token",
         token_value TEXT NOT NULL,
         platform VARCHAR(20) NOT NULL DEFAULT "android",
         is_active TINYINT(1) NOT NULL DEFAULT 1,
@@ -26,6 +27,17 @@ function sm_fcm_ensure_schema(): void {
         INDEX idx_device_fcm_user_active (user_id, is_active),
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB');
+
+    $identifierTypeColumn = db()->prepare(
+        'SELECT COUNT(*) FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = "device_fcm_tokens"
+           AND COLUMN_NAME = "identifier_type"'
+    );
+    $identifierTypeColumn->execute();
+    if ((int)$identifierTypeColumn->fetchColumn() === 0) {
+        db()->exec('ALTER TABLE device_fcm_tokens ADD COLUMN identifier_type VARCHAR(20) NOT NULL DEFAULT "token" AFTER token_hash');
+    }
 
     $ready = true;
 }
@@ -124,7 +136,7 @@ function sm_fcm_access_token(): array {
 /**
  * Send one FCM HTTP v1 notification. No token or credential is written to logs.
  */
-function sm_fcm_send_to_token(string $deviceToken, string $title, string $body, array $data = []): array {
+function sm_fcm_send_to_token(string $deviceToken, string $title, string $body, array $data = [], string $identifierType = 'token'): array {
     $auth = sm_fcm_access_token();
     $url = 'https://fcm.googleapis.com/v1/projects/' .
         rawurlencode($auth['project_id']) . '/messages:send';
@@ -136,9 +148,10 @@ function sm_fcm_send_to_token(string $deviceToken, string $title, string $body, 
         }
     }
 
+    $targetField = $identifierType === 'fid' ? 'fid' : 'token';
     $payload = [
         'message' => [
-            'token' => $deviceToken,
+            $targetField => $deviceToken,
             'notification' => [
                 'title' => mb_substr($title, 0, 120),
                 'body' => mb_substr($body, 0, 2000)
@@ -186,7 +199,7 @@ function sm_fcm_send_to_user(int $userId, string $title, string $body, array $da
     sm_fcm_ensure_schema();
 
     $stmt = db()->prepare(
-        'SELECT id, token_value FROM device_fcm_tokens
+        'SELECT id, token_value, identifier_type FROM device_fcm_tokens
          WHERE user_id = ? AND is_active = 1
          ORDER BY id'
     );
@@ -207,7 +220,13 @@ function sm_fcm_send_to_user(int $userId, string $title, string $body, array $da
     $failed = 0;
     foreach ($tokens as $tokenRow) {
         try {
-            $result = sm_fcm_send_to_token((string)$tokenRow['token_value'], $title, $body, $data);
+            $result = sm_fcm_send_to_token(
+                (string)$tokenRow['token_value'],
+                $title,
+                $body,
+                $data,
+                (string)($tokenRow['identifier_type'] ?? 'token')
+            );
             if ($result['ok']) {
                 $sent++;
             } else {
@@ -228,26 +247,38 @@ function sm_fcm_send_to_user(int $userId, string $title, string $body, array $da
     return ['sent' => $sent, 'failed' => $failed, 'configured' => true];
 }
 
-function sm_fcm_store_user_token(int $userId, string $token, string $platform = 'android'): void {
+function sm_fcm_store_user_token(
+    int $userId,
+    string $token,
+    string $platform = 'android',
+    string $identifierType = 'token'
+): void {
     sm_fcm_ensure_schema();
-    $hash = hash('sha256', $token);
+    if (!in_array($identifierType, ['fid', 'token'], true)) {
+        throw new InvalidArgumentException('Unsupported FCM identifier type.');
+    }
+    // Preserve hashes for existing legacy tokens while namespacing FIDs.
+    $hashInput = $identifierType === 'fid' ? 'fid:' . $token : $token;
+    $hash = hash('sha256', $hashInput);
     db()->prepare(
         'INSERT INTO device_fcm_tokens
-            (user_id, token_hash, token_value, platform, is_active, last_seen_at)
-         VALUES (?, ?, ?, ?, 1, UTC_TIMESTAMP())
+            (user_id, token_hash, identifier_type, token_value, platform, is_active, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, 1, UTC_TIMESTAMP())
          ON DUPLICATE KEY UPDATE
             user_id = VALUES(user_id),
+            identifier_type = VALUES(identifier_type),
             token_value = VALUES(token_value),
             platform = VALUES(platform),
             is_active = 1,
             last_seen_at = UTC_TIMESTAMP(),
             updated_at = UTC_TIMESTAMP()'
-    )->execute([$userId, $hash, $token, $platform]);
+    )->execute([$userId, $hash, $identifierType, $token, $platform]);
 }
 
-function sm_fcm_remove_user_token(int $userId, string $token): void {
+function sm_fcm_remove_user_token(int $userId, string $token, string $identifierType = 'token'): void {
     sm_fcm_ensure_schema();
+    $hashInput = $identifierType === 'fid' ? 'fid:' . $token : $token;
     db()->prepare(
         'DELETE FROM device_fcm_tokens WHERE user_id = ? AND token_hash = ?'
-    )->execute([$userId, hash('sha256', $token)]);
+    )->execute([$userId, hash('sha256', $hashInput)]);
 }
