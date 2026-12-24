@@ -104,24 +104,31 @@ Existing `GET /notifications` and `POST /notifications/{id}/read` remain backwar
 
 Student authentication only. The user ID comes from the bearer token.
 
-Request:
+Request for the current Firebase Installation ID flow:
 ```json
-{ "token": "<FCM registration token>", "platform": "android" }
+{
+  "identifier": "<Firebase Installation ID>",
+  "identifier_type": "fid",
+  "platform": "android"
+}
 ```
 
+A legacy FCM registration token may be supplied as `identifier` with `identifier_type: "token"` during migration.
+
 Behavior:
-- Validate a non-empty token and the supported platform.
-- Upsert the authenticated student's device token, refreshing last-seen and active state.
-- Support multiple devices per student and token rotation.
+- Validate a non-empty identifier, supported identifier type (`fid` or `token`), and Android platform.
+- Upsert the authenticated student's device identifier, refreshing last-seen and active state.
+- Support multiple devices per student and FID changes.
 - Never accept `user_id` or `mess_id` from the request.
-- Store token rows in an additive table. Use a SHA-256 token hash for uniqueness and index lookup; store the FCM token only for server-side delivery.
-- Token registration is optional when permission is denied or Firebase is not configured.
+- Store identifier rows in an additive table. Use a SHA-256 hash for uniqueness and index lookup; store the identifier only for server-side delivery.
+- Send FIDs via the FCM HTTP v1 `message.fid` field and legacy registration tokens via `message.token`.
+- Registration is optional when notification permission is denied or Firebase is unavailable.
 
 Success: `200 { "ok": true }`.
 
 ### New: `DELETE /devices/fcm-token`
 
-Student authentication only. Request body contains the caller's current `token`. Deactivate/delete only the matching token owned by the authenticated user.
+Student authentication only. Request body contains the caller's current `identifier` and `identifier_type`. Remove only the matching identifier owned by the authenticated user.
 
 Success: `200 { "ok": true }`.
 
