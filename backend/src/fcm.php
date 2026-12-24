@@ -54,9 +54,10 @@ function sm_fcm_access_token(): array {
     static $cachedToken = null;
     static $cachedUntil = 0;
     static $cachedProject = null;
+    static $cachedClientEmail = null;
 
-    if (is_string($cachedToken) && $cachedUntil > time() + 60 && is_string($cachedProject)) {
-        return ['access_token' => $cachedToken, 'project_id' => $cachedProject];
+    if (is_string($cachedToken) && $cachedUntil > time() + 60 && is_string($cachedProject) && is_string($cachedClientEmail)) {
+        return ['access_token' => $cachedToken, 'project_id' => $cachedProject, 'service_account_email' => $cachedClientEmail];
     }
 
     $rawCredentials = trim((string)(getenv('FCM_SERVICE_ACCOUNT_JSON') ?: ''));
@@ -129,8 +130,9 @@ function sm_fcm_access_token(): array {
     $cachedToken = (string)$response['access_token'];
     $cachedUntil = time() + max(60, (int)($response['expires_in'] ?? 3600));
     $cachedProject = $projectId;
+    $cachedClientEmail = $clientEmail;
 
-    return ['access_token' => $cachedToken, 'project_id' => $projectId];
+    return ['access_token' => $cachedToken, 'project_id' => $projectId, 'service_account_email' => $clientEmail];
 }
 
 /**
@@ -194,7 +196,8 @@ function sm_fcm_send_to_token(string $deviceToken, string $title, string $body, 
     }
     $errorMessage = mb_substr($errorMessage, 0, 300);
     error_log(
-        'FCM HTTP v1 send rejected: HTTP ' . $status .
+        'FCM HTTP v1 send rejected by credential ' . $auth['service_account_email'] .
+        ' (credential project ' . $auth['project_id'] . '): HTTP ' . $status .
         ($errorStatus !== '' ? ' (' . $errorStatus . ')' : '') .
         ': ' . $errorMessage
     );
