@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -15,6 +17,9 @@ class SmartMessNotifications {
   static bool _initialized = false;
   static bool _permissionGranted = false;
   static StreamSubscription<String>? _registrationSubscription;
+  static StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
+  static final GlobalKey<ScaffoldMessengerState> messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
 
   static Future<void> initialize() async {
     if (_initialized) return;
@@ -52,9 +57,43 @@ class SmartMessNotifications {
           // Registration is best-effort; persistent in-app notices remain available.
         },
       );
+
+      await _foregroundMessageSubscription?.cancel();
+      _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen(
+        _showForegroundNotice,
+        onError: (Object error) {
+          // Foreground display is best-effort; the saved in-app notice remains available.
+        },
+      );
     } catch (_) {
       // Keep the rest of SmartMess usable if Firebase setup is temporarily unavailable.
     }
+  }
+
+  static void _showForegroundNotice(RemoteMessage message) {
+    final title = message.notification?.title?.trim();
+    final body = message.notification?.body?.trim();
+    if ((title == null || title.isEmpty) && (body == null || body.isEmpty)) {
+      return;
+    }
+
+    final messenger = messengerKey.currentState;
+    if (messenger == null) return;
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            [
+              if (title != null && title.isNotEmpty) title,
+              if (body != null && body.isNotEmpty) body,
+            ].join('\\n'),
+          ),
+          duration: const Duration(seconds: 5),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   static Future<void> registerForCurrentStudent() async {
@@ -97,6 +136,8 @@ class SmartMessNotifications {
 
   static Future<void> dispose() async {
     await _registrationSubscription?.cancel();
+    await _foregroundMessageSubscription?.cancel();
     _registrationSubscription = null;
+    _foregroundMessageSubscription = null;
   }
 }
