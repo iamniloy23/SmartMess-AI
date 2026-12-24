@@ -14,6 +14,40 @@ $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/';
 $path = preg_replace('#^/api#', '', rtrim($path, '/')) ?: '/';
 $data = request_data();
 
+function guard_assigned_mess_id(int $userId, $requestedMessId = null): int {
+    $stmt = db()->prepare(
+        'SELECT DISTINCT mess_id FROM mess_staff
+         WHERE user_id = ? AND staff_role = "guard"
+         ORDER BY mess_id'
+    );
+    $stmt->execute([$userId]);
+    $availableMessIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+    if (!$availableMessIds) {
+        json_response(['error' => 'This guard account is not assigned to a mess. Contact your manager.'], 403);
+    }
+
+    if ($requestedMessId === null || trim((string)$requestedMessId) === '') {
+        if (count($availableMessIds) > 1) {
+            json_response([
+                'error' => 'Select one of your assigned messes before accessing students or gate records.',
+                'mess_selection_required' => true
+            ], 409);
+        }
+        return $availableMessIds[0];
+    }
+
+    $selectedMessId = filter_var($requestedMessId, FILTER_VALIDATE_INT);
+    if ($selectedMessId === false || (int)$selectedMessId < 1) {
+        json_response(['error' => 'Invalid mess selection.'], 422);
+    }
+    if (!in_array((int)$selectedMessId, $availableMessIds, true)) {
+        json_response(['error' => 'You are not assigned to the selected mess.'], 403);
+    }
+
+    return (int)$selectedMessId;
+}
+
 
 /**
  * Private manager-only spending tracker. Records are scoped to manager_id,
@@ -559,6 +593,15 @@ try {
         $stmt = db()->prepare('SELECT * FROM users WHERE login_id=? OR email=? LIMIT 1');
         $stmt->execute([$data['login_id'],$data['login_id']]); $user=$stmt->fetch();
         if (!$user || !password_verify($data['password'],$user['password_hash'])) json_response(['error'=>'Invalid login credentials'],401);
+        if (($user['role'] ?? '') === 'guard') {
+            $assignment = db()->prepare(
+                'SELECT 1 FROM mess_staff WHERE user_id = ? AND staff_role = "guard" LIMIT 1'
+            );
+            $assignment->execute([(int)$user['id']]);
+            if (!$assignment->fetchColumn()) {
+                json_response(['error' => 'This guard account is no longer assigned to a mess. Contact your manager.'], 403);
+            }
+        }
         $token=issue_token((int)$user['id']);
         json_response(['user'=>['id'=>(int)$user['id'],'role'=>$user['role'],'full_name'=>$user['full_name'],'login_id'=>$user['login_id']],'token'=>$token]);
     }
@@ -4452,34 +4495,32 @@ try {
         json_response(['records' => $stmt->fetchAll()]);
     }
 
-    // Guards can load only the active residents in their assigned mess.
+    // Guards can load only active residents in an explicitly selected assigned mess.
+    if ($method === 'GET' && $path === '/guard/messes') {
+        $u = auth_user(['guard']);
+        $stmt = db()->prepare(
+            'SELECT DISTINCT m.id AS mess_id, m.name AS mess_name, m.mess_code
+             FROM mess_staff ms
+             JOIN messes m ON m.id = ms.mess_id
+             WHERE ms.user_id = ? AND ms.staff_role = "guard"
+             ORDER BY m.name ASC, m.id ASC'
+        );
+        $stmt->execute([(int)$u['id']]);
+        json_response(['messes' => $stmt->fetchAll()]);
+    }
+
     if ($method === 'GET' && $path === '/guard/members') {
         $u = auth_user(['guard']);
-
-        $staffStmt = db()->prepare(
-            'SELECT mess_id FROM mess_staff
-             WHERE user_id = ? AND staff_role = "guard"
-             LIMIT 1'
-        );
-        $staffStmt->execute([(int)$u['id']]);
-        $staffRow = $staffStmt->fetch();
-        if (!$staffRow) {
-            json_response(['error' => 'Guard is not assigned to a mess'], 403);
-        }
+        $messId = guard_assigned_mess_id((int)$u['id'], $_GET['mess_id'] ?? null);
 
         $membersStmt = db()->prepare(
-            'SELECT
-                mm.id AS membership_id,
-                u.full_name,
-                u.login_id,
-                mm.room_label
+            'SELECT mm.id AS membership_id, u.full_name, u.login_id, mm.room_label
              FROM memberships mm
              JOIN users u ON u.id = mm.user_id
              WHERE mm.mess_id = ? AND mm.status = "active"
              ORDER BY u.full_name ASC, mm.id ASC'
         );
-        $membersStmt->execute([(int)$staffRow['mess_id']]);
-
+        $membersStmt->execute([$messId]);
         json_response(['members' => $membersStmt->fetchAll()]);
     }
 
@@ -4491,20 +4532,10 @@ try {
             $whereClause = 'er.mess_id = ?';
             $whereValues = [(int)$mess['id']];
         } elseif ($u['role'] === 'guard') {
-            $staffStmt = db()->prepare(
-                'SELECT mess_id FROM mess_staff
-                 WHERE user_id = ? AND staff_role = "guard"
-                 LIMIT 1'
-            );
-            $staffStmt->execute([(int)$u['id']]);
-            $staffRow = $staffStmt->fetch();
-            if (!$staffRow) {
-                json_response(['error' => 'Guard is not assigned to a mess'], 403);
-            }
-
-            // A guard may view gate activity only for the mess they are assigned to.
+            $guardMessId = guard_assigned_mess_id((int)$u['id'], $_GET['mess_id'] ?? null);
+            // A guard may view gate activity only for an explicitly selected assigned mess.
             $whereClause = 'er.mess_id = ?';
-            $whereValues = [(int)$staffRow['mess_id']];
+            $whereValues = [$guardMessId];
         } else {
             $membership = active_membership((int)$u['id']);
             if (!$membership) {
@@ -4579,12 +4610,40 @@ try {
         json_response(['audit_logs' => $stmt->fetchAll()]);
     }
 
-    // Phase 2: gate events are written only by guards; manager corrections keep an audit trail.
+    // Phase 2: guards can write only to an assigned, explicitly selected mess.
     if ($method === 'POST' && $path === '/gate-events') {
-        $u=auth_user(['guard']);require_fields($data,['membership_id','event_type']);if(!in_array($data['event_type'],['ENTRY','EXIT'],true))json_response(['error'=>'event_type must be ENTRY or EXIT'],422);
-        $staff=db()->prepare('SELECT mess_id FROM mess_staff WHERE user_id=? AND staff_role="guard" LIMIT 1');$staff->execute([$u['id']]);$staffRow=$staff->fetch();if(!$staffRow)json_response(['error'=>'Guard is not assigned to a mess'],403);
-        $stmt=db()->prepare('SELECT mm.mess_id FROM memberships mm WHERE mm.id=? AND mm.status="active" AND mm.mess_id=?');$stmt->execute([(int)$data['membership_id'],$staffRow['mess_id']]);$mm=$stmt->fetch();if(!$mm)json_response(['error'=>'Active member not found in your mess'],404);
-        $stmt=db()->prepare('INSERT INTO entry_exit_records (mess_id,membership_id,event_type,recorded_by) VALUES (?,?,?,?)');$stmt->execute([$mm['mess_id'],(int)$data['membership_id'],$data['event_type'],$u['id']]);json_response(['id'=>(int)db()->lastInsertId(),'server_time'=>date(DATE_ATOM)],201);
+        $u = auth_user(['guard']);
+        require_fields($data, ['membership_id', 'event_type']);
+        if (!in_array($data['event_type'], ['ENTRY', 'EXIT'], true)) {
+            json_response(['error' => 'event_type must be ENTRY or EXIT'], 422);
+        }
+
+        $messId = guard_assigned_mess_id((int)$u['id'], $data['mess_id'] ?? null);
+        $membershipStmt = db()->prepare(
+            'SELECT id, mess_id FROM memberships
+             WHERE id = ? AND status = "active" AND mess_id = ?
+             LIMIT 1'
+        );
+        $membershipStmt->execute([(int)$data['membership_id'], $messId]);
+        $membership = $membershipStmt->fetch();
+        if (!$membership) {
+            json_response(['error' => 'Active member not found in the selected mess.'], 404);
+        }
+
+        $insert = db()->prepare(
+            'INSERT INTO entry_exit_records (mess_id, membership_id, event_type, recorded_by)
+             VALUES (?, ?, ?, ?)'
+        );
+        $insert->execute([
+            $messId,
+            (int)$data['membership_id'],
+            $data['event_type'],
+            (int)$u['id']
+        ]);
+        json_response([
+            'id' => (int)db()->lastInsertId(),
+            'server_time' => date(DATE_ATOM)
+        ], 201);
     }
     if ($method === 'POST' && preg_match('#^/gate-events/(\d+)/correct$#', $path, $m)) {
         $u = auth_user(['manager']);

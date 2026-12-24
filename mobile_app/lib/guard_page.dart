@@ -16,8 +16,10 @@ class GuardPage extends StatefulWidget {
 class _GuardPageState extends State<GuardPage> {
   List<Map<String, dynamic>> members = [];
   List<Map<String, dynamic>> records = [];
+  List<Map<String, dynamic>> assignedMesses = [];
 
   String? selectedMembershipId;
+  String? selectedMessId;
   String searchQuery = '';
 
   String guardName = 'Security Guard';
@@ -35,7 +37,10 @@ class _GuardPageState extends State<GuardPage> {
   }
 
   // Load the guard profile, active students and gate records.
-  Future<void> _loadData({bool showLoader = true}) async {
+  Future<void> _loadData({
+    bool showLoader = true,
+    String? messId,
+  }) async {
     if (showLoader) {
       setState(() {
         loading = true;
@@ -44,25 +49,52 @@ class _GuardPageState extends State<GuardPage> {
     }
 
     try {
-      final results = await Future.wait([
-        smartMessApi.get('/me'),
-        smartMessApi.get('/guard/members'),
-        smartMessApi.get('/gate-events'),
-      ]);
-
-      final profileResult = results[0];
-      final memberResult = results[1];
-      final recordResult = results[2];
-
-      final user = Map<String, dynamic>.from(
-        profileResult['user'] as Map,
-      );
-
-      final loadedMembers = (memberResult['members'] as List? ?? [])
+      final profileResult = await smartMessApi.get('/me');
+      final messResult = await smartMessApi.get('/guard/messes');
+      final user = Map<String, dynamic>.from(profileResult['user'] as Map);
+      final loadedMesses = (messResult['messes'] as List? ?? [])
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
 
-      final loadedRecords = (recordResult['records'] as List? ?? [])
+      final requestedMessId = (messId ?? selectedMessId)?.trim();
+      String? resolvedMessId;
+      if (requestedMessId != null && requestedMessId.isNotEmpty) {
+        for (final mess in loadedMesses) {
+          if (mess['mess_id']?.toString() == requestedMessId) {
+            resolvedMessId = requestedMessId;
+            break;
+          }
+        }
+      }
+      if (resolvedMessId == null && loadedMesses.isNotEmpty) {
+        resolvedMessId = loadedMesses.first['mess_id'].toString();
+      }
+
+      if (resolvedMessId == null) {
+        if (!mounted) return;
+        setState(() {
+          guardName = user['full_name']?.toString() ?? 'Security Guard';
+          guardCode = user['login_id']?.toString() ?? '';
+          assignedMesses = loadedMesses;
+          selectedMessId = null;
+          members = [];
+          records = [];
+          selectedMembershipId = null;
+          loading = false;
+          errorMessage =
+              'This guard account is not assigned to any mess. Ask the manager to assign it.';
+        });
+        return;
+      }
+
+      final results = await Future.wait([
+        smartMessApi.get('/guard/members?mess_id=$resolvedMessId'),
+        smartMessApi.get('/gate-events?mess_id=$resolvedMessId'),
+      ]);
+      final loadedMembers = (results[0]['members'] as List? ?? [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+      final loadedRecords = (results[1]['records'] as List? ?? [])
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
 
@@ -71,7 +103,8 @@ class _GuardPageState extends State<GuardPage> {
       setState(() {
         guardName = user['full_name']?.toString() ?? 'Security Guard';
         guardCode = user['login_id']?.toString() ?? '';
-
+        assignedMesses = loadedMesses;
+        selectedMessId = resolvedMessId;
         members = loadedMembers;
         records = loadedRecords;
 
@@ -204,6 +237,12 @@ class _GuardPageState extends State<GuardPage> {
     }
 
     if (submitting) return;
+    if (selectedMessId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select an assigned mess first.')),
+      );
+      return;
+    }
 
     final membershipId = int.parse(
       member['membership_id'].toString(),
@@ -230,6 +269,7 @@ class _GuardPageState extends State<GuardPage> {
 
     try {
       final result = await smartMessApi.post('/gate-events', {
+        'mess_id': int.parse(selectedMessId!),
         'membership_id': membershipId,
         'event_type': eventType,
       });
@@ -260,6 +300,62 @@ class _GuardPageState extends State<GuardPage> {
         setState(() => submitting = false);
       }
     }
+  }
+
+  Widget _messSelectionCard() {
+    if (assignedMesses.isEmpty || selectedMessId == null) {
+      return const SizedBox.shrink();
+    }
+
+    String messLabel(Map<String, dynamic> mess) {
+      final name = mess['mess_name']?.toString().trim() ?? '';
+      final code = mess['mess_code']?.toString().trim() ?? '';
+      if (name.isEmpty) return code.isEmpty ? 'Assigned mess' : code;
+      return code.isEmpty ? name : '$name · $code';
+    }
+
+    final selected = assignedMesses.firstWhere(
+      (mess) => mess['mess_id']?.toString() == selectedMessId,
+      orElse: () => assignedMesses.first,
+    );
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Assigned mess', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            if (assignedMesses.length == 1)
+              Text(messLabel(selected))
+            else
+              DropdownButtonFormField<String>(
+                value: selectedMessId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                ),
+                items: assignedMesses.map((mess) {
+                  final id = mess['mess_id'].toString();
+                  return DropdownMenuItem<String>(
+                    value: id,
+                    child: Text(messLabel(mess), overflow: TextOverflow.ellipsis),
+                  );
+                }).toList(),
+                onChanged: loading || submitting
+                    ? null
+                    : (value) {
+                        if (value != null && value != selectedMessId) {
+                          _loadData(messId: value);
+                        }
+                      },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _metricCard(String label, int value, Color color) {
@@ -583,6 +679,9 @@ class _GuardPageState extends State<GuardPage> {
                         style: const TextStyle(color: Colors.grey),
                       ),
                       const SizedBox(height: 18),
+
+                      _messSelectionCard(),
+                      const SizedBox(height: 14),
 
                       // Live student status totals.
                       Row(

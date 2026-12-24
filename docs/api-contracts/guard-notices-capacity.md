@@ -55,6 +55,22 @@ Behavior:
 Success: `200 { "ok": true, "history_preserved": true }`  
 Errors: `401`, `403`, `404`.
 
+### Guard session and assigned-mess selection
+
+#### New: `GET /guard/messes`
+
+Guard authentication. Returns every mess assignment belonging to the authenticated guard, including each mess ID, name and code. The app uses this list to let guards with multiple assignments choose the active mess. An account with no assignments receives an empty list and cannot read students or record events.
+
+#### Updated: `GET /guard/members?mess_id={mess_id}` and `GET /gate-events?mess_id={mess_id}`
+
+The selected mess ID must belong to that guard's `mess_staff` assignments. For backward compatibility, `mess_id` may be omitted only when the guard has exactly one assignment. Multiple assignments without a selection return `409` with `mess_selection_required: true`; a mess outside the guard's assignments returns `403`.
+
+#### Updated: `POST /gate-events`
+
+The request includes `mess_id`, `membership_id` and `event_type` when the guard has multiple assignments. The backend verifies both that the guard is assigned to that mess and that the membership is an active member of the same mess before writing the gate record. Single-assignment guards may omit `mess_id` for backward compatibility.
+
+Guard login is rejected with `403` when the account has no remaining assignment. Removing one assignment preserves access to other assignments; removing the final assignment revokes sessions while preserving the user row and historical gate records.
+
 ## Manager notices
 
 ### New: `POST /notices`

@@ -2749,6 +2749,8 @@ function issues() {
 
         </div>
 
+        ${managerReportsSection()}
+
         ${mealFeedbackSection()}
         `
     );
@@ -3203,7 +3205,7 @@ async function downloadMessFinanceReport(month) {
     notice('Mess Finance report for ' + month + ' downloaded.');
 }
 
-function reports() {
+function managerReportsSection() {
     const reportTypes = [
         ['Rent report', 'Student rent settings, payment history and approval status.', 'Rent report'],
         ['Expense report', 'Shared bills, member shares and bill payments.', 'Expense report'],
@@ -3306,8 +3308,10 @@ function reports() {
         )
     ];
 
-    return shell('Reports', `
+    return `
         <section class="card" style="margin-bottom:14px">
+            <h2 style="margin-top:0">Manager reports</h2>
+            <p class="subtle">Monthly financial, meal and gate activity summaries for the selected mess.</p>
             <div class="actions" style="align-items:end;gap:14px">
                 <div class="field" style="margin:0;min-width:190px">
                     <label for="reportMonth">Report month</label>
@@ -3337,7 +3341,11 @@ function reports() {
         <div class="grid two report-chart-grid">
             ${charts.join('')}
         </div>
-    `);
+    `;
+}
+
+function reports() {
+    return shell('Reports', managerReportsSection());
 }
 
 function render(){syncManagerPageUrl();if(state.page==='login'){app.innerHTML=login();return}if(state.page==='signup'){app.innerHTML=signup();return}if(state.page==='forgot'){app.innerHTML=forgotPasswordPage();return}if(state.page==='reset-password'){app.innerHTML=resetPasswordPage();return}if(state.page==='verify-registration'){app.innerHTML=registrationVerificationPage();return}if(state.page==='account'){app.innerHTML=accountSettingsPage();return}const map={'Gate audit preview':gateAuditPreview,'Dashboard':dashboard,'Manage mess':manageMess,'Members':members,'Guard Management':guardManagement,'Manager Notices':managerNotices,'Rent & payments':rents,'Shared bills':bills,'Meals & menu':meals,'Meal Finance':mealFinance,'AI Receipt Scanner':receiptScanner,'Cleaning':cleaning,'Entry / exit':entryExit,'Issues & comments':issues,'Reports':reports};app.innerHTML=(map[state.page]||dashboard)();const label=document.getElementById('todayLabel');if(label)label.textContent=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
