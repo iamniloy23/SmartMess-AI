@@ -1665,6 +1665,10 @@ class _JoinMessPageState extends State<JoinMessPage> {
             geocodingBaseUrl == null || geocodingBaseUrl.isEmpty
                 ? _defaultOpenStreetMapGeocodingBaseUrl
                 : geocodingBaseUrl,
+        onJoinMess: (selectedMess) async {
+          _selectMess(selectedMess);
+          return _sendJoinRequest(showSnackBar: false);
+        },
       ),
     );
 
@@ -1739,8 +1743,8 @@ class _JoinMessPageState extends State<JoinMessPage> {
     });
   }
 
-  Future<void> _sendJoinRequest() async {
-    if (mess == null) return;
+  Future<String?> _sendJoinRequest({bool showSnackBar = true}) async {
+    if (mess == null) return 'Select a mess first.';
 
     setState(() {
       sending = true;
@@ -1753,21 +1757,26 @@ class _JoinMessPageState extends State<JoinMessPage> {
         {'mess_code': mess!['mess_code']},
       );
 
-      if (!mounted) return;
+      if (!mounted) return null;
 
       setState(() {
         sent = true;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Join request sent successfully!')),
-      );
+      if (showSnackBar) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Join request sent successfully!')),
+        );
+      }
+      return null;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return error.toString();
 
+      final message = error.toString().replaceFirst('Exception: ', '');
       setState(() {
-        errorMessage = 'Could not send request: $error';
+        errorMessage = 'Could not send request: $message';
       });
+      return message;
     } finally {
       if (mounted) {
         setState(() => sending = false);
@@ -6855,12 +6864,14 @@ class _NearbyMessMapPickerDialog extends StatefulWidget {
     required this.messes,
     required this.tileUrlTemplate,
     required this.geocodingBaseUrl,
+    required this.onJoinMess,
   });
 
   final LatLng initialPosition;
   final List<Map<String, dynamic>> messes;
   final String tileUrlTemplate;
   final String geocodingBaseUrl;
+  final Future<String?> Function(Map<String, dynamic> mess) onJoinMess;
 
   @override
   State<_NearbyMessMapPickerDialog> createState() =>
@@ -6875,9 +6886,13 @@ class _NearbyMessMapPickerDialogState
   final TextEditingController _placeSearchController = TextEditingController();
 
   List<OsmPlaceSearchResult> _searchResults = [];
+  Map<String, dynamic>? _selectedMess;
   String? _selectedAddress;
   String? _searchError;
+  String? _selectedMessJoinError;
   bool _searching = false;
+  bool _joiningSelectedMess = false;
+  bool _selectedMessJoinSent = false;
 
   @override
   void initState() {
@@ -6982,6 +6997,233 @@ class _NearbyMessMapPickerDialogState
       );
   }
 
+  void _showMessMarkerDetails(Map<String, dynamic> mess) {
+    setState(() {
+      _selectedMess = mess;
+      _selectedMessJoinError = null;
+      _selectedMessJoinSent = false;
+    });
+  }
+
+  Future<void> _joinSelectedMess() async {
+    final selectedMess = _selectedMess;
+    if (selectedMess == null ||
+        _joiningSelectedMess ||
+        _selectedMessJoinSent) {
+      return;
+    }
+
+    setState(() {
+      _joiningSelectedMess = true;
+      _selectedMessJoinError = null;
+    });
+
+    final error = await widget.onJoinMess(selectedMess);
+    if (!mounted) return;
+
+    setState(() {
+      _joiningSelectedMess = false;
+      _selectedMessJoinSent = error == null;
+      _selectedMessJoinError = error;
+    });
+  }
+
+  Widget _messMapDetailChip(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F6F3),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        '$label: $value',
+        style: const TextStyle(
+          color: smInk,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _selectedMessDetailsCard() {
+    final selectedMess = _selectedMess;
+    if (selectedMess == null) return const SizedBox.shrink();
+
+    final name = selectedMess['name']?.toString().trim().isNotEmpty == true
+        ? selectedMess['name'].toString()
+        : 'Unnamed mess';
+    final code = selectedMess['mess_code']?.toString() ?? 'Not provided';
+    final address = selectedMess['address']?.toString().trim() ?? '';
+    final members =
+        int.tryParse(selectedMess['active_members']?.toString() ?? '') ?? 0;
+    final capacity =
+        int.tryParse(selectedMess['capacity']?.toString() ?? '') ?? 0;
+    final spots = (capacity - members).clamp(0, capacity);
+    final distance = double.tryParse(
+      selectedMess['distance_km']?.toString() ?? '',
+    );
+    final distanceLabel = distance == null
+        ? null
+        : distance < 1
+            ? '\${(distance * 1000).round()} m'
+            : '\${distance.toStringAsFixed(1)} km';
+
+    return Positioned(
+      left: 10,
+      right: 10,
+      bottom: 10,
+      child: Material(
+        color: Colors.white,
+        elevation: 10,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(
+                    radius: 19,
+                    backgroundColor: Color(0xFFDDF2E8),
+                    child: Icon(
+                      Icons.home_work_outlined,
+                      color: smGreen,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: smInk,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Close mess details',
+                    onPressed: () {
+                      setState(() {
+                        _selectedMess = null;
+                        _selectedMessJoinError = null;
+                      });
+                    },
+                    icon: const Icon(Icons.close, size: 19),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              Wrap(
+                spacing: 7,
+                runSpacing: 6,
+                children: [
+                  _messMapDetailChip('Mess ID', code),
+                  _messMapDetailChip('Members', '$members / $capacity'),
+                  if (distanceLabel != null)
+                    _messMapDetailChip('Distance', distanceLabel),
+                  _messMapDetailChip('Spots', '$spots available'),
+                ],
+              ),
+              if (address.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 16,
+                      color: smMuted,
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        address,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: smMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (_selectedMessJoinError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Could not send request: $_selectedMessJoinError',
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 10),
+              if (_selectedMessJoinSent)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDDF2E8),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.check_circle, color: smGreen, size: 18),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Join request sent. Waiting for manager approval.',
+                          style: TextStyle(
+                            color: smGreen,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _joiningSelectedMess || spots == 0
+                        ? null
+                        : _joinSelectedMess,
+                    icon: _joiningSelectedMess
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.login, size: 18),
+                    label: Text(
+                      _joiningSelectedMess
+                          ? 'Sending request...'
+                          : spots == 0
+                              ? 'No available spots'
+                              : 'Request to join this mess',
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   List<Marker> _buildMarkers() {
     final markers = <Marker>[
       Marker(
@@ -7011,27 +7253,64 @@ class _NearbyMessMapPickerDialogState
         continue;
       }
 
+      final messName = mess['name']?.toString().trim().isNotEmpty == true
+          ? mess['name'].toString().trim()
+          : 'Unnamed mess';
+      final isSelected =
+          _selectedMess?['mess_code']?.toString() ==
+          mess['mess_code']?.toString();
+
       markers.add(
         Marker(
           point: LatLng(latitude, longitude),
-          width: 42,
-          height: 42,
-          child: Material(
-            color: Colors.white,
-            elevation: 3,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () => _showMessMarkerDetails(mess),
-              child: const SizedBox(
-                width: 40,
-                height: 40,
-                child: Icon(
-                  Icons.home_work_rounded,
-                  color: smGreen,
-                  size: 22,
+          width: 174,
+          height: 70,
+          alignment: Alignment.bottomCenter,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _showMessMarkerDetails(mess),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 164),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected ? smGreen : Colors.white,
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(
+                      color: isSelected ? smGreen : const Color(0xFFD5DFDA),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.16),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    messName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : smInk,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
+                Icon(
+                  Icons.location_pin,
+                  color: isSelected ? smGreen : const Color(0xFF0C8060),
+                  size: 34,
+                ),
+              ],
             ),
           ),
         ),
@@ -7177,6 +7456,7 @@ class _NearbyMessMapPickerDialogState
                       ),
                     ],
                   ),
+                  if (_selectedMess != null) _selectedMessDetailsCard(),
                   Positioned(
                     top: 10,
                     left: 10,
@@ -7190,7 +7470,7 @@ class _NearbyMessMapPickerDialogState
                         child: const Padding(
                           padding: EdgeInsets.all(8),
                           child: Text(
-                            'Tap the map or move it to choose the search centre. Mess pins show available results.',
+                            'Tap the map or move it to choose the search centre. Mess markers show their names; tap one for details.',
                             style: TextStyle(fontSize: 11, color: smInk),
                             textAlign: TextAlign.center,
                           ),
