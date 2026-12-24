@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/../src/bootstrap.php';
 require __DIR__ . '/../src/account_security.php';
+require __DIR__ . '/../src/fcm.php';
 
 header('Access-Control-Allow-Origin: *'); // Restrict this to your deployed frontend domain before production.
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Mess-Id');
@@ -671,6 +672,67 @@ try {
             'role' => 'guard'
         ], 201);
     }
+    if ($method === 'PUT' && preg_match('#^/staff/(\\d+)/password$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['new_password']);
+        $newPassword = (string)$data['new_password'];
+        if (strlen($newPassword) < 8 || strlen($newPassword) > 200) {
+            json_response(['error' => 'Password must contain between 8 and 200 characters.'], 422);
+        }
+        $staffId = (int)$m[1];
+        $check = db()->prepare(
+            'SELECT ms.user_id FROM mess_staff ms
+             WHERE ms.id = ? AND ms.mess_id = ? AND ms.staff_role = "guard" LIMIT 1'
+        );
+        $check->execute([$staffId, (int)$mess['id']]);
+        $guard = $check->fetch();
+        if (!$guard) json_response(['error' => 'Guard not found in the selected mess.'], 404);
+
+        $pdo = db();
+        $pdo->beginTransaction();
+        $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ? AND role = "guard"')
+            ->execute([password_hash($newPassword, PASSWORD_DEFAULT), (int)$guard['user_id']]);
+        $pdo->prepare('DELETE FROM api_tokens WHERE user_id = ?')->execute([(int)$guard['user_id']]);
+        $pdo->commit();
+        json_response(['ok' => true, 'message' => 'Guard password updated.']);
+    }
+
+    if ($method === 'DELETE' && preg_match('#^/staff/(\\d+)$#', $path, $m)) {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        $staffId = (int)$m[1];
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            $check = $pdo->prepare(
+                'SELECT ms.user_id FROM mess_staff ms
+                 WHERE ms.id = ? AND ms.mess_id = ? AND ms.staff_role = "guard" FOR UPDATE'
+            );
+            $check->execute([$staffId, (int)$mess['id']]);
+            $guard = $check->fetch();
+            if (!$guard) {
+                $pdo->rollBack();
+                json_response(['error' => 'Guard not found in the selected mess.'], 404);
+            }
+
+            $pdo->prepare('DELETE FROM mess_staff WHERE id = ? AND mess_id = ?')
+                ->execute([$staffId, (int)$mess['id']]);
+            $remaining = $pdo->prepare('SELECT COUNT(*) FROM mess_staff WHERE user_id = ?');
+            $remaining->execute([(int)$guard['user_id']]);
+            $hasOtherAssignments = (int)$remaining->fetchColumn() > 0;
+            if (!$hasOtherAssignments) {
+                $pdo->prepare('DELETE FROM api_tokens WHERE user_id = ?')
+                    ->execute([(int)$guard['user_id']]);
+            }
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
+        }
+        json_response(['ok' => true, 'history_preserved' => true]);
+    }
+
         // List guard accounts belonging to the authenticated manager's mess.
     if ($method === 'GET' && $path === '/staff') {
         $u = auth_user(['manager']);
@@ -1185,6 +1247,27 @@ try {
                 json_response(['error' => 'Mess not found'], 404);
             }
 
+            // Lock the mess row so join requests and manager approvals serialize
+            // capacity checks against the same configured capacity.
+            $capacityMessStmt = $pdo->prepare(
+                'SELECT id, capacity FROM messes WHERE id = ? FOR UPDATE'
+            );
+            $capacityMessStmt->execute([(int)$mess['id']]);
+            $capacityMess = $capacityMessStmt->fetch();
+            if (!$capacityMess) {
+                $pdo->rollBack();
+                json_response(['error' => 'Mess not found'], 404);
+            }
+            $activeCountStmt = $pdo->prepare(
+                'SELECT COUNT(*) FROM memberships WHERE mess_id = ? AND status = "active"'
+            );
+            $activeCountStmt->execute([(int)$mess['id']]);
+            $activeCount = (int)$activeCountStmt->fetchColumn();
+            if ($activeCount >= (int)$capacityMess['capacity']) {
+                $pdo->rollBack();
+                json_response(['error' => 'This mess is full and cannot accept new join requests.'], 409);
+            }
+
             $membershipStmt = $pdo->prepare(
                 'INSERT INTO memberships (mess_id, user_id, status)
                  VALUES (?, ?, "pending")
@@ -1310,6 +1393,18 @@ try {
                 json_response(['error' => 'Student account not found'], 404);
             }
 
+            // Serialize all approvals for this mess, including approvals by
+            // different students, before counting active memberships.
+            $capacityMessStmt = $pdo->prepare(
+                'SELECT id, capacity FROM messes WHERE id = ? AND manager_id = ? FOR UPDATE'
+            );
+            $capacityMessStmt->execute([(int)$mess['id'], (int)$u['id']]);
+            $capacityMess = $capacityMessStmt->fetch();
+            if (!$capacityMess) {
+                $pdo->rollBack();
+                json_response(['error' => 'Mess not found in the selected account.'], 404);
+            }
+
             // Re-check the request after acquiring the student lock. Another
             // manager may have approved a different request while we were waiting.
             $requestStmt = $pdo->prepare(
@@ -1331,6 +1426,17 @@ try {
 
             $status = $data['decision'] === 'approve' ? 'active' : 'rejected';
             if ($status === 'active') {
+                $capacityCountStmt = $pdo->prepare(
+                    'SELECT COUNT(*) FROM memberships WHERE mess_id = ? AND status = "active"'
+                );
+                $capacityCountStmt->execute([(int)$mess['id']]);
+                $activeCount = (int)$capacityCountStmt->fetchColumn();
+                if ($activeCount >= (int)$capacityMess['capacity']) {
+                    $pdo->rollBack();
+                    json_response([
+                        'error' => 'This mess is full. The join request remains pending and can be approved when a place becomes available.'
+                    ], 409);
+                }
                 $activeStmt = $pdo->prepare(
                     'SELECT me.id, me.name
                      FROM memberships mm
@@ -4015,6 +4121,128 @@ try {
             (int)$mess['id']
         );
         json_response(['id' => $dutyId, 'scope_label' => $scopeLabel, 'ok' => true], 201);
+    }
+
+    if ($method === 'PUT' && $path === '/devices/fcm-token') {
+        $u = auth_user(['student']);
+        require_fields($data, ['token']);
+        $token = trim((string)$data['token']);
+        $platform = trim((string)($data['platform'] ?? 'android'));
+        if ($token === '' || strlen($token) > 4096 || $platform !== 'android') {
+            json_response(['error' => 'A valid Android FCM token is required.'], 422);
+        }
+        sm_fcm_store_user_token((int)$u['id'], $token, $platform);
+        json_response(['ok' => true]);
+    }
+
+    if ($method === 'DELETE' && $path === '/devices/fcm-token') {
+        $u = auth_user(['student']);
+        require_fields($data, ['token']);
+        $token = trim((string)$data['token']);
+        if ($token === '' || strlen($token) > 4096) {
+            json_response(['error' => 'A valid FCM token is required.'], 422);
+        }
+        sm_fcm_remove_user_token((int)$u['id'], $token);
+        json_response(['ok' => true]);
+    }
+
+    if ($method === 'POST' && $path === '/notices') {
+        $u = auth_user(['manager']);
+        $mess = manager_mess((int)$u['id']);
+        require_fields($data, ['title', 'body', 'target_type']);
+        $title = trim((string)$data['title']);
+        $body = trim((string)$data['body']);
+        $targetType = trim((string)$data['target_type']);
+        if ($title === '' || mb_strlen($title) > 120 || $body === '' || mb_strlen($body) > 2000) {
+            json_response(['error' => 'Title must be 1-120 characters and body 1-2000 characters.'], 422);
+        }
+        if (!in_array($targetType, ['whole_mess', 'floor', 'block', 'individual_student'], true)) {
+            json_response(['error' => 'Invalid notice target type.'], 422);
+        }
+
+        $pdo = db();
+        $recipientSql = '';
+        $recipientParams = [(int)$mess['id']];
+        if ($targetType === 'whole_mess') {
+            $recipientSql = 'SELECT DISTINCT mm.user_id FROM memberships mm
+                WHERE mm.mess_id = ? AND mm.status = "active" ORDER BY mm.user_id';
+        } elseif ($targetType === 'floor') {
+            require_fields($data, ['floor_id']);
+            $floorId = filter_var($data['floor_id'], FILTER_VALIDATE_INT);
+            if (!$floorId || $floorId < 1) json_response(['error' => 'Invalid floor.'], 422);
+            $targetCheck = $pdo->prepare('SELECT id FROM mess_floors WHERE id = ? AND mess_id = ?');
+            $targetCheck->execute([$floorId, (int)$mess['id']]);
+            if (!$targetCheck->fetch()) json_response(['error' => 'Floor not found in the selected mess.'], 404);
+            $recipientSql = 'SELECT DISTINCT mm.user_id FROM memberships mm
+                WHERE mm.mess_id = ? AND mm.status = "active" AND mm.floor_id = ? ORDER BY mm.user_id';
+            $recipientParams[] = $floorId;
+        } elseif ($targetType === 'block') {
+            require_fields($data, ['block_id']);
+            $blockId = filter_var($data['block_id'], FILTER_VALIDATE_INT);
+            if (!$blockId || $blockId < 1) json_response(['error' => 'Invalid block.'], 422);
+            $targetCheck = $pdo->prepare('SELECT id FROM mess_blocks WHERE id = ? AND mess_id = ?');
+            $targetCheck->execute([$blockId, (int)$mess['id']]);
+            if (!$targetCheck->fetch()) json_response(['error' => 'Block not found in the selected mess.'], 404);
+            $recipientSql = 'SELECT DISTINCT mm.user_id FROM memberships mm
+                WHERE mm.mess_id = ? AND mm.status = "active" AND mm.block_id = ? ORDER BY mm.user_id';
+            $recipientParams[] = $blockId;
+        } else {
+            require_fields($data, ['student_id']);
+            $studentId = filter_var($data['student_id'], FILTER_VALIDATE_INT);
+            if (!$studentId || $studentId < 1) json_response(['error' => 'Invalid student.'], 422);
+            $recipientSql = 'SELECT DISTINCT mm.user_id FROM memberships mm
+                WHERE mm.mess_id = ? AND mm.status = "active" AND mm.user_id = ? AND EXISTS (
+                    SELECT 1 FROM users su WHERE su.id = mm.user_id AND su.role = "student"
+                ) ORDER BY mm.user_id';
+            $recipientParams[] = $studentId;
+        }
+
+        $recipientStmt = $pdo->prepare($recipientSql);
+        $recipientStmt->execute($recipientParams);
+        $recipientIds = array_map('intval', $recipientStmt->fetchAll(PDO::FETCH_COLUMN));
+        if (!$recipientIds) {
+            json_response(['error' => 'No active students match this notice target.'], 409);
+        }
+
+        // Persist the in-app notice fan-out first. Push delivery is deliberately
+        // outside the transaction and cannot roll back these saved notifications.
+        ensure_notifications_mess_scope_schema();
+        $pdo->beginTransaction();
+        try {
+            $insertNotice = $pdo->prepare(
+                'INSERT INTO notifications (user_id, mess_id, title, body) VALUES (?, ?, ?, ?)'
+            );
+            foreach ($recipientIds as $recipientId) {
+                $insertNotice->execute([$recipientId, (int)$mess['id'], $title, $body]);
+            }
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
+        }
+
+        $pushSent = 0;
+        $pushFailed = 0;
+        foreach ($recipientIds as $recipientId) {
+            try {
+                $delivery = sm_fcm_send_to_user($recipientId, $title, $body, [
+                    'type' => 'notice',
+                    'mess_id' => (string)$mess['id']
+                ]);
+                $pushSent += (int)$delivery['sent'];
+                $pushFailed += (int)$delivery['failed'];
+            } catch (Throwable $error) {
+                $pushFailed++;
+                error_log('FCM notice delivery failed for recipient ' . $recipientId . ': ' . $error->getMessage());
+            }
+        }
+
+        json_response([
+            'ok' => true,
+            'recipients_count' => count($recipientIds),
+            'push_sent_count' => $pushSent,
+            'push_failed_count' => $pushFailed
+        ], 201);
     }
 
     if ($method === 'GET' && $path === '/notifications') {
