@@ -7249,52 +7249,77 @@ class _NearbyMessMapPickerDialogState
       markers.add(
         Marker(
           point: LatLng(latitude, longitude),
+          // Keep marker bounds square. Non-square marker dimensions can cause
+          // visual drift from the geographic point while zooming.
           width: 174,
-          height: 70,
-          alignment: Alignment.bottomCenter,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _showMessMarkerDetails(mess),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.end,
+          height: 174,
+          alignment: Alignment.center,
+          child: SizedBox.expand(
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                Container(
-                  constraints: const BoxConstraints(maxWidth: 164),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSelected ? smGreen : Colors.white,
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(
-                      color: isSelected ? smGreen : const Color(0xFFD5DFDA),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.16),
-                        blurRadius: 4,
-                        offset: const Offset(0, 2),
+                Positioned(
+                  top: 20,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _showMessMarkerDetails(mess),
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 164),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected ? smGreen : Colors.white,
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(
+                            color: isSelected
+                                ? smGreen
+                                : const Color(0xFFD5DFDA),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.16),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          messName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: isSelected ? Colors.white : smInk,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ],
-                  ),
-                  child: Text(
-                    messName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: isSelected ? Colors.white : smInk,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-                Icon(
-                  Icons.location_pin,
-                  color: isSelected ? smGreen : const Color(0xFF0C8060),
-                  size: 34,
+                Material(
+                  color: Colors.white,
+                  elevation: 3,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => _showMessMarkerDetails(mess),
+                    child: const SizedBox(
+                      width: 42,
+                      height: 42,
+                      child: Icon(
+                        Icons.home_work_rounded,
+                        color: smGreen,
+                        size: 22,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
