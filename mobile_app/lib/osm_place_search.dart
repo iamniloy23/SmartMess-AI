@@ -1,7 +1,12 @@
-import 'dart:convert';
+import 'dart:async';
 
-import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+
+import 'api_client.dart';
+
+typedef OsmPlaceSearchRequest = Future<Map<String, dynamic>> Function(
+  String query,
+);
 
 class OsmPlaceSearchResult {
   const OsmPlaceSearchResult({
@@ -31,22 +36,28 @@ class OsmPlaceSearchException implements Exception {
 
 class OpenStreetMapPlaceSearch {
   OpenStreetMapPlaceSearch({
-    http.Client? client,
+    required String baseUrl,
+    OsmPlaceSearchRequest? searchRequest,
     Duration minimumRequestInterval = const Duration(seconds: 1),
-  })  : _client = client ?? http.Client(),
-        _ownsClient = client == null,
+  })  : _baseUrl = baseUrl.replaceFirst(RegExp(r'/$'), ''),
+        _searchRequest = searchRequest ?? _requestThroughSmartMessApi,
         _minimumRequestInterval = minimumRequestInterval;
-
-  static const String _userAgent =
-      'SmartMessAI/1.2 (+https://smartmess-ai-public.vercel.app; contact: smartmessai@gmail.com)';
 
   static final Map<String, List<OsmPlaceSearchResult>> _queryCache = {};
   static DateTime? _lastRequestStartedAt;
   static Future<void> _rateLimitQueue = Future<void>.value();
 
-  final http.Client _client;
-  final bool _ownsClient;
+  final String _baseUrl;
+  final OsmPlaceSearchRequest _searchRequest;
   final Duration _minimumRequestInterval;
+
+  static Future<Map<String, dynamic>> _requestThroughSmartMessApi(
+    String query,
+  ) {
+    final path =
+        '/maps/places/search?q=' + Uri.encodeQueryComponent(query);
+    return smartMessApi.get(path);
+  }
 
   Future<List<OsmPlaceSearchResult>> search(String query) async {
     final normalizedQuery = query.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -56,55 +67,36 @@ class OpenStreetMapPlaceSearch {
       );
     }
 
-    final cacheKey = normalizedQuery.toLowerCase();
+    final cacheKey = _baseUrl + '|' + normalizedQuery.toLowerCase();
     final cachedResults = _queryCache[cacheKey];
     if (cachedResults != null) return cachedResults;
 
     await _reserveRequestSlot();
 
-    final uri = Uri.https(
-      'nominatim.openstreetmap.org',
-      '/search',
-      {
-        'q': normalizedQuery,
-        'format': 'jsonv2',
-        'addressdetails': '1',
-        'countrycodes': 'bd',
-        'limit': '6',
-      },
-    );
-
-    final response = await _client
-        .get(
-          uri,
-          headers: const {
-            'Accept': 'application/json',
-            'Accept-Language': 'en',
-            'User-Agent': _userAgent,
-          },
-        )
-        .timeout(const Duration(seconds: 12));
-
-    if (response.statusCode == 429) {
-      throw const OsmPlaceSearchException(
-        'Place search is temporarily busy. Please try again shortly.',
-      );
-    }
-    if (response.statusCode != 200) {
-      throw OsmPlaceSearchException(
-        'Place search is unavailable right now (HTTP ${response.statusCode}).',
-      );
-    }
-
-    final dynamic decoded;
+    late final Map<String, dynamic> response;
     try {
-      decoded = jsonDecode(response.body);
-    } on FormatException {
+      response = await _searchRequest(normalizedQuery);
+    } on SmartMessApiException catch (error) {
+      if (error.statusCode == 429) {
+        throw const OsmPlaceSearchException(
+          'Place search is busy. Please wait a moment and try again.',
+        );
+      }
+      throw OsmPlaceSearchException(
+        'Place search is unavailable right now (' +
+            error.statusCode.toString() + ').',
+      );
+    } on TimeoutException {
       throw const OsmPlaceSearchException(
-        'Place search returned an invalid response. Please try again.',
+        'Place search timed out. Check your connection and try again.',
+      );
+    } catch (_) {
+      throw const OsmPlaceSearchException(
+        'Place search failed. Check your connection and try again.',
       );
     }
 
+    final dynamic decoded = response['results'];
     if (decoded is! List) {
       throw const OsmPlaceSearchException(
         'Place search returned an unexpected response. Please try again.',
@@ -159,10 +151,6 @@ class OpenStreetMapPlaceSearch {
 
     _rateLimitQueue = nextRequest;
     return nextRequest;
-  }
-
-  void dispose() {
-    if (_ownsClient) _client.close();
   }
 
   static void resetCacheForTesting() {
