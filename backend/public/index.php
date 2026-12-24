@@ -44,6 +44,25 @@ function ensure_manager_personal_finance_schema(): void {
     ) ENGINE=InnoDB');
 }
 
+function ensure_expense_payments_schema(): void {
+    db()->exec('CREATE TABLE IF NOT EXISTS expense_payments (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        membership_id BIGINT UNSIGNED NOT NULL,
+        bill_month CHAR(7) NOT NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        method VARCHAR(30) NOT NULL,
+        transaction_id VARCHAR(100) NOT NULL,
+        status ENUM("submitted", "approved", "rejected") NOT NULL DEFAULT "submitted",
+        reviewed_by BIGINT UNSIGNED NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        reviewed_at TIMESTAMP NULL DEFAULT NULL,
+        INDEX idx_expense_payments_membership_month_status (membership_id, bill_month, status),
+        INDEX idx_expense_payments_created_at (created_at),
+        FOREIGN KEY (membership_id) REFERENCES memberships(id) ON DELETE CASCADE,
+        FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB');
+}
+
 function ensure_weekly_menu_templates_table(): void {
     db()->exec(
         'CREATE TABLE IF NOT EXISTS weekly_menu_templates (
@@ -2255,6 +2274,7 @@ try {
     if ($method === 'POST' && $path === '/expense-payments') {
 
         $u = auth_user(['student']);
+        ensure_expense_payments_schema();
 
         $mm = active_membership((int)$u['id']);
 
@@ -2373,6 +2393,7 @@ try {
     if ($method === 'GET' && $path === '/expense-payments') {
 
         $u = auth_user(['manager', 'student']);
+        ensure_expense_payments_schema();
 
         if ($u['role'] === 'manager') {
 
@@ -2437,6 +2458,7 @@ try {
     ) {
 
         $u = auth_user(['manager']);
+        ensure_expense_payments_schema();
 
         require_fields($data, ['decision']);
 
@@ -2578,6 +2600,7 @@ try {
         $u = auth_user(['manager']);
         $mess = manager_mess((int)$u['id']);
         ensure_meal_finance_schema((int)$mess['id'], (int)$u['id']);
+        ensure_expense_payments_schema();
 
         $month = trim((string)($_GET['month'] ?? date('Y-m')));
         if (!preg_match('/^\\d{4}-(0[1-9]|1[0-2])$/', $month)) {
