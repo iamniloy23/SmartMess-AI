@@ -186,8 +186,24 @@ function sm_fcm_send_to_token(string $deviceToken, string $title, string $body, 
 
     $responseText = is_string($responseBody) ? $responseBody : '';
     $unregistered = $status === 404 && str_contains($responseText, 'UNREGISTERED');
+    $errorPayload = is_array($response) ? ($response['error'] ?? []) : [];
+    $errorStatus = is_array($errorPayload) ? trim((string)($errorPayload['status'] ?? '')) : '';
+    $errorMessage = is_array($errorPayload) ? trim((string)($errorPayload['message'] ?? '')) : '';
+    if ($errorMessage === '') {
+        $errorMessage = 'The FCM API did not return a readable error message.';
+    }
+    $errorMessage = mb_substr($errorMessage, 0, 300);
+    error_log(
+        'FCM HTTP v1 send rejected: HTTP ' . $status .
+        ($errorStatus !== '' ? ' (' . $errorStatus . ')' : '') .
+        ': ' . $errorMessage
+    );
 
-    return ['ok' => false, 'unregistered' => $unregistered];
+    return [
+        'ok' => false,
+        'unregistered' => $unregistered,
+        'http_status' => $status
+    ];
 }
 
 /**
@@ -207,7 +223,12 @@ function sm_fcm_send_to_user(int $userId, string $title, string $body, array $da
     $tokens = $stmt->fetchAll();
 
     if (!$tokens) {
-        return ['sent' => 0, 'failed' => 0, 'configured' => trim((string)(getenv('FCM_SERVICE_ACCOUNT_JSON') ?: '')) !== ''];
+        return [
+            'registered' => 0,
+            'sent' => 0,
+            'failed' => 0,
+            'configured' => trim((string)(getenv('FCM_SERVICE_ACCOUNT_JSON') ?: '')) !== ''
+        ];
     }
 
     $configured = trim((string)(getenv('FCM_SERVICE_ACCOUNT_JSON') ?: '')) !== '';
@@ -244,7 +265,12 @@ function sm_fcm_send_to_user(int $userId, string $title, string $body, array $da
         }
     }
 
-    return ['sent' => $sent, 'failed' => $failed, 'configured' => true];
+    return [
+        'registered' => count($tokens),
+        'sent' => $sent,
+        'failed' => $failed,
+        'configured' => true
+    ];
 }
 
 function sm_fcm_store_user_token(
