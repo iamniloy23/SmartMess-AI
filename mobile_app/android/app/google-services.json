@@ -1,0 +1,28 @@
+{
+  "project_info": {
+    "project_number": "364648020707",
+    "project_id": "smartmess-ai-f6ea3",
+    "storage_bucket": "smartmess-ai-f6ea3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:364648020707:android:e1603d8c0796221374a3d6",
+        "android_client_info": {
+          "package_name": "com.example.mobile_app"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyAxVaPLw-6g6FVUSfJSqOJbOMjiTGacV5k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
