@@ -6,5 +6,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY public/ ./public/
 COPY src/ ./src/
+COPY database/ ./database/
+COPY scripts/ ./scripts/
 ENV APP_DEBUG=false
 CMD ["sh", "-c", "exec php -S 0.0.0.0:${PORT:-8080} -t public public/index.php"]
