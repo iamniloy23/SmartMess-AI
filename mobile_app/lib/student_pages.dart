@@ -6893,6 +6893,7 @@ class _NearbyMessMapPickerDialogState
   bool _searching = false;
   bool _joiningSelectedMess = false;
   bool _selectedMessJoinSent = false;
+  String? _joinRequestSentMessCode;
 
   @override
   void initState() {
@@ -6979,7 +6980,8 @@ class _NearbyMessMapPickerDialogState
     setState(() {
       _selectedMess = mess;
       _selectedMessJoinError = null;
-      _selectedMessJoinSent = false;
+      _selectedMessJoinSent =
+          _joinRequestSentMessCode == mess['mess_code']?.toString();
     });
   }
 
@@ -6996,13 +6998,19 @@ class _NearbyMessMapPickerDialogState
       _selectedMessJoinError = null;
     });
 
+    final requestedMessCode = selectedMess['mess_code']?.toString();
     final error = await widget.onJoinMess(selectedMess);
     if (!mounted) return;
 
     setState(() {
       _joiningSelectedMess = false;
-      _selectedMessJoinSent = error == null;
-      _selectedMessJoinError = error;
+      if (error == null && requestedMessCode != null) {
+        _joinRequestSentMessCode = requestedMessCode;
+      }
+      if (_selectedMess?['mess_code']?.toString() == requestedMessCode) {
+        _selectedMessJoinSent = error == null;
+        _selectedMessJoinError = error;
+      }
     });
   }
 
