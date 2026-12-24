@@ -6976,28 +6976,6 @@ class _NearbyMessMapPickerDialogState
   }
 
   void _showMessMarkerDetails(Map<String, dynamic> mess) {
-    final name = mess['name']?.toString() ?? 'Available mess';
-    final distance = double.tryParse(
-      mess['distance_km']?.toString() ?? '',
-    );
-    final address = mess['address']?.toString().trim() ?? '';
-    final details = <String>[
-      name,
-      if (distance != null) '${distance.toStringAsFixed(1)} km away',
-      if (address.isNotEmpty) address,
-    ].join('\n');
-
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(details),
-          duration: const Duration(seconds: 3),
-        ),
-      );
-  }
-
-  void _showMessMarkerDetails(Map<String, dynamic> mess) {
     setState(() {
       _selectedMess = mess;
       _selectedMessJoinError = null;
@@ -7066,8 +7044,8 @@ class _NearbyMessMapPickerDialogState
     final distanceLabel = distance == null
         ? null
         : distance < 1
-            ? '\${(distance * 1000).round()} m'
-            : '\${distance.toStringAsFixed(1)} km';
+            ? '${(distance * 1000).round()} m'
+            : '${distance.toStringAsFixed(1)} km';
 
     return Positioned(
       left: 10,
