@@ -10,17 +10,48 @@ function db(): PDO {
     $user = getenv('DB_USER') ?: 'root';
     $pass = getenv('DB_PASS') ?: '';
     $dsn = "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4";
-    $pdo = new PDO($dsn, $user, $pass, [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES => false,
-    ]);
 
-    // Keep API timestamps consistent: database-generated times are UTC.
-    // The frontend converts these UTC values to the manager's local timezone.
-    $pdo->exec("SET time_zone = '+00:00'");
+    // Railway may wake an idle Staging MySQL service on the first request.
+    // Retry only transient connection failures; invalid credentials, schema
+    // errors and other permanent failures still surface immediately.
+    $deadline = microtime(true) + 20.0;
+    $attempt = 0;
+    do {
+        $attempt++;
+        try {
+            $connection = new PDO($dsn, $user, $pass, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES => false,
+                PDO::ATTR_TIMEOUT => 3,
+            ]);
 
-    return $pdo;
+            // Keep API timestamps consistent: database-generated times are UTC.
+            // The frontend converts these UTC values to the manager's local timezone.
+            $connection->exec("SET time_zone = '+00:00'");
+
+            $pdo = $connection;
+            return $pdo;
+        } catch (PDOException $exception) {
+            $driverCode = isset($exception->errorInfo[1])
+                ? (int)$exception->errorInfo[1]
+                : 0;
+            $transientConnectionFailure = in_array(
+                $driverCode,
+                [2002, 2003, 2006, 2013],
+                true
+            );
+
+            if (!$transientConnectionFailure || microtime(true) >= $deadline) {
+                throw $exception;
+            }
+
+            // Back off gently while MySQL finishes starting, capped at 1.5 sec.
+            usleep((int)(min(1500, 250 * $attempt) * 1000));
+        }
+    } while (microtime(true) < $deadline);
+
+    throw new RuntimeException('Database connection did not become available in time.');
 }
 
 function json_response(array $data, int $status = 200): never {
