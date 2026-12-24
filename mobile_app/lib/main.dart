@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'api_client.dart';
+import 'notification_service.dart';
 import 'student_pages.dart';
 import 'guard_page.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SmartMessNotifications.initialize();
   runApp(const SmartMessApp());
 }
 
@@ -150,6 +152,7 @@ class _AuthGateState extends State<AuthGate> {
       late final Widget destination;
 
       if (role == 'student') {
+        await SmartMessNotifications.registerForCurrentStudent();
         destination = StudentShell(
           user: user,
           membership: membership,
@@ -329,6 +332,7 @@ class _LoginPageState extends State<LoginPage> {
         );
       } else {
         final profile = await smartMessApi.get('/me');
+        await SmartMessNotifications.registerForCurrentStudent();
         final rawMembership = profile['membership'];
         final membership = rawMembership is Map
             ? Map<String, dynamic>.from(rawMembership)
