@@ -208,7 +208,7 @@ class _GuardPageState extends State<GuardPage> {
             (normalized[normalized.length - 6] == '+' ||
                 normalized[normalized.length - 6] == '-') &&
             normalized[normalized.length - 3] == ':');
-    final timestamp = hasOffset ? normalized : normalized + 'Z';
+    final timestamp = hasOffset ? normalized : '${normalized}Z';
     final parsed = DateTime.tryParse(timestamp);
 
     if (parsed == null) return 'Time unavailable';
