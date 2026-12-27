@@ -200,10 +200,20 @@ class _GuardPageState extends State<GuardPage> {
     final raw = value?.toString().trim() ?? '';
     if (raw.isEmpty) return 'Time unavailable';
 
-    // MySQL DATETIME values from the API are UTC but have no timezone suffix.
-    // Mark those values as UTC before converting them to the device's local time.
+    // Gate-event DATETIME values from the API are UTC but have no timezone suffix.
+    // Add the UTC marker before converting the instant to the device's local time.
     final normalized = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
-    final hasTimezone = RegExp(r'(?:Z|[+-]\d{2}:?\d{2})
+    final hasOffset = normalized.endsWith('Z') ||
+        (normalized.length >= 6 &&
+            (normalized[normalized.length - 6] == '+' ||
+                normalized[normalized.length - 6] == '-') &&
+            normalized[normalized.length - 3] == ':');
+    final timestamp = hasOffset ? normalized : normalized + 'Z';
+    final parsed = DateTime.tryParse(timestamp);
+
+    if (parsed == null) return 'Time unavailable';
+
+    final date = parsed.toLocal();
 
     const months = [
       'Jan',
