@@ -2341,15 +2341,16 @@ function entryExit() {
     ).length;
 
     function formatGateTime(value) {
-        const parsed = new Date(
-            String(value || '').replace(' ', 'T')
-        );
+        // API DATETIME values without an offset are UTC. Use the shared parser
+        // and render explicitly in Bangladesh time instead of browser-local time.
+        const parsed = parseApiTimestamp(value);
 
         if (Number.isNaN(parsed.getTime())) {
             return value || '—';
         }
 
         return parsed.toLocaleString('en-GB', {
+            timeZone: 'Asia/Dhaka',
             day: '2-digit',
             month: 'short',
             year: 'numeric',
