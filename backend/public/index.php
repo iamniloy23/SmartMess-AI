@@ -4642,7 +4642,7 @@ try {
         ]);
         json_response([
             'id' => (int)db()->lastInsertId(),
-            'server_time' => date(DATE_ATOM)
+            'server_time' => gmdate('Y-m-d\\TH:i:s\\Z')
         ], 201);
     }
     if ($method === 'POST' && preg_match('#^/gate-events/(\d+)/correct$#', $path, $m)) {
