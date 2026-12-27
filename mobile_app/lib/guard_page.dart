@@ -237,6 +237,7 @@ class _GuardPageState extends State<GuardPage> {
     return '${date.day} ${months[date.month - 1]} ${date.year}'
         ' · $hour:$minute $period';
   }
+
   Future<void> _recordEvent(String eventType) async {
     final member = selectedMember;
 
